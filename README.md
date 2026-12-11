@@ -12,6 +12,11 @@ Le clonage utilise le modèle open-source **XTTS-v2** (Coqui, maintenu par [idia
 
 > ⚖️ **Licence du modèle.** XTTS-v2 est sous [Coqui Public Model License](https://coqui.ai/cpml) : usage **non commercial** uniquement. L'application te demande de l'accepter avant le premier téléchargement.
 
+## Téléchargement
+
+Prends la dernière version sur la page [Releases](https://github.com/creepysaumon/Saumon-TTS/releases/latest) :
+`Saumon-TTS-vX.Y.Z-windows.zip` pour Windows, `Saumon-TTS-vX.Y.Z-macos-linux.tar.gz` pour macOS et Linux. Décompresse-le où tu veux, puis suis l'installation ci-dessous.
+
 ## Installation (Windows)
 
 **Rien à installer avant** : Python est embarqué dans l'application. `install.bat` télécharge un Python 3.11 portable officiel (python.org) dans le sous-dossier `python\` du logiciel. Rien n'est installé sur le système et le Python éventuellement déjà présent sur ton PC n'est pas touché. Supprimer le dossier Saumon-TTS suffit à tout désinstaller.
@@ -90,6 +95,18 @@ Ce qui est couvert :
 - **Moteur** : découpage du texte, cache des voix, téléchargement du modèle sans jeton Hugging Face.
 - **File de lecture** : ordre, volume, sortie audio, passer, vider, pause, erreurs.
 - **Interface** : réglages enregistrés, création de voix, onglet Tester, licence, et un scénario complet du chat Twitch jusqu'au son.
+
+Sur GitHub, les tests tournent aussi automatiquement sur Windows, macOS et Linux à chaque push sur `main` et à chaque pull request (onglet *Actions*).
+
+## Publier une version
+
+1. Mets à jour `__version__` dans `saumon_tts/__init__.py` (par exemple `0.2.0`) et pousse ce changement.
+2. Crée et pousse le tag correspondant :
+   ```
+   git tag v0.2.0
+   git push origin v0.2.0
+   ```
+3. GitHub relance les tests sur les 3 systèmes, construit les paquets Windows et macOS/Linux, puis crée la Release avec les fichiers à télécharger. Si le tag ne correspond pas à `__version__`, rien n'est publié.
 
 ## Fichiers
 

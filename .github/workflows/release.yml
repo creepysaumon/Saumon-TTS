@@ -1,0 +1,87 @@
+name: Release
+
+# Publie une version : pousser un tag "vX.Y.Z" (identique à __version__
+# dans saumon_tts/__init__.py) lance les tests, construit les paquets et
+# crée la Release GitHub avec les fichiers à télécharger.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    name: Paquets
+    needs: tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Vérifie que le tag correspond à la version
+        run: |
+          TAG="${GITHUB_REF_NAME#v}"
+          VERSION="$(sed -n 's/^__version__ = "\(.*\)"/\1/p' saumon_tts/__init__.py)"
+          echo "Tag: $TAG / version du code: $VERSION"
+          if [ "$TAG" != "$VERSION" ]; then
+            echo "::error::Le tag v$TAG ne correspond pas à __version__ = $VERSION"
+            exit 1
+          fi
+
+      - name: Construit les paquets
+        run: |
+          NAME="Saumon-TTS-${GITHUB_REF_NAME}"
+          mkdir -p dist/stage/"$NAME"
+          # Seulement ce qu'il faut pour installer et lancer l'application
+          cp -r saumon_tts main.py requirements.txt README.md dist/stage/"$NAME"/
+          find dist/stage -name '__pycache__' -prune -exec rm -rf {} +
+
+          # Windows : scripts .bat, fins de ligne CRLF déjà assurées par .gitattributes
+          WIN="dist/stage-win/$NAME"
+          mkdir -p "$WIN"
+          cp -r dist/stage/"$NAME"/. "$WIN"/
+          cp install.bat lancer.bat lancer-debug.bat "$WIN"/
+          (cd dist/stage-win && zip -qr "../$NAME-windows.zip" "$NAME")
+
+          # macOS / Linux : scripts .sh exécutables
+          NIX="dist/stage-nix/$NAME"
+          mkdir -p "$NIX"
+          cp -r dist/stage/"$NAME"/. "$NIX"/
+          cp install.sh lancer.sh "$NIX"/
+          chmod +x "$NIX"/install.sh "$NIX"/lancer.sh
+          tar -C dist/stage-nix -czf "dist/$NAME-macos-linux.tar.gz" "$NAME"
+
+          (cd dist && sha256sum *.zip *.tar.gz > SHA256SUMS.txt)
+          ls -l dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: paquets
+          path: |
+            dist/*.zip
+            dist/*.tar.gz
+            dist/SHA256SUMS.txt
+
+  release:
+    name: Release GitHub
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: paquets
+          path: dist
+
+      - name: Crée la release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Saumon-TTS $GITHUB_REF_NAME" \
+            --generate-notes
