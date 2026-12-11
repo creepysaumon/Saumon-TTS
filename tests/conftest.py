@@ -1,0 +1,159 @@
+"""Configuration commune des tests.
+
+- Les données et config.json vont dans un dossier temporaire (jamais les vraies).
+- La carte son est simulée (aucun son n'est joué).
+- Le modèle XTTS est simulé : aucun téléchargement, aucun GPU nécessaire.
+"""
+
+import os
+import sys
+import tempfile
+import threading
+import time
+import types
+from pathlib import Path
+
+# Doit être fait AVANT tout import de saumon_tts.
+_TEST_HOME = tempfile.mkdtemp(prefix="saumon-tts-tests-")
+os.environ["SAUMON_TTS_HOME"] = _TEST_HOME
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import numpy as np  # noqa: E402
+import pytest  # noqa: E402
+import soundfile as sf  # noqa: E402
+
+
+# --------------------------------------------------------------------------- son simulé
+class FakeStream:
+    def __init__(self, duration: float):
+        self._end = time.monotonic() + duration
+        self.stopped = False
+
+    @property
+    def active(self) -> bool:
+        return not self.stopped and time.monotonic() < self._end
+
+
+class FakeSoundDevice(types.ModuleType):
+    """Remplace le module sounddevice : enregistre ce qui aurait été joué."""
+
+    def __init__(self):
+        super().__init__("sounddevice")
+        self.played: list[dict] = []
+        self.play_seconds = 0.05  # durée simulée de chaque lecture
+        self._stream = FakeStream(0)
+        self.stops = 0
+        self.played_event = threading.Event()
+
+    def play(self, audio, samplerate, device=None):
+        self.played.append({"audio": np.array(audio), "sr": samplerate, "device": device})
+        self._stream = FakeStream(self.play_seconds)
+        self.played_event.set()
+
+    def get_stream(self):
+        return self._stream
+
+    def stop(self):
+        self.stops += 1
+        self._stream.stopped = True
+
+    def query_hostapis(self):
+        return [{"name": "FakeAPI"}]
+
+    def query_devices(self):
+        return [
+            {"name": "Micro", "max_output_channels": 0, "hostapi": 0},
+            {"name": "Haut-parleurs", "max_output_channels": 2, "hostapi": 0},
+            {"name": "Câble virtuel", "max_output_channels": 2, "hostapi": 0},
+        ]
+
+    def wait_played(self, n: int, timeout: float = 10.0) -> bool:
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            if len(self.played) >= n:
+                return True
+            time.sleep(0.01)
+        return False
+
+
+@pytest.fixture(autouse=True)
+def fake_sd(monkeypatch):
+    fake = FakeSoundDevice()
+    monkeypatch.setitem(sys.modules, "sounddevice", fake)
+    return fake
+
+
+# --------------------------------------------------------------------------- modèle simulé
+class FakeXtts:
+    """Imite l'API de TTS.tts.models.xtts.Xtts utilisée par le moteur."""
+
+    def __init__(self, fail_on: str | None = None):
+        self.latent_calls: list[list[str]] = []
+        self.inference_calls: list[dict] = []
+        self.fail_on = fail_on
+
+    def get_conditioning_latents(self, audio_path, **kwargs):
+        import torch
+
+        self.latent_calls.append(list(audio_path))
+        return torch.ones(1, 32, 1024), torch.ones(1, 512, 1)
+
+    def inference(self, text, language, gpt, spk, **kwargs):
+        if self.fail_on and self.fail_on in text:
+            raise RuntimeError("échec simulé")
+        self.inference_calls.append({"text": text, "language": language, **kwargs})
+        # 0,1 s de signal par tranche de 10 caractères
+        n = int(24000 * 0.1 * max(1, len(text) // 10))
+        return {"wav": np.full(n, 0.5, dtype=np.float32)}
+
+
+@pytest.fixture
+def fake_model():
+    return FakeXtts()
+
+
+@pytest.fixture
+def engine(fake_model):
+    from saumon_tts.engine import TTSEngine
+
+    eng = TTSEngine("cpu")
+    eng._model = fake_model
+    eng.device = "cpu"
+    return eng
+
+
+# --------------------------------------------------------------------------- audio de test
+def make_audio(path: Path, seconds: float = 8.0, sr: int = 44100, channels: int = 2,
+               fmt: str | None = None, silence: float = 0.0, amplitude: float = 0.3) -> Path:
+    t = np.arange(int(sr * seconds)) / sr
+    sig = (amplitude * np.sin(2 * np.pi * 220 * t) * (1 + 0.5 * np.sin(2 * np.pi * 3 * t))).astype(np.float32)
+    if silence:
+        pad = np.zeros(int(sr * silence), dtype=np.float32)
+        sig = np.concatenate([pad, sig, pad])
+    data = np.stack([sig] * channels, axis=1) if channels > 1 else sig
+    sf.write(str(path), data, sr, format=fmt)
+    return path
+
+
+@pytest.fixture
+def audio_factory(tmp_path):
+    def factory(name="extrait.mp3", **kwargs):
+        fmt = kwargs.pop("fmt", None)
+        if fmt is None and name.endswith(".mp3"):
+            fmt = "MP3"
+        return make_audio(tmp_path / name, fmt=fmt, **kwargs)
+
+    return factory
+
+
+@pytest.fixture
+def library(tmp_path):
+    from saumon_tts.voices import VoiceLibrary
+
+    return VoiceLibrary(tmp_path / "voices")
+
+
+@pytest.fixture
+def voice(library, audio_factory):
+    return library.create("Saumon", [str(audio_factory())], "fr", consent=True)

@@ -1,0 +1,247 @@
+"""Analyse des commandes du chat : syntaxe, voix, permissions, filtres, cooldown."""
+
+import copy
+
+import pytest
+
+from saumon_tts.commands import (
+    CommandProcessor, clean_text, contains_banned, has_permission, strip_emotes,
+)
+from saumon_tts.config import DEFAULT_CONFIG
+from saumon_tts.twitch_chat import ChatMessage, parse_privmsg
+
+VOICES = ["Saumon", "Bob l'Éponge", "Truite"]
+
+
+def msg(text, user="viewer", badges="", **tags):
+    tags = {"badges": badges, **tags}
+    return ChatMessage(user=user, display_name=user.capitalize(), text=text, channel="machaine", tags=tags)
+
+
+@pytest.fixture
+def cfg():
+    c = copy.deepcopy(DEFAULT_CONFIG)
+    c["tts"]["default_voice"] = "Saumon"
+    c["tts"]["user_cooldown_s"] = 0
+    return c
+
+
+@pytest.fixture
+def proc(cfg):
+    return CommandProcessor(lambda: cfg, lambda: list(VOICES))
+
+
+# --------------------------------------------------------------------------- syntaxe
+def test_default_voice(proc):
+    req, reason = proc.process(msg("!tts Salut le chat"))
+    assert reason == ""
+    assert req.voice == "Saumon" and req.text == "Salut le chat"
+    assert req.user == "viewer" and req.display_name == "Viewer"
+
+
+def test_choose_voice(proc):
+    req, _ = proc.process(msg("!tts truite: coucou"))
+    assert req.voice == "Truite" and req.text == "coucou"
+
+
+@pytest.mark.parametrize("prefix", ["bob l'éponge", "BOB L'EPONGE", "Bob l'Eponge", "bob-l-eponge"])
+def test_voice_name_ignores_case_and_accents(proc, prefix):
+    req, _ = proc.process(msg(f"!tts {prefix}: hello"))
+    assert req.voice == "Bob l'Éponge" and req.text == "hello"
+
+
+def test_unknown_voice_keeps_whole_text(proc):
+    req, _ = proc.process(msg("!tts attention: ceci est un test"))
+    assert req.voice == "Saumon"
+    assert req.text == "attention: ceci est un test"
+
+
+def test_voice_choice_disabled(proc, cfg):
+    cfg["tts"]["allow_voice_choice"] = False
+    req, _ = proc.process(msg("!tts truite: coucou"))
+    assert req.voice == "Saumon" and req.text == "truite: coucou"
+
+
+def test_command_is_case_insensitive(proc):
+    assert proc.process(msg("!TTS bonjour"))[0].text == "bonjour"
+
+
+@pytest.mark.parametrize("text", ["bonjour", "!ttsx bonjour", "tts bonjour", "!tt bonjour", "", "!tts", "!tts    "])
+def test_ignored_messages(proc, text):
+    req, reason = proc.process(msg(text))
+    assert req is None and reason == ""
+
+
+def test_custom_command(proc, cfg):
+    cfg["tts"]["command"] = "!parle"
+    assert proc.process(msg("!tts salut"))[0] is None
+    assert proc.process(msg("!parle salut"))[0].text == "salut"
+
+
+def test_falls_back_to_first_voice_without_default(proc, cfg):
+    cfg["tts"]["default_voice"] = ""
+    assert proc.process(msg("!tts hey"))[0].voice == "Saumon"
+
+
+def test_no_voice_at_all(cfg):
+    p = CommandProcessor(lambda: cfg, lambda: [])
+    cfg["tts"]["default_voice"] = ""
+    req, reason = p.process(msg("!tts hey"))
+    assert req is None and "aucune voix" in reason
+
+
+def test_read_username(proc, cfg):
+    cfg["tts"]["read_username"] = True
+    assert proc.process(msg("!tts salut", user="marcel"))[0].text == "Marcel dit : salut"
+
+
+# --------------------------------------------------------------------------- filtres
+def test_max_chars_cuts_on_word(proc, cfg):
+    cfg["tts"]["max_chars"] = 20
+    req, _ = proc.process(msg("!tts " + "mot " * 30))
+    assert len(req.text) <= 20 and not req.text.endswith(" ")
+    assert req.text.split() == ["mot"] * len(req.text.split())
+
+
+def test_links_removed(proc):
+    req, _ = proc.process(msg("!tts regarde https://exemple.com/x et www.site.fr et truc.tv/abc fin"))
+    assert req.text == "regarde et et fin"
+
+
+def test_links_kept_when_disabled(proc, cfg):
+    cfg["tts"]["strip_links"] = False
+    assert "https://exemple.com" in proc.process(msg("!tts https://exemple.com"))[0].text
+
+
+def test_only_link_gives_nothing(proc):
+    req, reason = proc.process(msg("!tts https://exemple.com"))
+    assert req is None
+
+
+def test_banned_words(proc, cfg):
+    cfg["tts"]["banned_words"] = ["GrosMot"]
+    req, reason = proc.process(msg("!tts tu es un grosmot"))
+    assert req is None and "mot interdit" in reason
+
+
+def test_repeated_chars_shortened():
+    assert clean_text("ouiiiiiiiiii !!!!!!!", {}) == "ouiii !!!"
+
+
+def test_contains_banned_ignores_empty_entries():
+    assert not contains_banned("bonjour", ["", "  "])
+    assert contains_banned("BONJOUR", ["jour"])
+
+
+def test_strip_emotes_positions():
+    text = "!tts Kappa salut PogChamp"
+    # Kappa = 5-9, PogChamp = 17-24
+    assert strip_emotes(text, "25:5-9/88:17-24").split() == ["!tts", "salut"]
+    assert strip_emotes(text, "") == text
+
+
+def test_emotes_removed_from_real_message(proc):
+    line = "@badges=;emotes=25:5-9,17-21 :v!v@v.tmi.twitch.tv PRIVMSG #machaine :!tts Kappa salut Kappa"
+    req, _ = proc.process(parse_privmsg(line))
+    assert req.text == "salut"
+
+
+def test_emotes_kept_when_disabled(proc, cfg):
+    cfg["tts"]["strip_emotes"] = False
+    line = "@badges=;emotes=25:5-9 :v!v@v.tmi.twitch.tv PRIVMSG #machaine :!tts Kappa salut"
+    assert proc.process(parse_privmsg(line))[0].text == "Kappa salut"
+
+
+def test_emote_then_voice_choice(proc):
+    line = "@badges=;emotes=25:13-17 :v!v@v.tmi.twitch.tv PRIVMSG #machaine :!tts truite: Kappa salut"
+    req, _ = proc.process(parse_privmsg(line))
+    assert req.voice == "Truite" and req.text == "salut"
+
+
+# --------------------------------------------------------------------------- utilisateurs
+def test_ignored_users(proc):
+    req, reason = proc.process(msg("!tts spam", user="nightbot"))
+    assert req is None and "ignoré" in reason
+
+
+def test_ignored_users_case_insensitive(proc, cfg):
+    cfg["tts"]["ignored_users"] = ["  MonBot "]
+    assert proc.process(msg("!tts spam", user="monbot"))[0] is None
+
+
+BADGES = {
+    "viewer": ("", {}),
+    "sub": ("subscriber/12", {"subscriber": "1"}),
+    "founder": ("founder/0", {}),
+    "vip": ("vip/1", {"vip": "1"}),
+    "mod": ("moderator/1", {"mod": "1"}),
+    "broadcaster": ("broadcaster/1", {}),
+}
+ALLOWED = {
+    "everyone": {"viewer", "sub", "founder", "vip", "mod", "broadcaster"},
+    "subscriber": {"sub", "founder", "vip", "mod", "broadcaster"},
+    "vip": {"vip", "mod", "broadcaster"},
+    "moderator": {"mod", "broadcaster"},
+    "broadcaster": {"broadcaster"},
+}
+
+
+@pytest.mark.parametrize("level", list(ALLOWED))
+@pytest.mark.parametrize("who", list(BADGES))
+def test_permissions(level, who):
+    badges, tags = BADGES[who]
+    m = msg("!tts x", user=who, badges=badges, **tags)
+    assert has_permission(m, level) == (who in ALLOWED[level])
+
+
+def test_unknown_permission_level_denies():
+    assert not has_permission(msg("x"), "n'importe quoi")
+
+
+def test_channel_owner_is_broadcaster_without_badge():
+    assert msg("x", user="machaine").is_broadcaster
+
+
+def test_permission_refused_reason(proc, cfg):
+    cfg["tts"]["permission"] = "moderator"
+    req, reason = proc.process(msg("!tts hey"))
+    assert req is None and "permission" in reason
+
+
+# --------------------------------------------------------------------------- cooldown
+def test_cooldown(proc, cfg, monkeypatch):
+    cfg["tts"]["user_cooldown_s"] = 15
+    now = [1000.0]
+    monkeypatch.setattr("saumon_tts.commands.time.monotonic", lambda: now[0])
+    assert proc.process(msg("!tts un"))[0]
+    req, reason = proc.process(msg("!tts deux"))
+    assert req is None and "cooldown" in reason
+    assert proc.process(msg("!tts autre", user="autre"))[0]  # chacun son délai
+    now[0] += 15.1
+    assert proc.process(msg("!tts trois"))[0]
+
+
+def test_cooldown_does_not_apply_to_mods(proc, cfg):
+    cfg["tts"]["user_cooldown_s"] = 60
+    for _ in range(3):
+        assert proc.process(msg("!tts hey", badges="moderator/1", mod="1"))[0]
+
+
+def test_ignored_message_does_not_start_cooldown(proc, cfg):
+    cfg["tts"]["user_cooldown_s"] = 60
+    cfg["tts"]["banned_words"] = ["zut"]
+    assert proc.process(msg("!tts zut"))[0] is None
+    assert proc.process(msg("!tts bonjour"))[0] is not None
+
+
+# --------------------------------------------------------------------------- commande skip
+def test_skip_command(proc):
+    assert proc.is_skip(msg("!ttsskip", badges="moderator/1", mod="1"))
+    assert proc.is_skip(msg("!TTSSKIP", user="machaine"))
+    assert not proc.is_skip(msg("!ttsskip"))  # simple viewer
+    assert not proc.is_skip(msg("!ttsskip maintenant", user="machaine"))
+
+
+def test_skip_command_disabled(proc, cfg):
+    cfg["tts"]["skip_command"] = ""
+    assert not proc.is_skip(msg("", user="machaine"))

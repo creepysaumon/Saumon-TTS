@@ -1,0 +1,13 @@
+# PyTorch est installé à part par install.bat (version GPU NVIDIA ou CPU), ainsi que docopt :
+#   torch==2.8.0 torchaudio==2.8.0
+coqui-tts==0.28.0
+# transformers >= 5.24 casse la génération de XTTS dans coqui-tts 0.28 (past_key_values à None)
+transformers==5.20.2
+PySide6>=6.7
+sounddevice>=0.4.6
+soundfile>=0.12.1
+numpy
+librosa>=0.11
+six
+imageio-ffmpeg>=0.5
+certifi

@@ -1,0 +1,30 @@
+# Environnements Python (embarqué ou venv)
+.venv/
+venv/
+python/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Données utilisateur : voix, modèles, logs
+data/
+config.json
+*.log
+
+# Audio généré
+*.wav
+*.mp3
+*.ogg
+*.flac
+
+# Raccourcis générés par l'installeur
+Saumon-TTS.lnk
+Saumon-TTS.app/
+Saumon-TTS.desktop
+
+# Divers
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+.claude/

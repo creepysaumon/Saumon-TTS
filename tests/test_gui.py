@@ -1,0 +1,360 @@
+"""Interface graphique (Qt sans écran) et scénarios complets de bout en bout."""
+
+import functools
+import json
+import logging
+import time
+
+import pytest
+
+pytest.importorskip("PySide6")
+
+from PySide6.QtWidgets import QApplication, QDialog, QMessageBox  # noqa: E402
+
+from saumon_tts import config as config_mod  # noqa: E402
+from saumon_tts import gui as gui_mod  # noqa: E402
+from saumon_tts.engine import TTSEngine  # noqa: E402
+from saumon_tts.voices import VoiceLibrary  # noqa: E402
+
+from .test_twitch import FakeIrcServer  # noqa: E402
+
+
+@pytest.fixture(scope="session")
+def qapp():
+    return QApplication.instance() or QApplication([])
+
+
+def pump(qapp, cond, timeout=10):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        qapp.processEvents()
+        if cond():
+            return True
+        time.sleep(0.01)
+    qapp.processEvents()
+    return cond()
+
+
+@pytest.fixture
+def dialogs(monkeypatch):
+    """Remplace les boîtes de dialogue modales : on enregistre leur texte."""
+    shown = []
+
+    def record(kind, answer=None):
+        def f(parent, title, text, *a, **k):
+            shown.append((kind, title, text))
+            return answer
+        return staticmethod(f)
+
+    monkeypatch.setattr(QMessageBox, "warning", record("warning"))
+    monkeypatch.setattr(QMessageBox, "information", record("information"))
+    monkeypatch.setattr(QMessageBox, "question", record("question", QMessageBox.Yes))
+    return shown
+
+
+@pytest.fixture
+def window_factory(qapp, tmp_path, monkeypatch, fake_model, dialogs):
+    cfg_path = tmp_path / "config.json"
+    monkeypatch.setattr(config_mod, "CONFIG_PATH", cfg_path)
+    monkeypatch.setattr(gui_mod, "VoiceLibrary", lambda: VoiceLibrary(tmp_path / "voices"))
+
+    def fake_load(self):
+        self._model, self.device = fake_model, "cpu"
+        return "cpu"
+
+    monkeypatch.setattr(TTSEngine, "load", fake_load)
+    windows = []
+
+    def make(license_accepted=True, **overrides):
+        cfg = json.loads(json.dumps(config_mod.DEFAULT_CONFIG))
+        cfg["model"]["license_accepted"] = license_accepted
+        cfg["tts"]["user_cooldown_s"] = 0
+        for section, values in overrides.items():
+            cfg[section].update(values)
+        config_mod.save_config(cfg)
+        w = gui_mod.MainWindow()
+        windows.append(w)
+        return w
+
+    yield make
+    for w in windows:
+        w.close()
+        for h in list(logging.getLogger().handlers):
+            if isinstance(h, gui_mod.QtLogHandler):
+                logging.getLogger().removeHandler(h)
+
+
+def add_voice(w, audio_factory, name="Saumon"):
+    v = w.library.create(name, [str(audio_factory())], "fr", consent=True)
+    w.config["tts"]["default_voice"] = w.config["tts"]["default_voice"] or name
+    w._refresh_voices()
+    return v
+
+
+# --------------------------------------------------------------------------- interface
+def test_window_builds(window_factory, qapp):
+    w = window_factory()
+    w.show()
+    assert w.windowTitle().startswith("Saumon-TTS")
+    tabs = w.centralWidget()
+    assert [tabs.tabText(i) for i in range(tabs.count())] == ["Twitch", "Voix", "Tester", "Paramètres", "Journal"]
+    assert "!tts" in w.syntax_label.text()
+    assert pump(qapp, lambda: "prêt" in w.model_label.text())
+
+
+def test_icon_files_exist():
+    from saumon_tts.paths import ASSETS_DIR
+
+    for name in ("icon.png", "icon.ico", "icon.icns"):
+        assert (ASSETS_DIR / name).stat().st_size > 1000
+
+
+def test_output_devices_listed(window_factory):
+    w = window_factory()
+    items = [w.s_device.itemText(i) for i in range(w.s_device.count())]
+    assert items[0] == "Périphérique par défaut du système"
+    assert "Câble virtuel (FakeAPI)" in items and "Micro (FakeAPI)" not in items
+
+
+def test_settings_saved(window_factory, audio_factory):
+    w = window_factory()
+    add_voice(w, audio_factory, "Saumon")
+    add_voice(w, audio_factory, "Truite")
+    w.s_command.setText("!parle")
+    w.s_default_voice.setCurrentText("Truite")
+    w.s_permission.setCurrentIndex(w.s_permission.findData("vip"))
+    w.s_max_chars.setValue(120)
+    w.s_ignored.setText("BotA, botb ,")
+    w.s_banned.setText("zut, flûte")
+    w.s_device.setCurrentIndex(w.s_device.findData(2))
+    w.s_volume.setValue(50)
+    w.save_settings()
+    saved = json.loads(config_mod.CONFIG_PATH.read_text(encoding="utf-8"))
+    assert saved["tts"]["command"] == "!parle"
+    assert saved["tts"]["default_voice"] == "Truite"
+    assert saved["tts"]["permission"] == "vip"
+    assert saved["tts"]["max_chars"] == 120
+    assert saved["tts"]["ignored_users"] == ["bota", "botb"]
+    assert saved["tts"]["banned_words"] == ["zut", "flûte"]
+    assert saved["audio"]["output_device"] == 2
+    assert saved["audio"]["volume"] == 0.5
+    assert "!parle" in w.syntax_label.text()
+
+
+@pytest.mark.parametrize("bad", ["", "!t t"])
+def test_invalid_command_refused(window_factory, dialogs, bad):
+    w = window_factory()
+    w.s_command.setText(bad)
+    w.save_settings()
+    assert dialogs and dialogs[-1][1] == "Commande"
+    assert w.config["tts"]["command"] == "!tts"
+
+
+def test_new_voice_dialog_validation(qapp, dialogs, audio_factory):
+    dlg = gui_mod.NewVoiceDialog()
+    dlg._accept()
+    assert dialogs[-1][1] == "Nom manquant"
+    dlg.name.setText("Saumon")
+    dlg._accept()
+    assert dialogs[-1][1] == "Audio manquant"
+    dlg.files.append(str(audio_factory()))
+    dlg._accept()
+    assert dialogs[-1][1] == "Accord requis"
+    dlg.consent.setChecked(True)
+    dlg._accept()
+    assert dlg.result() == QDialog.Accepted
+
+
+def test_create_voice_from_mp3(window_factory, qapp, audio_factory, monkeypatch, fake_model):
+    mp3 = str(audio_factory("macron.mp3"))
+
+    def fake_exec(dlg):
+        dlg.name.setText("Ma Voix")
+        dlg.files.append(mp3)
+        dlg.consent.setChecked(True)
+        return QDialog.Accepted
+
+    monkeypatch.setattr(gui_mod.NewVoiceDialog, "exec", fake_exec)
+    w = window_factory()
+    w.new_voice()
+    assert pump(qapp, lambda: w.voice_table.rowCount() == 1)
+    assert "Ma Voix" in w.voice_table.item(0, 0).text()
+    assert "★" in w.voice_table.item(0, 0).text()  # première voix = voix par défaut
+    assert w.config["tts"]["default_voice"] == "Ma Voix"
+    assert fake_model.latent_calls  # voix analysée tout de suite
+    assert w.test_voice.currentText() == "Ma Voix"
+
+
+def test_create_voice_error_shown(window_factory, qapp, tmp_path, monkeypatch, dialogs):
+    bad = tmp_path / "bad.mp3"
+    bad.write_bytes(b"nope")
+
+    def fake_exec(dlg):
+        dlg.name.setText("Cassée")
+        dlg.files.append(str(bad))
+        dlg.consent.setChecked(True)
+        return QDialog.Accepted
+
+    monkeypatch.setattr(gui_mod.NewVoiceDialog, "exec", fake_exec)
+    w = window_factory()
+    w.new_voice()
+    assert pump(qapp, lambda: any(d[1] == "Voix non créée" for d in dialogs))
+    assert w.voice_table.rowCount() == 0
+
+
+def test_delete_and_default_voice(window_factory, audio_factory):
+    w = window_factory()
+    add_voice(w, audio_factory, "Saumon")
+    add_voice(w, audio_factory, "Truite")
+    w.voice_table.selectRow(1)
+    w.set_default_voice()
+    assert w.config["tts"]["default_voice"] == "Truite"
+    w.voice_table.selectRow(1)
+    w.delete_voice()
+    assert w.library.names() == ["Saumon"]
+    assert w.config["tts"]["default_voice"] == ""
+
+
+def test_test_tab_plays(window_factory, qapp, audio_factory, fake_sd):
+    w = window_factory()
+    add_voice(w, audio_factory)
+    w.test_voice.setCurrentText("Saumon")
+    w.test_text.setPlainText("Ceci est un test")
+    w.test_speak()
+    assert fake_sd.wait_played(1)
+    assert pump(qapp, lambda: "Test (Saumon) : Ceci est un test" in w.events_view.toPlainText())
+
+
+def test_test_tab_without_voice(window_factory, dialogs):
+    w = window_factory()
+    w.test_speak()
+    assert dialogs[-1][1] == "Aucune voix"
+
+
+def test_synthesis_error_in_status_bar(window_factory, qapp, audio_factory, fake_model):
+    w = window_factory()
+    add_voice(w, audio_factory)
+    fake_model.fail_on = "plante"
+    w._simulate_chat("!tts ça plante")
+    assert pump(qapp, lambda: "Synthèse impossible" in w.statusBar().currentMessage())
+
+
+def test_simulated_chat(window_factory, qapp, audio_factory, fake_sd):
+    w = window_factory()
+    add_voice(w, audio_factory, "Saumon")
+    add_voice(w, audio_factory, "Truite")
+    w._simulate_chat("!tts truite: bonjour")
+    assert fake_sd.wait_played(1)
+    assert pump(qapp, lambda: "(Truite) : bonjour" in w.events_view.toPlainText())
+
+
+def test_tts_disabled(window_factory, qapp, audio_factory, fake_sd):
+    w = window_factory()
+    add_voice(w, audio_factory)
+    w.enabled_box.setChecked(False)
+    w._simulate_chat("!tts bonjour")
+    time.sleep(0.3)
+    assert fake_sd.played == []
+
+
+def test_ignored_reason_logged(window_factory, qapp):
+    w = window_factory()
+    w._simulate_chat("!tts bonjour")
+    assert pump(qapp, lambda: "aucune voix" in w.events_view.toPlainText())
+
+
+def test_pause_button(window_factory, qapp, audio_factory, fake_sd):
+    w = window_factory()
+    add_voice(w, audio_factory)
+    w.pause_btn.setChecked(True)
+    assert "Reprendre" in w.pause_btn.text()
+    w._simulate_chat("!tts en pause")
+    time.sleep(0.4)
+    assert fake_sd.played == []
+    w.pause_btn.setChecked(False)
+    assert fake_sd.wait_played(1)
+
+
+def test_license_refused_blocks_model(window_factory, monkeypatch):
+    w = window_factory(license_accepted=False)
+    monkeypatch.setattr(QMessageBox, "exec", lambda self: QMessageBox.No)
+    assert w.ensure_license() is False
+    assert not w.engine.loaded
+    monkeypatch.setattr(QMessageBox, "exec", lambda self: QMessageBox.Yes)
+    assert w.ensure_license() is True
+    assert json.loads(config_mod.CONFIG_PATH.read_text())["model"]["license_accepted"] is True
+
+
+def test_connect_requires_channel(window_factory, dialogs):
+    w = window_factory()
+    w.channel_edit.setText("")
+    w.toggle_chat()
+    assert dialogs[-1][1] == "Chaîne"
+    assert w.chat is None
+
+
+# --------------------------------------------------------------------------- bout en bout
+@pytest.fixture
+def irc(monkeypatch):
+    server = FakeIrcServer()
+    monkeypatch.setattr(
+        gui_mod, "TwitchChatClient",
+        functools.partial(gui_mod.TwitchChatClient, host="127.0.0.1", port=server.port, use_tls=False),
+    )
+    yield server
+    server.close()
+
+
+def test_end_to_end_twitch_chat(window_factory, qapp, audio_factory, irc, fake_sd, fake_model):
+    """Chat Twitch (faux serveur) -> commande -> synthèse (modèle simulé) -> carte son."""
+    w = window_factory()
+    add_voice(w, audio_factory, "Saumon")
+    add_voice(w, audio_factory, "Truite")
+    w.channel_edit.setText("#MaChaine")
+    w.toggle_chat()
+    assert irc.expect("JOIN") == "JOIN #machaine"
+    assert pump(qapp, lambda: w.chat_status_label.text() == "Connecté à #machaine")
+    assert w.connect_btn.text() == "Se déconnecter"
+    assert json.loads(config_mod.CONFIG_PATH.read_text())["twitch"]["channel"] == "machaine"
+
+    irc.send(":a!a@a.tmi.twitch.tv PRIVMSG #machaine :message normal sans commande")
+    irc.send("@badges=;display-name=Alice :alice!alice@alice.tmi.twitch.tv PRIVMSG #machaine :!tts truite: Salut le stream")
+    irc.send("@badges= :nightbot!n@n.tmi.twitch.tv PRIVMSG #machaine :!tts pub")
+    irc.send("@badges= :bob!bob@bob.tmi.twitch.tv PRIVMSG #machaine :!tts Coucou")
+    assert fake_sd.wait_played(2)
+    time.sleep(0.3)
+    assert [c["text"] for c in fake_model.inference_calls] == ["Salut le stream", "Coucou"]
+    assert len(fake_sd.played) == 2
+    assert pump(qapp, lambda: "Alice (Truite) : Salut le stream" in w.events_view.toPlainText())
+    assert "nightbot est ignoré" in w.events_view.toPlainText()
+
+    # un modo coupe la lecture en cours
+    fake_sd.play_seconds = 30
+    irc.send("@badges= :carl!c@c PRIVMSG #machaine :!tts un très long message")
+    assert fake_sd.wait_played(3)
+    irc.send("@badges=moderator/1;mod=1 :modo!m@m PRIVMSG #machaine :!ttsskip")
+    assert pump(qapp, lambda: fake_sd.stops == 1)
+
+    w.toggle_chat()
+    assert w.chat is None and w.connect_btn.text() == "Se connecter au chat"
+
+
+def test_auto_connect_on_start(window_factory, qapp, irc, audio_factory):
+    w = window_factory(twitch={"channel": "machaine", "auto_connect": True})
+    assert irc.expect("JOIN") == "JOIN #machaine"
+
+
+def test_new_voice_dialog_add_paths_and_drop(qapp):
+    from PySide6.QtCore import QMimeData, QPointF, Qt, QUrl
+    from PySide6.QtGui import QDropEvent
+
+    dlg = gui_mod.NewVoiceDialog()
+    assert dlg.acceptDrops()
+    dlg.add_paths(["/a/voix.mp3", "/a/voix.mp3", "", "/a/clip.mp4"])
+    assert dlg.files == ["/a/voix.mp3", "/a/clip.mp4"]
+    mime = QMimeData()
+    mime.setUrls([QUrl.fromLocalFile("/b/extrait.opus"), QUrl("https://exemple.com/x.mp3")])
+    event = QDropEvent(QPointF(5, 5), Qt.CopyAction, mime, Qt.LeftButton, Qt.NoModifier)
+    dlg.dropEvent(event)
+    assert dlg.files[-1].endswith("extrait.opus") and len(dlg.files) == 3
+    assert dlg.file_list.count() == 3
