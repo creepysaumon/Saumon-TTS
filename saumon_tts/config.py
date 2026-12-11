@@ -44,6 +44,9 @@ DEFAULT_CONFIG: dict = {
         "device": "auto",         # auto | cuda (NVIDIA/AMD) | xpu (Intel) | mps (Apple) | cpu
         "license_accepted": False,
     },
+    "updates": {
+        "check_on_start": True,   # cherche une nouvelle version sur GitHub au démarrage
+    },
 }
 
 

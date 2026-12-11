@@ -43,7 +43,7 @@ jobs:
           WIN="dist/stage-win/$NAME"
           mkdir -p "$WIN"
           cp -r dist/stage/"$NAME"/. "$WIN"/
-          cp install.bat lancer.bat lancer-debug.bat "$WIN"/
+          cp install.bat lancer.bat lancer-debug.bat upgrade.bat "$WIN"/
           cp -r scripts "$WIN"/
           (cd dist/stage-win && zip -qr "../$NAME-windows.zip" "$NAME")
 
@@ -51,8 +51,8 @@ jobs:
           NIX="dist/stage-nix/$NAME"
           mkdir -p "$NIX"
           cp -r dist/stage/"$NAME"/. "$NIX"/
-          cp install.sh lancer.sh "$NIX"/
-          chmod +x "$NIX"/install.sh "$NIX"/lancer.sh
+          cp install.sh lancer.sh upgrade.sh "$NIX"/
+          chmod +x "$NIX"/install.sh "$NIX"/lancer.sh "$NIX"/upgrade.sh
           tar -C dist/stage-nix -czf "dist/$NAME-macos-linux.tar.gz" "$NAME"
 
           (cd dist && sha256sum *.zip *.tar.gz > SHA256SUMS.txt)

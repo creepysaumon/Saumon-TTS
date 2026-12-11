@@ -381,3 +381,112 @@ def test_gpu_fallback_shown_in_status(window_factory, qapp):
     w.engine.on_device_change("Processeur (lent)")
     qapp.processEvents()
     assert statuses and "Processeur (lent)" in statuses[-1]
+
+
+# --------------------------------------------------------------------------- mise à jour
+@pytest.fixture
+def no_git(monkeypatch):
+    monkeypatch.setattr(gui_mod.updater, "is_dev_checkout", lambda *a: False)
+
+
+def test_update_settings_show_version(window_factory):
+    from saumon_tts import __version__
+
+    w = window_factory()
+    assert __version__ in w.version_label.text()
+    assert w.s_check_updates.isChecked()
+    w.s_check_updates.setChecked(False)
+    w.save_settings()
+    saved = json.loads(config_mod.CONFIG_PATH.read_text(encoding="utf-8"))
+    assert saved["updates"]["check_on_start"] is False
+
+
+def test_manual_check_already_latest(window_factory, qapp, dialogs, monkeypatch, no_git):
+    monkeypatch.setattr(gui_mod.updater, "check_for_update", lambda: None)
+    w = window_factory()
+    w.check_update_async(manual=True)
+    assert pump(qapp, lambda: any("dernière version" in d[2] for d in dialogs))
+    assert not w.update_btn.isVisible()
+
+
+def test_manual_check_in_git_clone(window_factory, dialogs, monkeypatch):
+    monkeypatch.setattr(gui_mod.updater, "is_dev_checkout", lambda *a: True)
+    monkeypatch.setattr(gui_mod.updater, "check_for_update", lambda: pytest.fail("pas de requête"))
+    w = window_factory()
+    w.check_update_async(manual=True)
+    assert any("git pull" in d[2] for d in dialogs)
+
+
+def test_check_error_is_silent_at_startup(window_factory, qapp, dialogs, monkeypatch, no_git):
+    def boom():
+        raise gui_mod.updater.UpdateError("hors ligne")
+
+    monkeypatch.setattr(gui_mod.updater, "check_for_update", boom)
+    w = window_factory()
+    w.check_update_async(manual=False)
+    assert pump(qapp, lambda: not w._update_busy)
+    assert not dialogs
+    w.check_update_async(manual=True)
+    assert pump(qapp, lambda: any("hors ligne" in d[2] for d in dialogs))
+
+
+def test_startup_check_respects_setting(window_factory, monkeypatch, no_git):
+    calls = []
+    monkeypatch.delenv("SAUMON_TTS_NO_UPDATE_CHECK")
+    monkeypatch.setattr(gui_mod.MainWindow, "check_update_async", lambda self, manual=False: calls.append(manual))
+    window_factory(updates={"check_on_start": False})
+    assert calls == []
+    window_factory()
+    assert calls == [False]
+
+
+def test_update_found_then_installed(window_factory, qapp, dialogs, monkeypatch, no_git):
+    info = gui_mod.updater.ReleaseInfo("9.0.0", "v9.0.0", "https://exemple/page", "a.zip", "u", None)
+    monkeypatch.setattr(gui_mod.updater, "check_for_update", lambda: info)
+    applied = []
+
+    def fake_apply(i, progress=None):
+        progress(50, 100)
+        applied.append(i)
+        return gui_mod.updater.UpdateResult("0.1.1", "9.0.0", False)
+
+    monkeypatch.setattr(gui_mod.updater, "download_and_apply", fake_apply)
+    restarted = []
+    monkeypatch.setattr(gui_mod.MainWindow, "_run_after_exit", lambda self, what: restarted.append(what))
+    w = window_factory()
+    w.show()
+    w.check_update_async(manual=False)
+    assert pump(qapp, lambda: w.update_btn.isVisible())
+    assert "9.0.0" in w.update_btn.text() and "9.0.0" in w.version_label.text()
+
+    w.start_update(info)
+    assert pump(qapp, lambda: restarted)
+    assert applied == [info] and restarted == ["restart"]
+    assert not w.update_btn.isVisible()
+    assert any("Redémarrer" in d[2] for d in dialogs)
+
+
+def test_update_needing_install(window_factory, qapp, dialogs, monkeypatch):
+    info = gui_mod.updater.ReleaseInfo("9.0.0", "v9.0.0", "p", "a.zip", "u", None)
+    monkeypatch.setattr(gui_mod.updater, "download_and_apply",
+                        lambda i, progress=None: gui_mod.updater.UpdateResult("0.1.1", "9.0.0", True))
+    ran = []
+    monkeypatch.setattr(gui_mod.MainWindow, "_run_after_exit", lambda self, what: ran.append(what))
+    w = window_factory()
+    w.start_update(info)
+    assert pump(qapp, lambda: any("dépendances" in d[2] for d in dialogs))
+    if gui_mod.sys.platform == "win32":
+        assert ran == ["install"]
+    else:
+        assert ran == [] and any("install.sh" in d[2] for d in dialogs)
+
+
+def test_update_failure_reported(window_factory, qapp, dialogs, monkeypatch):
+    def boom(i, progress=None):
+        raise gui_mod.updater.UpdateError("Le fichier téléchargé est corrompu.")
+
+    monkeypatch.setattr(gui_mod.updater, "download_and_apply", boom)
+    w = window_factory()
+    w.start_update(gui_mod.updater.ReleaseInfo("9.0.0", "v9.0.0", "p", "a.zip", "u", None))
+    assert pump(qapp, lambda: any("corrompu" in d[2] for d in dialogs))
+    assert w.check_update_btn.isEnabled()

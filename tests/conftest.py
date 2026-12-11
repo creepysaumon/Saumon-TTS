@@ -16,6 +16,7 @@ from pathlib import Path
 # Doit être fait AVANT tout import de saumon_tts.
 _TEST_HOME = tempfile.mkdtemp(prefix="saumon-tts-tests-")
 os.environ["SAUMON_TTS_HOME"] = _TEST_HOME
+os.environ["SAUMON_TTS_NO_UPDATE_CHECK"] = "1"  # aucune requête vers GitHub au lancement de la fenêtre
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 

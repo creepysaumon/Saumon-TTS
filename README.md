@@ -54,6 +54,16 @@ Configurations prises en charge :
   - Fedora : `sudo dnf install portaudio xcb-util-cursor`
   - Arch : `sudo pacman -S portaudio xcb-util-cursor`
 
+## Mise à jour
+
+Tes réglages (`config.json`), tes voix et le modèle (dossier `data/`) sont conservés, ainsi que le Python embarqué.
+
+- **Depuis l'application** : au démarrage, Saumon-TTS regarde sur GitHub s'il existe une nouvelle version et l'indique en bas à droite de la fenêtre (« ⬆ Version X disponible »). Clique dessus, ou sur **Rechercher une mise à jour** (onglet *Paramètres* ou menu *Fichier*). La nouvelle version est téléchargée, vérifiée (empreinte SHA-256) puis installée ; l'application propose ensuite de redémarrer. Si les dépendances ont changé, elle se ferme et relance `install.bat` (sous macOS/Linux : lance `bash install.sh`). La vérification au démarrage se désactive dans *Paramètres*.
+- **Sans ouvrir l'application** : ferme Saumon-TTS puis double-clique sur `upgrade.bat` (Windows) ou lance `./upgrade.sh` (macOS/Linux).
+- **Depuis la version 0.1.1** (qui n'a pas encore la mise à jour intégrée) : télécharge la nouvelle version sur la page [Releases](https://github.com/creepysaumon/Saumon-TTS/releases/latest), décompresse-la, puis copie le **contenu** du dossier obtenu dans ton dossier Saumon-TTS en acceptant de remplacer les fichiers. Tes voix et réglages ne sont pas dans l'archive, ils restent en place.
+
+Un dossier cloné avec git se met à jour avec `git pull` (la mise à jour intégrée le refuse pour ne pas écraser ton travail).
+
 ## Utilisation
 
 ### Créer une voix (onglet *Voix*)
@@ -88,11 +98,12 @@ Le nom de voix ne tient pas compte des majuscules ni des accents.
 - Lire le pseudo avant le message, ignorer emotes et liens, utilisateurs ignorés (les bots sont ignorés par défaut), mots interdits.
 - **Sortie audio** : choisis un périphérique précis, par exemple un câble audio virtuel (VB-Cable) pour l'envoyer à OBS séparément. Sinon, capture simplement la sortie du bureau dans OBS.
 - Volume, vitesse, expressivité (température : plus bas = plus stable, plus haut = plus vivant).
+- Mise à jour : version installée, recherche d'une nouvelle version, vérification au démarrage (voir *Mise à jour* plus haut).
 - Calcul : automatique (le meilleur GPU disponible : NVIDIA, AMD, Intel ou Apple), un GPU précis, ou le processeur. La barre d'état indique l'accélérateur utilisé (ex. « Modèle : prêt sur GPU AMD (ROCm) : Radeon RX 7900 XTX »). Si une opération échoue sur le GPU, la synthèse repasse automatiquement sur le processeur et la barre d'état le signale.
 
 ## Tests automatiques
 
-199 tests vérifient l'appli sans jouer de son ni télécharger le modèle : la carte son et le modèle XTTS sont simulés, et un faux serveur Twitch remplace le vrai.
+294 tests vérifient l'appli sans jouer de son ni télécharger le modèle : la carte son et le modèle XTTS sont simulés, et un faux serveur Twitch remplace le vrai.
 
 - **Windows** : double-clique sur `tests.bat`.
 - **macOS / Linux** : `./tests.sh`.
@@ -105,6 +116,7 @@ Ce qui est couvert :
 - **Voix** : lecture de nombreux formats audio et vidéo (m4a, opus, wma, mp4, mkv, webm...), nettoyage des silences, refus sans consentement, audio trop court, suppression.
 - **Moteur** : découpage du texte, cache des voix, téléchargement du modèle sans jeton Hugging Face.
 - **File de lecture** : ordre, volume, sortie audio, passer, vider, pause, erreurs.
+- **Mise à jour** : choix de la bonne archive, vérification SHA-256, remplacement du code sans toucher à config.json, data/ ni python/, détection des dépendances modifiées.
 - **Interface** : réglages enregistrés, création de voix, onglet Tester, licence, et un scénario complet du chat Twitch jusqu'au son.
 
 Sur GitHub, les tests tournent aussi automatiquement sur Windows, macOS et Linux à chaque push sur `main` et à chaque pull request (onglet *Actions*).
@@ -128,6 +140,7 @@ scripts/             détection de la carte graphique pour install.bat
 lancer.bat           lancement Windows (lancer-debug.bat : avec console)
 install.sh           installation macOS / Linux
 lancer.sh            lancement macOS / Linux
+upgrade.bat / .sh    mise à jour vers la dernière version (garde réglages, voix et modèle)
 tests.bat / tests.sh tests automatiques
 tests/               code des tests
 python/              Python portable embarqué (créé par install.bat)

@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import logging
+import os
+import subprocess
 import sys
 import threading
 import time
 
-from PySide6.QtCore import QObject, Qt, Signal
-from PySide6.QtGui import QAction, QFont, QIcon
+from PySide6.QtCore import QObject, Qt, QUrl, Signal
+from PySide6.QtGui import QAction, QDesktopServices, QFont, QIcon
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox,
     QFileDialog, QFormLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
@@ -16,7 +18,7 @@ from PySide6.QtWidgets import (
     QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget,
 )
 
-from . import __version__
+from . import __version__, updater
 from .audio_io import AUDIO_EXTENSIONS, VIDEO_EXTENSIONS
 from .commands import PERMISSION_LEVELS, CommandProcessor, TTSRequest
 from .config import load_config, save_config
@@ -43,6 +45,9 @@ class Bridge(QObject):
     chat_status = Signal(str)
     model_status = Signal(str)
     voice_created = Signal(str, str)  # nom, erreur ("" si ok)
+    update_checked = Signal(object, str, bool)  # ReleaseInfo ou None, erreur, demandé par l'utilisateur
+    update_progress = Signal(str)
+    update_done = Signal(object, str)  # UpdateResult ou None, erreur
 
 
 class QtLogHandler(logging.Handler):
@@ -199,21 +204,42 @@ class MainWindow(QMainWindow):
         self.model_label = QLabel("Modèle : non chargé")
         self.statusBar().addPermanentWidget(self.model_label)
 
+        self.update_btn = QPushButton()
+        self.update_btn.setFlat(True)
+        self.update_btn.setStyleSheet("color:#1a7f37; font-weight:bold")
+        self.update_btn.clicked.connect(self._offer_update)
+        self.update_btn.hide()
+        self.statusBar().addPermanentWidget(self.update_btn)
+        self._update_info: updater.ReleaseInfo | None = None
+        self._update_busy = False
+
+        file_menu = self.menuBar().addMenu("Fichier")
+        update_action = QAction("Rechercher une mise à jour...", self)
+        update_action.triggered.connect(lambda: self.check_update_async(manual=True))
+        file_menu.addAction(update_action)
+        file_menu.addSeparator()
         quit_action = QAction("Quitter", self)
         quit_action.triggered.connect(self.close)
-        self.menuBar().addMenu("Fichier").addAction(quit_action)
+        file_menu.addAction(quit_action)
 
         self.bridge.event.connect(self._on_event)
         self.bridge.log_line.connect(self.log_view.appendPlainText)
         self.bridge.chat_status.connect(self._on_chat_status)
         self.bridge.model_status.connect(self.model_label.setText)
         self.bridge.voice_created.connect(self._on_voice_created)
+        self.bridge.update_checked.connect(self._on_update_checked)
+        self.bridge.update_progress.connect(self._on_update_progress)
+        self.bridge.update_done.connect(self._on_update_done)
 
         self._refresh_voices()
         if self.config["model"].get("license_accepted"):
             self.load_model_async()
         if self.config["twitch"].get("auto_connect") and self.config["twitch"].get("channel"):
             self.toggle_chat()
+        if (self.config["updates"].get("check_on_start", True)
+                and not os.environ.get("SAUMON_TTS_NO_UPDATE_CHECK")
+                and not updater.is_dev_checkout()):
+            self.check_update_async(manual=False)
 
     # ---------------------------------------------------------------- tabs
     def _build_twitch_tab(self) -> QWidget:
@@ -401,6 +427,18 @@ class MainWindow(QMainWindow):
         f2.addRow("Expressivité (température)", self.s_temp)
         f2.addRow("Calcul", self.s_compute)
 
+        g3 = QGroupBox("Mise à jour")
+        v3 = QVBoxLayout(g3)
+        self.version_label = QLabel(f"Version installée : {__version__}")
+        self.s_check_updates = QCheckBox("Vérifier au démarrage s'il existe une nouvelle version")
+        self.s_check_updates.setChecked(self.config["updates"].get("check_on_start", True))
+        self.check_update_btn = QPushButton("🔄 Rechercher une mise à jour")
+        self.check_update_btn.clicked.connect(lambda: self.check_update_async(manual=True))
+        v3.addWidget(self.version_label)
+        v3.addWidget(self.s_check_updates)
+        v3.addWidget(self.check_update_btn)
+        v3.addWidget(QLabel("Tes réglages, tes voix et le modèle sont conservés."))
+
         save = QPushButton("💾 Enregistrer")
         save.clicked.connect(self.save_settings)
 
@@ -408,6 +446,7 @@ class MainWindow(QMainWindow):
         cols.addWidget(g1, 3)
         right = QVBoxLayout()
         right.addWidget(g2)
+        right.addWidget(g3)
         right.addStretch()
         right.addWidget(save)
         cols.addLayout(right, 2)
@@ -671,12 +710,164 @@ class MainWindow(QMainWindow):
         new_dev = self.s_compute.currentData()
         restart = new_dev != m.get("device", "auto") and self.engine.loaded
         m["device"] = new_dev
+        self.config["updates"]["check_on_start"] = self.s_check_updates.isChecked()
         save_config(self.config)
         self._refresh_voices()
         msg = "Paramètres enregistrés."
         if restart:
             msg += " Le changement de calcul (GPU/processeur) sera pris en compte au prochain lancement."
         self.statusBar().showMessage(msg, 6000)
+
+    # ---------------------------------------------------------------- mise à jour
+    def check_update_async(self, manual: bool = False):
+        if self._update_busy:
+            return
+        if manual and updater.is_dev_checkout():
+            QMessageBox.information(
+                self, "Mise à jour",
+                "Ce dossier est un clone git : mets-le à jour avec « git pull ».",
+            )
+            return
+        self._update_busy = True
+        self.check_update_btn.setEnabled(False)
+        if manual:
+            self.statusBar().showMessage("Recherche d'une mise à jour...")
+
+        def work():
+            try:
+                info = updater.check_for_update()
+                self.bridge.update_checked.emit(info, "", manual)
+            except Exception as exc:
+                log.warning("Vérification de mise à jour impossible : %s", exc)
+                self.bridge.update_checked.emit(None, str(exc), manual)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _on_update_checked(self, info, error: str, manual: bool):
+        self._update_busy = False
+        self.check_update_btn.setEnabled(True)
+        self.statusBar().clearMessage()
+        if error:
+            if manual:
+                QMessageBox.warning(self, "Mise à jour", f"Vérification impossible : {error}")
+            return
+        self._update_info = info
+        if info is None:
+            self.update_btn.hide()
+            self.version_label.setText(f"Version installée : {__version__} (la plus récente)")
+            if manual:
+                QMessageBox.information(
+                    self, "Mise à jour", f"Tu as déjà la dernière version ({__version__})."
+                )
+            return
+        log.info("Nouvelle version disponible : %s", info.version)
+        self.version_label.setText(
+            f"Version installée : {__version__} — nouvelle version {info.version} disponible"
+        )
+        self.update_btn.setText(f"⬆ Version {info.version} disponible")
+        self.update_btn.show()
+        if manual:
+            self._offer_update()
+
+    def _offer_update(self):
+        info = self._update_info
+        if info is None or self._update_busy:
+            return
+        box = QMessageBox(self)
+        box.setWindowTitle("Mise à jour")
+        box.setTextFormat(Qt.RichText)
+        box.setText(
+            f"La version <b>{info.version}</b> est disponible (tu as la {__version__}).<br><br>"
+            "Tes réglages, tes voix et le modèle sont conservés.<br>"
+            f"<a href='{info.page_url}'>Voir les nouveautés</a><br><br>Mettre à jour maintenant ?"
+        )
+        box.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
+        if box.exec() == QMessageBox.Yes:
+            self.start_update(info)
+
+    def start_update(self, info):
+        self._update_busy = True
+        self.check_update_btn.setEnabled(False)
+        self.update_btn.setEnabled(False)
+
+        def progress(done, total):
+            pct = f" {done * 100 // total} %" if total else ""
+            self.bridge.update_progress.emit(f"Téléchargement de la version {info.version}...{pct}")
+
+        def work():
+            try:
+                result = updater.download_and_apply(info, progress=progress)
+                self.bridge.update_done.emit(result, "")
+            except Exception as exc:
+                log.exception("Mise à jour impossible")
+                self.bridge.update_done.emit(None, str(exc) or type(exc).__name__)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _on_update_progress(self, text: str):
+        self.statusBar().showMessage(text)
+
+    def _on_update_done(self, result, error: str):
+        self._update_busy = False
+        self.check_update_btn.setEnabled(True)
+        self.update_btn.setEnabled(True)
+        self.statusBar().clearMessage()
+        if error:
+            QMessageBox.warning(self, "Mise à jour impossible", error)
+            return
+        self.update_btn.hide()
+        self._update_info = None
+        log.info("Mise à jour installée : %s -> %s", result.old_version, result.new_version)
+        self.version_label.setText(
+            f"Version {result.new_version} installée : redémarre Saumon-TTS pour l'utiliser"
+        )
+        if result.needs_install:
+            if sys.platform == "win32":
+                ask = QMessageBox.question(
+                    self, "Mise à jour installée",
+                    f"La version {result.new_version} est installée, mais ses dépendances ont changé.\n\n"
+                    "Saumon-TTS va se fermer et lancer install.bat. Relance ensuite l'application. "
+                    "Continuer ?",
+                )
+                if ask == QMessageBox.Yes:
+                    self._run_after_exit("install")
+            else:
+                QMessageBox.information(
+                    self, "Mise à jour installée",
+                    f"La version {result.new_version} est installée, mais ses dépendances ont changé.\n\n"
+                    "Ferme Saumon-TTS, puis lance « bash install.sh » dans le dossier de l'application.",
+                )
+            return
+        ask = QMessageBox.question(
+            self, "Mise à jour installée",
+            f"La version {result.new_version} est installée. Redémarrer Saumon-TTS maintenant ?",
+        )
+        if ask == QMessageBox.Yes:
+            self._run_after_exit("restart")
+
+    def _run_after_exit(self, what: str):
+        """Relance l'application, ou install.bat, puis ferme la fenêtre."""
+        root = str(updater.APP_ROOT)
+        try:
+            if what == "install":
+                # Petite attente : l'application doit être fermée avant que pip ne remplace ses fichiers.
+                subprocess.Popen(
+                    'cmd /c "timeout /t 3 /nobreak >nul & call install.bat"',
+                    cwd=root, creationflags=subprocess.CREATE_NEW_CONSOLE,
+                )
+            else:
+                kwargs = {"cwd": root}
+                if sys.platform == "win32":
+                    kwargs["creationflags"] = subprocess.DETACHED_PROCESS
+                else:
+                    kwargs["start_new_session"] = True
+                subprocess.Popen([sys.executable, os.path.join(root, "main.py")], **kwargs)
+        except Exception as exc:
+            log.exception("Relance impossible")
+            QMessageBox.warning(self, "Relance impossible", f"{exc}\n\nRelance Saumon-TTS à la main.")
+            return
+        self.close()
+        QApplication.quit()
 
     def closeEvent(self, event):
         if self.chat:
