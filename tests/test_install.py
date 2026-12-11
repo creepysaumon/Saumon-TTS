@@ -123,3 +123,13 @@ def test_linux_forced_choice():
 def test_release_ships_gpu_detection_script():
     release = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
     assert 'cp -r scripts "$WIN"/' in release
+
+
+def test_install_bat_downloads_with_windows_tools():
+    """curl.exe / tar.exe plutôt que des téléchargements PowerShell (moins de faux positifs antivirus)."""
+    bat = (ROOT / "install.bat").read_text(encoding="utf-8")
+    assert "Invoke-WebRequest" not in bat and "Expand-Archive" not in bat
+    assert "curl.exe" in bat and "tar.exe" in bat
+    # L'exécution sans restriction n'est utilisée que pour le script local de détection du GPU
+    bypass = [line for line in bat.splitlines() if "Bypass" in line]
+    assert bypass and all("detect-gpu.ps1" in line for line in bypass)

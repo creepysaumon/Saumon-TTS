@@ -7,11 +7,17 @@ rem Python est embarque dans le dossier "python" de l'application :
 rem rien n'est installe sur le systeme, rien a installer avant.
 set "PYDIR=%~dp0python"
 set "PY=%PYDIR%\python.exe"
-set "PS=powershell -NoProfile -ExecutionPolicy Bypass -Command"
+set "PS=powershell -NoProfile -Command"
 set "ROCM=https://repo.radeon.com/rocm/windows/rocm-rel-7.2.1"
 
 echo === Saumon-TTS : installation ===
 echo.
+
+set "DL=curl.exe -fL --retry 3 --progress-bar"
+where curl.exe >nul 2>nul || (
+  echo curl.exe et tar.exe sont introuvables : il faut Windows 10 ^(version 1803 ou plus recente^) ou Windows 11.
+  goto :error
+)
 
 rem Carte graphique -> variante de PyTorch (cuda, rocm, xpu ou cpu).
 rem Pour forcer : set SAUMON_TORCH=cpu (ou cuda, rocm, xpu) avant de lancer install.bat
@@ -46,12 +52,21 @@ if exist "%PY%" goto :have_python
 
 echo [1/4] Telechargement de Python %PYVER% portable...
 if not exist "%PYDIR%" mkdir "%PYDIR%"
-%PS% "$ProgressPreference='SilentlyContinue'; [Net.ServicePointManager]::SecurityProtocol='Tls12'; Invoke-WebRequest -UseBasicParsing 'https://www.python.org/ftp/python/%PYVER%/python-%PYVER%-embed-amd64.zip' -OutFile '%PYDIR%\python.zip'; Expand-Archive -Force '%PYDIR%\python.zip' '%PYDIR%'; Remove-Item '%PYDIR%\python.zip'" || goto :error
+rem Telechargement et decompression avec curl.exe et tar.exe, fournis avec Windows 10 et 11
+%DL% -o "%PYDIR%\python.zip" "https://www.python.org/ftp/python/%PYVER%/python-%PYVER%-embed-amd64.zip" || goto :error
+tar.exe -xf "%PYDIR%\python.zip" -C "%PYDIR%" || goto :error
+del "%PYDIR%\python.zip"
 rem Active site-packages et ajoute le dossier de l'application au chemin Python
-%PS% "Set-Content -Encoding ASCII '%PYDIR%\python%PYTAG%._pth' -Value @('python%PYTAG%.zip','.','..','Lib\site-packages','import site')" || goto :error
+(
+  echo python%PYTAG%.zip
+  echo .
+  echo ..
+  echo Lib\site-packages
+  echo import site
+) > "%PYDIR%\python%PYTAG%._pth" || goto :error
 
 echo [2/4] Installation de pip...
-%PS% "$ProgressPreference='SilentlyContinue'; [Net.ServicePointManager]::SecurityProtocol='Tls12'; Invoke-WebRequest -UseBasicParsing 'https://bootstrap.pypa.io/get-pip.py' -OutFile '%PYDIR%\get-pip.py'" || goto :error
+%DL% -o "%PYDIR%\get-pip.py" "https://bootstrap.pypa.io/get-pip.py" || goto :error
 "%PY%" "%PYDIR%\get-pip.py" --no-warn-script-location || goto :error
 del "%PYDIR%\get-pip.py"
 

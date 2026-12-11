@@ -151,6 +151,16 @@ data/saumon-tts.log  journal
 saumon_tts/          code source
 ```
 
+## Antivirus
+
+Saumon-TTS ne contient aucun programme compilé : seulement du code Python lisible et des scripts `.bat` / `.sh` que tu peux ouvrir dans un éditeur de texte. Les téléchargements se font uniquement depuis des sites officiels (python.org, pypi.org, pytorch.org, repo.radeon.com pour AMD, GitHub et Hugging Face pour le modèle), avec `curl.exe` et `tar.exe` fournis par Windows.
+
+Certains antivirus se méfient quand même des scripts qui téléchargent des fichiers. Si le tien bloque un fichier :
+
+1. **Vérifie que ton archive est bien l'originale** : chaque release publie `SHA256SUMS.txt`. Sous Windows, `certutil -hashfile Saumon-TTS-vX.Y.Z-windows.zip SHA256` doit donner la même empreinte. La mise à jour intégrée fait cette vérification toute seule.
+2. **Signale le faux positif** à l'éditeur de l'antivirus, avec le lien de la release : [Microsoft Defender](https://www.microsoft.com/wdsi/filesubmission), [Bitdefender](https://www.bitdefender.com/submit), [Avast / AVG](https://www.avast.com/false-positive-file-form.php), [Kaspersky](https://opentip.kaspersky.com/). Une fois l'analyse faite, le fichier est débloqué pour tout le monde.
+3. En attendant, ajoute le dossier Saumon-TTS aux exclusions de ton antivirus si tu fais confiance au fichier vérifié à l'étape 1.
+
 ## Dépannage
 - **« Modèle : prêt sur Processeur » alors que j'ai une carte graphique** : mets à jour le pilote de ta carte (NVIDIA, AMD Adrenalin ou Intel), puis relance `install.bat` (il remplace PyTorch si la carte détectée a changé). Vérifie aussi dans la table plus haut que ta carte est prise en charge.
 - **Carte AMD sous Windows, erreur de DLL manquante** : installe le [Visual C++ Redistributable x64](https://aka.ms/vs/17/release/vc_redist.x64.exe). Désactive aussi Smart App Control s'il bloque ROCm.
