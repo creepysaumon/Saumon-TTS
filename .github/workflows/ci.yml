@@ -6,6 +6,11 @@ on:
   pull_request:
   workflow_call:
   workflow_dispatch:
+    inputs:
+      macos:
+        description: "Tester aussi sur macOS (machines GitHub souvent saturées)"
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -14,13 +19,12 @@ jobs:
   tests:
     name: Tests (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    # Les machines macOS de GitHub sont souvent saturées : un échec macOS
-    # est signalé mais ne bloque ni les tests ni la publication d'une version.
-    continue-on-error: ${{ matrix.os == 'macos-latest' }}
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
+        # macOS seulement en lancement manuel (onglet Actions > Tests > Run workflow) :
+        # les machines macOS de GitHub sont trop souvent indisponibles pour bloquer chaque push.
+        os: ${{ fromJSON(inputs.macos && '["windows-latest", "ubuntu-latest", "macos-latest"]' || '["windows-latest", "ubuntu-latest"]') }}
     env:
       QT_QPA_PLATFORM: offscreen
       PIP_DISABLE_PIP_VERSION_CHECK: "1"
