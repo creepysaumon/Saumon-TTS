@@ -52,16 +52,54 @@ fi
 PIP=("$PY" -m pip --disable-pip-version-check)
 "${PIP[@]}" install --upgrade pip setuptools wheel || fail "mise à jour de pip"
 
+# Carte graphique -> variante de PyTorch. Pour forcer : SAUMON_TORCH=cpu|cuda|rocm|xpu ./install.sh
+detect_gpu() {
+  case "${SAUMON_TORCH:-}" in cuda|rocm|xpu|cpu) echo "$SAUMON_TORCH"; return ;; esac
+  if command -v nvidia-smi >/dev/null 2>&1; then echo cuda; return; fi
+  local pci=""
+  command -v lspci >/dev/null 2>&1 && pci="$(lspci 2>/dev/null | grep -iE 'vga|3d|display' || true)"
+  # Cartes AMD dédiées (Radeon RX / PRO, Instinct) ; les puces graphiques intégrées aux Ryzen sont ignorées.
+  if echo "$pci" | grep -iE 'AMD|ATI' | grep -qiE 'Navi|Radeon RX|Radeon Pro|Radeon AI PRO|Instinct|Vega 10|Vega 20'; then echo rocm; return; fi
+  if [ -z "$pci" ] && [ -e /dev/kfd ] && grep -qs 0x1002 /sys/class/drm/card*/device/vendor; then echo rocm; return; fi
+  # GPU Intel Arc (cartes A/B, puces Core Ultra)
+  if echo "$pci" | grep -i 'Intel' | grep -qiE 'Arc|DG2|Battlemage|BMG'; then echo xpu; return; fi
+  echo cpu
+}
+
 if [ "$OS" = "Darwin" ]; then
-  echo "[2/3] Installation de PyTorch pour Apple Silicon..."
-  "${PIP[@]}" install torch==2.8.0 torchaudio==2.8.0 || fail "PyTorch"
-elif command -v nvidia-smi >/dev/null 2>&1; then
-  echo "[2/3] Carte NVIDIA détectée : installation de PyTorch avec CUDA 12.8 (~3 Go)"
-  "${PIP[@]}" install torch==2.8.0 torchaudio==2.8.0 --index-url https://download.pytorch.org/whl/cu128 || fail "PyTorch"
+  KIND=mps
+  TORCH_TAG=""
 else
-  echo "[2/3] Pas de carte NVIDIA : installation de PyTorch CPU (la synthèse sera lente)"
-  "${PIP[@]}" install torch==2.8.0 torchaudio==2.8.0 --index-url https://download.pytorch.org/whl/cpu || fail "PyTorch"
+  KIND="$(detect_gpu)"
+  case "$KIND" in
+    cuda) TORCH_TAG=cu128 ;;
+    rocm) TORCH_TAG=rocm6.4 ;;
+    *)    TORCH_TAG="$KIND" ;;
+  esac
+  # Si un autre PyTorch est déjà là (autre carte graphique), on le remplace.
+  if ! "$PY" -c "import sys, torch; sys.exit(0 if torch.__version__.endswith('+$TORCH_TAG') else 1)" >/dev/null 2>&1; then
+    "${PIP[@]}" uninstall -y torch torchaudio >/dev/null 2>&1 || true
+  fi
 fi
+
+TORCH=(torch==2.8.0 torchaudio==2.8.0)
+case "$KIND" in
+  mps)
+    echo "[2/3] Installation de PyTorch pour Apple Silicon (GPU Metal)..."
+    "${PIP[@]}" install "${TORCH[@]}" || fail "PyTorch" ;;
+  cuda)
+    echo "[2/3] Carte NVIDIA détectée : installation de PyTorch avec CUDA 12.8 (~3 Go)"
+    "${PIP[@]}" install "${TORCH[@]}" --index-url https://download.pytorch.org/whl/cu128 || fail "PyTorch" ;;
+  rocm)
+    echo "[2/3] Carte AMD détectée : installation de PyTorch avec ROCm 6.4 (~4 Go)"
+    "${PIP[@]}" install "${TORCH[@]}" --index-url https://download.pytorch.org/whl/rocm6.4 || fail "PyTorch" ;;
+  xpu)
+    echo "[2/3] GPU Intel Arc détecté : installation de PyTorch pour Intel (~2 Go)"
+    "${PIP[@]}" install "${TORCH[@]}" --index-url https://download.pytorch.org/whl/xpu || fail "PyTorch" ;;
+  *)
+    echo "[2/3] Pas de carte graphique prise en charge : installation de PyTorch CPU (la synthèse sera lente)"
+    "${PIP[@]}" install "${TORCH[@]}" --index-url https://download.pytorch.org/whl/cpu || fail "PyTorch" ;;
+esac
 
 echo "[3/3] Installation des autres dépendances..."
 "${PIP[@]}" install docopt==0.6.2 || fail "docopt"
@@ -111,6 +149,11 @@ DT
   chmod +x "$DESKTOP"
   echo
   echo "Installation terminée. Lance ./lancer.sh, ou copie Saumon-TTS.desktop dans ~/.local/share/applications/"
+  if [ "$KIND" = "rocm" ] && ! id -nG | grep -qwE 'render|video'; then
+    echo
+    echo "Carte AMD : ton compte doit être dans les groupes render et video pour utiliser le GPU :"
+    echo "  sudo usermod -aG render,video \$USER   (puis ferme et rouvre ta session)"
+  fi
   if ! ldconfig -p 2>/dev/null | grep -q libportaudio; then
     echo
     echo "Attention : la bibliothèque audio PortAudio semble absente. Installe-la, par exemple :"

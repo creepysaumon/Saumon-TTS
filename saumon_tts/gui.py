@@ -158,6 +158,15 @@ class NewVoiceDialog(QDialog):
 
 
 # ----------------------------------------------------------------------------- main window
+COMPUTE_CHOICES = (
+    ("Automatique (meilleur GPU disponible)", "auto"),
+    ("GPU NVIDIA ou AMD (CUDA / ROCm)", "cuda"),
+    ("GPU Intel Arc (XPU)", "xpu"),
+    ("GPU Apple Silicon (Metal)", "mps"),
+    ("Processeur (lent)", "cpu"),
+)
+
+
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -168,6 +177,9 @@ class MainWindow(QMainWindow):
         self.bridge = Bridge()
         self.library = VoiceLibrary()
         self.engine = TTSEngine(self.config["model"].get("device", "auto"))
+        self.engine.on_device_change = lambda label: self.bridge.model_status.emit(
+            f"Modèle : le GPU a échoué, passage sur {label}"
+        )
         self.queue = SpeechQueue(self.engine, self.library, lambda: self.config, self.bridge.event.emit)
         self.processor = CommandProcessor(lambda: self.config, self.library.names)
         self.chat: TwitchChatClient | None = None
@@ -361,7 +373,7 @@ class MainWindow(QMainWindow):
         self.s_temp = QDoubleSpinBox(minimum=0.1, maximum=1.5, singleStep=0.05)
         self.s_temp.setValue(float(a.get("temperature", 0.7)))
         self.s_compute = QComboBox()
-        for label, key in (("Automatique (GPU si dispo)", "auto"), ("GPU NVIDIA (cuda)", "cuda"), ("Processeur (lent)", "cpu")):
+        for label, key in COMPUTE_CHOICES:
             self.s_compute.addItem(label, key)
         self.s_compute.setCurrentIndex(max(0, self.s_compute.findData(m.get("device", "auto"))))
 
@@ -443,9 +455,10 @@ class MainWindow(QMainWindow):
         def work():
             try:
                 t0 = time.time()
-                dev = self.engine.load()
-                label = "GPU" if dev == "cuda" else "CPU (lent)"
-                self.bridge.model_status.emit(f"Modèle : prêt sur {label} ({time.time() - t0:.0f} s)")
+                self.engine.load()
+                self.bridge.model_status.emit(
+                    f"Modèle : prêt sur {self.engine.device_label} ({time.time() - t0:.0f} s)"
+                )
             except Exception as exc:
                 log.exception("Chargement du modèle impossible")
                 self.bridge.model_status.emit(f"Modèle : erreur ({exc})")
@@ -507,8 +520,8 @@ class MainWindow(QMainWindow):
     def load_model_blocking(self):
         if not self.engine.loaded:
             self.bridge.model_status.emit("Modèle : chargement...")
-            dev = self.engine.load()
-            self.bridge.model_status.emit(f"Modèle : prêt sur {'GPU' if dev == 'cuda' else 'CPU (lent)'}")
+            self.engine.load()
+            self.bridge.model_status.emit(f"Modèle : prêt sur {self.engine.device_label}")
 
     def _on_voice_created(self, name: str, error: str):
         self.voice_busy.setText("")
@@ -662,7 +675,7 @@ class MainWindow(QMainWindow):
         self._refresh_voices()
         msg = "Paramètres enregistrés."
         if restart:
-            msg += " Le changement GPU/CPU sera pris en compte au prochain lancement."
+            msg += " Le changement de calcul (GPU/processeur) sera pris en compte au prochain lancement."
         self.statusBar().showMessage(msg, 6000)
 
     def closeEvent(self, event):

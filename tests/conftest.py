@@ -92,6 +92,12 @@ class FakeXtts:
         self.latent_calls: list[list[str]] = []
         self.inference_calls: list[dict] = []
         self.fail_on = fail_on
+        self.device = "cpu"
+        self.broken_devices: set[str] = set()  # périphériques où la synthèse échoue
+
+    def to(self, device):
+        self.device = str(device)
+        return self
 
     def get_conditioning_latents(self, audio_path, **kwargs):
         import torch
@@ -102,6 +108,8 @@ class FakeXtts:
     def inference(self, text, language, gpt, spk, **kwargs):
         if self.fail_on and self.fail_on in text:
             raise RuntimeError("échec simulé")
+        if self.device in self.broken_devices:
+            raise NotImplementedError(f"opération absente sur {self.device}")
         self.inference_calls.append({"text": text, "language": language, **kwargs})
         # 0,1 s de signal par tranche de 10 caractères
         n = int(24000 * 0.1 * max(1, len(text) // 10))

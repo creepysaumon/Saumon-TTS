@@ -44,6 +44,7 @@ jobs:
           mkdir -p "$WIN"
           cp -r dist/stage/"$NAME"/. "$WIN"/
           cp install.bat lancer.bat lancer-debug.bat "$WIN"/
+          cp -r scripts "$WIN"/
           (cd dist/stage-win && zip -qr "../$NAME-windows.zip" "$NAME")
 
           # macOS / Linux : scripts .sh exécutables

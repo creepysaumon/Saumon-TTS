@@ -19,11 +19,22 @@ Prends la dernière version sur la page [Releases](https://github.com/creepysaum
 
 ## Installation (Windows)
 
-**Rien à installer avant** : Python est embarqué dans l'application. `install.bat` télécharge un Python 3.11 portable officiel (python.org) dans le sous-dossier `python\` du logiciel. Rien n'est installé sur le système et le Python éventuellement déjà présent sur ton PC n'est pas touché. Supprimer le dossier Saumon-TTS suffit à tout désinstaller.
+**Rien à installer avant** : Python est embarqué dans l'application. `install.bat` télécharge un Python portable officiel (python.org, 3.11, ou 3.12 pour les cartes AMD) dans le sous-dossier `python\` du logiciel. Rien n'est installé sur le système et le Python éventuellement déjà présent sur ton PC n'est pas touché. Supprimer le dossier Saumon-TTS suffit à tout désinstaller.
 
-Recommandé : une **carte graphique NVIDIA** (4 Go de VRAM ou plus) avec un pilote récent. Sans GPU, ça marche sur le processeur, mais un message prend plusieurs secondes, voire dizaines de secondes, à générer. Prévois environ 6 Go d'espace disque (Python, PyTorch et le modèle).
+Recommandé : une **carte graphique** avec 4 Go de VRAM ou plus et un pilote récent. Sans GPU, ça marche sur le processeur, mais un message prend plusieurs secondes, voire dizaines de secondes, à générer. Prévois environ 6 Go d'espace disque (Python, PyTorch et le modèle).
 
-1. Double-clique sur **`install.bat`** (une seule fois). Il télécharge Python portable, puis PyTorch (version GPU ou CPU selon ta machine), puis les dépendances.
+`install.bat` détecte ta carte et installe la bonne version de PyTorch :
+
+| Carte | Accélération | Remarques |
+|---|---|---|
+| NVIDIA GeForce / RTX | CUDA 12.8 | |
+| AMD Radeon RX 7700 à 7900, RX 9060 / 9070, PRO W7700 à W7900, AI PRO R9700 | ROCm 7.2.1 | Windows 11, pilote AMD Adrenalin 26.2.2 ou plus récent. Les autres Radeon (RX 6000, RX 7600, puces intégrées aux Ryzen) ne sont pas prises en charge par PyTorch sous Windows : calcul sur le processeur. |
+| Intel Arc (A, B) et puces Core Ultra | XPU | Pilote Intel Graphics récent (32.0.101.6739 ou plus). |
+| Autre / aucune | processeur | lent |
+
+Pour forcer un choix, lance dans une invite de commandes `set SAUMON_TORCH=cpu` (ou `cuda`, `rocm`, `xpu`) puis `install.bat`.
+
+1. Double-clique sur **`install.bat`** (une seule fois). Il télécharge Python portable, puis PyTorch (version adaptée à ta carte graphique), puis les dépendances.
 2. Double-clique sur **`lancer.bat`** pour ouvrir l'application (sans fenêtre de console). `lancer-debug.bat` fait la même chose avec une console visible, pratique pour voir une erreur.
 3. Au premier lancement, accepte la licence : le modèle (~1,8 Go) est téléchargé dans `data/models/`.
 
@@ -37,8 +48,8 @@ Même principe : Python portable embarqué dans `python/`, rien à installer ava
    - **Linux** : `./lancer.sh`, ou copie `Saumon-TTS.desktop` dans `~/.local/share/applications/` pour l'avoir dans le menu.
 
 Configurations prises en charge :
-- **macOS** : Mac Apple Silicon (M1 ou plus récent) sous macOS 14 ou plus. Les Mac Intel ne sont pas pris en charge (PyTorch n'y est plus publié). La synthèse tourne sur le processeur : compte quelques secondes par message.
-- **Linux** : x86_64 (GPU NVIDIA utilisé s'il y en a un) ou ARM64 récent. Deux bibliothèques système sont nécessaires, `install.sh` te prévient si elles manquent :
+- **macOS** : Mac Apple Silicon (M1 ou plus récent) sous macOS 14 ou plus, avec accélération par le GPU Apple (Metal). Les opérations que Metal ne sait pas faire passent automatiquement sur le processeur. Les Mac Intel ne sont pas pris en charge (PyTorch n'y est plus publié).
+- **Linux** : x86_64 ou ARM64 récent. `install.sh` installe PyTorch pour ta carte : NVIDIA (CUDA 12.8), AMD Radeon (ROCm 6.4 ; ton compte doit être dans les groupes `render` et `video`), Intel Arc (XPU), sinon processeur. `SAUMON_TORCH=cpu bash install.sh` (ou `cuda`, `rocm`, `xpu`) force le choix. Pour certaines Radeon RX 6000 non officielles (6700, 6600), lance l'appli avec `HSA_OVERRIDE_GFX_VERSION=10.3.0 ./lancer.sh`. Deux bibliothèques système sont nécessaires, `install.sh` te prévient si elles manquent :
   - Debian/Ubuntu : `sudo apt install libportaudio2 libxcb-cursor0`
   - Fedora : `sudo dnf install portaudio xcb-util-cursor`
   - Arch : `sudo pacman -S portaudio xcb-util-cursor`
@@ -77,7 +88,7 @@ Le nom de voix ne tient pas compte des majuscules ni des accents.
 - Lire le pseudo avant le message, ignorer emotes et liens, utilisateurs ignorés (les bots sont ignorés par défaut), mots interdits.
 - **Sortie audio** : choisis un périphérique précis, par exemple un câble audio virtuel (VB-Cable) pour l'envoyer à OBS séparément. Sinon, capture simplement la sortie du bureau dans OBS.
 - Volume, vitesse, expressivité (température : plus bas = plus stable, plus haut = plus vivant).
-- Calcul : automatique (GPU si dispo), GPU forcé, ou CPU.
+- Calcul : automatique (le meilleur GPU disponible : NVIDIA, AMD, Intel ou Apple), un GPU précis, ou le processeur. La barre d'état indique l'accélérateur utilisé (ex. « Modèle : prêt sur GPU AMD (ROCm) : Radeon RX 7900 XTX »). Si une opération échoue sur le GPU, la synthèse repasse automatiquement sur le processeur et la barre d'état le signale.
 
 ## Tests automatiques
 
@@ -113,6 +124,7 @@ Sur GitHub, les tests tournent aussi automatiquement sur Windows, macOS et Linux
 ```
 main.py              point d'entrée
 install.bat          installation Windows (Python portable + dépendances)
+scripts/             détection de la carte graphique pour install.bat
 lancer.bat           lancement Windows (lancer-debug.bat : avec console)
 install.sh           installation macOS / Linux
 lancer.sh            lancement macOS / Linux
@@ -127,7 +139,8 @@ saumon_tts/          code source
 ```
 
 ## Dépannage
-- **« Modèle : prêt sur CPU » alors que j'ai une carte NVIDIA** : mets à jour le pilote NVIDIA, supprime le dossier `python` et relance `install.bat`.
+- **« Modèle : prêt sur Processeur » alors que j'ai une carte graphique** : mets à jour le pilote de ta carte (NVIDIA, AMD Adrenalin ou Intel), puis relance `install.bat` (il remplace PyTorch si la carte détectée a changé). Vérifie aussi dans la table plus haut que ta carte est prise en charge.
+- **Carte AMD sous Windows, erreur de DLL manquante** : installe le [Visual C++ Redistributable x64](https://aka.ms/vs/17/release/vc_redist.x64.exe). Désactive aussi Smart App Control s'il bloque ROCm.
 - **Fichier audio illisible** : vérifie qu'il se lit dans un lecteur multimédia ; sinon convertis-le en wav (Audacity, par exemple).
 - **Rien ne se passe dans le chat** : vérifie l'orthographe de la chaîne, le statut affiché sous le champ, la case *TTS activé*, la permission choisie et l'onglet *Journal*.
 - **L'application ne s'ouvre pas** : lance `lancer-debug.bat` pour voir le message d'erreur.

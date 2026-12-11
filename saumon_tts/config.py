@@ -41,7 +41,7 @@ DEFAULT_CONFIG: dict = {
         "temperature": 0.7,
     },
     "model": {
-        "device": "auto",         # auto | cuda | cpu
+        "device": "auto",         # auto | cuda (NVIDIA/AMD) | xpu (Intel) | mps (Apple) | cpu
         "license_accepted": False,
     },
 }

@@ -10,6 +10,7 @@ from pathlib import Path
 
 import numpy as np
 
+from . import accel
 from .paths import MODELS_DIR
 from .voices import Voice
 
@@ -79,9 +80,12 @@ class TTSEngine:
     def __init__(self, device: str = "auto"):
         self.requested_device = device
         self.device = "cpu"
+        self.device_label = accel.describe(None, "cpu")
         self._model = None
         self._lock = threading.RLock()
         self._latents: dict[str, tuple] = {}
+        # Appelé (avec le nouveau libellé) si le GPU échoue et qu'on passe au processeur.
+        self.on_device_change = None
 
     @property
     def loaded(self) -> bool:
@@ -96,6 +100,7 @@ class TTSEngine:
             # téléchargement (erreur 401) : le modèle est public, on n'en envoie aucun.
             os.environ["HF_HUB_DISABLE_IMPLICIT_TOKEN"] = "1"
             os.environ["COQUI_TOS_AGREED"] = "1"  # licence acceptée dans l'interface
+            accel.prepare_environment()
 
             import torch
             from TTS.tts.configs.xtts_config import XttsConfig
@@ -110,18 +115,22 @@ class TTSEngine:
 
             xtts_module.load_audio = _load_audio
 
-            if self.requested_device == "auto":
-                self.device = "cuda" if torch.cuda.is_available() else "cpu"
-            else:
-                self.device = self.requested_device
-
+            self.device = accel.pick_device(torch, self.requested_device)
             model_dir = ensure_model_downloaded()
-            log.info("Chargement de XTTS-v2 sur %s...", self.device)
             config = XttsConfig()
             config.load_json(str(model_dir / "config.json"))
             model = xtts_module.Xtts(config)
             model.load_checkpoint(config, checkpoint_dir=str(model_dir), eval=True)
-            self._model = model.to(self.device)
+            self.device_label = accel.describe(torch, self.device)
+            log.info("Chargement de XTTS-v2 sur %s...", self.device_label)
+            try:
+                self._model = model.to(self.device)
+            except Exception as exc:
+                if self.device == "cpu":
+                    raise
+                log.warning("Le GPU refuse le modèle (%s) : passage sur le processeur.", exc)
+                self.device, self.device_label = "cpu", accel.describe(torch, "cpu")
+                self._model = model.to("cpu")
             log.info("Modèle chargé.")
             return self.device
 
@@ -149,10 +158,30 @@ class TTSEngine:
         self._latents[key] = (gpt, spk)
         return gpt, spk
 
+    def _fall_back_to_cpu(self, exc: Exception) -> None:
+        """Certaines opérations de XTTS manquent sur ROCm, XPU ou Metal : on finit sur le CPU."""
+        log.warning(
+            "Échec sur %s (%s: %s) : passage sur le processeur.", self.device_label, type(exc).__name__, exc
+        )
+        self._model = self._model.to("cpu")
+        self._latents = {k: tuple(t.cpu() for t in lat) for k, lat in self._latents.items()}
+        self.device, self.device_label = "cpu", accel.describe(None, "cpu")
+        if self.on_device_change:
+            self.on_device_change(self.device_label)
+
+    def _with_cpu_fallback(self, fn):
+        try:
+            return fn()
+        except Exception as exc:
+            if self.device == "cpu":
+                raise
+            self._fall_back_to_cpu(exc)
+            return fn()
+
     def prepare_voice(self, voice: Voice) -> None:
         with self._lock:
             self.load()
-            self._get_latents(voice)
+            self._with_cpu_fallback(lambda: self._get_latents(voice))
 
     def forget_voice(self, voice: Voice) -> None:
         self._latents.pop(str(voice.folder), None)
@@ -163,21 +192,24 @@ class TTSEngine:
         """Retourne un signal float32 mono à 24 kHz."""
         with self._lock:
             self.load()
-            gpt, spk = self._get_latents(voice)
-            parts = []
-            silence = np.zeros(int(SAMPLE_RATE * 0.15), dtype=np.float32)
-            for chunk in split_text(text):
-                out = self._model.inference(
-                    chunk,
-                    voice.language,
-                    gpt,
-                    spk,
-                    temperature=temperature,
-                    speed=speed,
-                    enable_text_splitting=False,
-                )
-                wav = out["wav"]
-                if hasattr(wav, "cpu"):
-                    wav = wav.cpu().numpy()
-                parts.extend([np.asarray(wav, dtype=np.float32), silence])
-            return np.concatenate(parts) if parts else silence
+            return self._with_cpu_fallback(lambda: self._synthesize(text, voice, speed, temperature))
+
+    def _synthesize(self, text: str, voice: Voice, speed: float, temperature: float) -> np.ndarray:
+        gpt, spk = self._get_latents(voice)
+        parts = []
+        silence = np.zeros(int(SAMPLE_RATE * 0.15), dtype=np.float32)
+        for chunk in split_text(text):
+            out = self._model.inference(
+                chunk,
+                voice.language,
+                gpt,
+                spk,
+                temperature=temperature,
+                speed=speed,
+                enable_text_splitting=False,
+            )
+            wav = out["wav"]
+            if hasattr(wav, "cpu"):
+                wav = wav.cpu().numpy()
+            parts.extend([np.asarray(wav, dtype=np.float32), silence])
+        return np.concatenate(parts) if parts else silence

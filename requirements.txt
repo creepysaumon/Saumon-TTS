@@ -1,5 +1,6 @@
-# PyTorch est installé à part par install.bat (version GPU NVIDIA ou CPU), ainsi que docopt :
-#   torch==2.8.0 torchaudio==2.8.0
+# PyTorch est installé à part par install.bat / install.sh selon la carte graphique
+# (NVIDIA CUDA, AMD ROCm, Intel XPU, Apple Metal ou CPU), ainsi que docopt :
+#   torch==2.8.0 torchaudio==2.8.0   (AMD sous Windows : 2.9.1 ROCm 7.2.1 + torchcodec, Python 3.12)
 coqui-tts==0.28.0
 # transformers >= 5.24 casse la génération de XTTS dans coqui-tts 0.28 (past_key_values à None)
 transformers==5.20.2

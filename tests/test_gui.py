@@ -358,3 +358,26 @@ def test_new_voice_dialog_add_paths_and_drop(qapp):
     dlg.dropEvent(event)
     assert dlg.files[-1].endswith("extrait.opus") and len(dlg.files) == 3
     assert dlg.file_list.count() == 3
+
+
+def test_compute_choices_cover_all_gpus(window_factory):
+    w = window_factory()
+    keys = [w.s_compute.itemData(i) for i in range(w.s_compute.count())]
+    assert keys == ["auto", "cuda", "xpu", "mps", "cpu"]
+
+
+@pytest.mark.parametrize("device", ["xpu", "mps"])
+def test_compute_choice_saved(window_factory, device):
+    w = window_factory()
+    w.s_compute.setCurrentIndex(w.s_compute.findData(device))
+    w.save_settings()
+    assert json.loads(config_mod.CONFIG_PATH.read_text(encoding="utf-8"))["model"]["device"] == device
+
+
+def test_gpu_fallback_shown_in_status(window_factory, qapp):
+    w = window_factory()
+    statuses = []
+    w.bridge.model_status.connect(statuses.append)
+    w.engine.on_device_change("Processeur (lent)")
+    qapp.processEvents()
+    assert statuses and "Processeur (lent)" in statuses[-1]

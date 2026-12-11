@@ -151,3 +151,54 @@ def test_download_skipped_when_present(tmp_path, monkeypatch):
     monkeypatch.setattr(engine_mod, "MODEL_DIR", tmp_path)
     monkeypatch.setattr(huggingface_hub, "snapshot_download", lambda *a, **k: pytest.fail("téléchargé"))
     assert engine_mod.ensure_model_downloaded() == tmp_path
+
+
+# --------------------------------------------------------------------------- repli GPU -> processeur
+def _on_gpu(engine, fake_model, device="xpu"):
+    engine.device, engine.device_label = device, "GPU Intel (XPU)"
+    fake_model.to(device)
+    changes = []
+    engine.on_device_change = changes.append
+    return changes
+
+
+def test_gpu_failure_falls_back_to_cpu(engine, fake_model, voice):
+    changes = _on_gpu(engine, fake_model)
+    fake_model.broken_devices = {"xpu"}
+    audio = engine.synthesize("Bonjour", voice)
+    assert len(audio) > 0
+    assert engine.device == "cpu" and fake_model.device == "cpu"
+    assert engine.device_label == "Processeur (lent)"
+    assert changes == ["Processeur (lent)"]
+    # la suite reste sur le processeur, sans nouveau changement
+    engine.synthesize("Encore", voice)
+    assert changes == ["Processeur (lent)"]
+
+
+def test_gpu_works_no_fallback(engine, fake_model, voice):
+    changes = _on_gpu(engine, fake_model, "mps")
+    engine.synthesize("Bonjour", voice)
+    assert engine.device == "mps" and changes == []
+
+
+def test_latents_moved_to_cpu_on_fallback(engine, fake_model, voice):
+    _on_gpu(engine, fake_model)
+    engine.prepare_voice(voice)
+    fake_model.broken_devices = {"xpu"}
+    engine.synthesize("Bonjour", voice)
+    gpt, spk = engine._latents[str(voice.folder)]
+    assert gpt.device.type == "cpu" and spk.device.type == "cpu"
+
+
+def test_error_on_cpu_is_raised(engine, fake_model, voice):
+    fake_model.fail_on = "boum"
+    with pytest.raises(RuntimeError):
+        engine.synthesize("boum", voice)
+
+
+def test_error_on_both_gpu_and_cpu_is_raised(engine, fake_model, voice):
+    _on_gpu(engine, fake_model)
+    fake_model.fail_on = "boum"
+    with pytest.raises(RuntimeError):
+        engine.synthesize("boum", voice)
+    assert engine.device == "cpu"
