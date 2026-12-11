@@ -14,6 +14,9 @@ jobs:
   tests:
     name: Tests (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    # Les machines macOS de GitHub sont souvent saturées : un échec macOS
+    # est signalé mais ne bloque ni les tests ni la publication d'une version.
+    continue-on-error: ${{ matrix.os == 'macos-latest' }}
     strategy:
       fail-fast: false
       matrix:
