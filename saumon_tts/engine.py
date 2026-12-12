@@ -10,7 +10,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import accel, styles as styles_mod
+from . import accel, sounds, styles as styles_mod
 from .paths import MODELS_DIR
 from .voices import Voice
 
@@ -227,32 +227,58 @@ class TTSEngine:
         self, text: str, voice: Voice, speed: float = 1.0, temperature: float = 0.7,
         styles: list[str] | None = None,
     ) -> np.ndarray:
-        """Retourne un signal float32 mono à 24 kHz. styles : variations ("angry", "echo"...)."""
+        """Retourne un signal float32 mono à 24 kHz.
+
+        text peut contenir des balises : « (fear) j'ai peur (fart) (normal) ouf ». styles :
+        variations appliquées dès le début du texte.
+        """
+        segs = styles_mod.segments(text, styles or [])
         with self._lock:
             self.load()
-            audio, with_sample = self._with_cpu_fallback(
-                lambda: self._synthesize(text, voice, speed, temperature, styles or [])
-            )
+            pieces = self._with_cpu_fallback(lambda: self._synthesize(segs, voice, speed, temperature))
         # Le traitement du son se fait hors du verrou : la synthèse suivante peut commencer.
-        if styles:
-            audio = styles_mod.apply_effects(audio, SAMPLE_RATE, styles, with_sample)
-        return audio
+        out = []
+        for audio, keys, with_sample in pieces:
+            if keys:
+                audio = styles_mod.apply_effects(audio, SAMPLE_RATE, keys, with_sample)
+            out.append(audio)
+        if not out:
+            return np.zeros(int(SAMPLE_RATE * 0.15), dtype=np.float32)
+        return np.concatenate(out).astype(np.float32)
+
+    def _emotion_latent(self, voice: Voice, keys, gpt):
+        """Latent de ton : celui de l'extrait de la première émotion qui en a un."""
+        for style in styles_mod.get_styles(keys):
+            if style.emotion:
+                style_gpt = self._get_style_latent(voice, style.key)
+                if style_gpt is not None:
+                    return style_gpt, {style.key}
+        return gpt, set()
 
     def _synthesize(
-        self, text: str, voice: Voice, speed: float, temperature: float, styles: list[str]
-    ) -> tuple[np.ndarray, set[str]]:
-        gpt, spk = self._get_latents(voice)
-        with_sample: set[str] = set()
-        for style in styles_mod.get_styles(styles):
-            if not style.emotion:
+        self, segs, voice: Voice, speed: float, temperature: float
+    ) -> list[tuple[np.ndarray, tuple[str, ...], set[str]]]:
+        """Synthèse brute. Les morceaux consécutifs de mêmes variations sont regroupés, pour
+        que les effets (écho...) s'appliquent d'un seul tenant."""
+        base_gpt, spk = self._get_latents(voice)
+        silence = np.zeros(int(SAMPLE_RATE * 0.15), dtype=np.float32)
+        groups: list[tuple[list[np.ndarray], tuple[str, ...], set[str]]] = []
+        for seg in segs:
+            if not groups or groups[-1][1] != seg.styles:
+                groups.append(([], seg.styles, set()))
+            parts, keys, with_sample = groups[-1]
+            if seg.kind == "sound":
+                parts.extend([sounds.make_sound(seg.value, SAMPLE_RATE), silence])
                 continue
-            style_gpt = self._get_style_latent(voice, style.key)
-            if style_gpt is not None:
-                gpt = style_gpt  # une seule émotion peut donner le ton : la première trouvée
-                with_sample.add(style.key)
-                break
-        text = styles_mod.apply_text(text, styles)
-        speed, temperature = styles_mod.generation_params(speed, temperature, styles)
+            if not re.search(r"\w", seg.value):  # ponctuation seule entre deux balises
+                continue
+            gpt, found = self._emotion_latent(voice, keys, base_gpt)
+            with_sample |= found
+            sp, temp = styles_mod.generation_params(speed, temperature, keys)
+            parts.extend(self._speak(styles_mod.apply_text(seg.value, keys), voice, gpt, spk, sp, temp))
+        return [(np.concatenate(p), k, w) for p, k, w in groups if p]
+
+    def _speak(self, text, voice, gpt, spk, speed, temperature) -> list[np.ndarray]:
         parts = []
         silence = np.zeros(int(SAMPLE_RATE * 0.15), dtype=np.float32)
         for chunk in split_text(text):
@@ -269,4 +295,4 @@ class TTSEngine:
             if hasattr(wav, "cpu"):
                 wav = wav.cpu().numpy()
             parts.extend([np.asarray(wav, dtype=np.float32), silence])
-        return (np.concatenate(parts) if parts else silence), with_sample
+        return parts

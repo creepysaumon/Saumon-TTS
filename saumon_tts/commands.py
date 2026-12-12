@@ -5,6 +5,8 @@ Syntaxe :
     !tts nomdelavoix: texte   -> voix choisie (si elle existe, sinon voix par défaut)
     !tts (angry) texte        -> variation de voix (voir styles.py), cumulables :
     !tts (fear)(echo) nomdelavoix: texte
+    !tts (fear) j'ai peur (fart) (angry) attaque ! (normal) ouf
+                              -> variations et bruitages n'importe où dans le message
 """
 
 from __future__ import annotations
@@ -14,7 +16,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Callable
 
-from .styles import parse_styles
+from .styles import is_tag, normalize_inline, parse_styles, segments, untag, used_styles
 from .twitch_chat import ChatMessage
 from .voices import slugify
 
@@ -37,7 +39,9 @@ class TTSRequest:
     display_name: str
     voice: str          # nom de la voix
     text: str           # texte final à lire
-    styles: list[str] = field(default_factory=list)  # variations : "angry", "echo"...
+    # Variations utilisées (pour l'affichage). Les balises restent dans text, à leur place,
+    # ex. « (fear) j'ai peur (fart) (normal) ouf » : c'est le moteur qui les applique.
+    styles: list[str] = field(default_factory=list)
 
 
 def has_permission(msg: ChatMessage, level: str) -> bool:
@@ -83,6 +87,11 @@ def clean_text(text: str, cfg: dict) -> str:
 def contains_banned(text: str, banned: list[str]) -> bool:
     low = text.lower()
     return any(w.strip() and w.strip().lower() in low for w in banned)
+
+
+def _speakable(text: str) -> bool:
+    """Vrai s'il reste quelque chose à dire ou un bruitage à jouer (pas que des balises)."""
+    return any(s.kind == "sound" or re.search(r"\w", s.value) for s in segments(text))
 
 
 class CommandProcessor:
@@ -143,16 +152,31 @@ class CommandProcessor:
 
         if not voice:
             return None, "aucune voix n'est créée"
+        if allow_styles:
+            # Les variations du début sont remises en tête du texte : le moteur lit tout
+            # le message, balises comprises, ex. « (fear) j'ai peur (fart) (normal) ouf ».
+            body = normalize_inline(" ".join(f"({k})" for k in styles) + " " + body)
+        else:  # variations désactivées : « (fart) » est lu comme un mot
+            body = untag(body)
         text = clean_text(body, cfg)
-        if not text:
+        if not text or (allow_styles and not _speakable(text)):
             return None, ""
         if contains_banned(text, cfg.get("banned_words", [])):
             return None, f"message de {msg.display_name} filtré (mot interdit)"
         max_chars = int(cfg.get("max_chars", 200))
         if max_chars > 0 and len(text) > max_chars:
-            text = text[:max_chars].rsplit(" ", 1)[0]
+            # Les bruitages ne comptent pas dans la longueur et ne sont jamais coupés en deux.
+            kept, count = [], 0
+            for word in text.split(" "):
+                size = 0 if allow_styles and is_tag(word) else len(word) + 1
+                if count + size > max_chars + 1:
+                    break
+                kept.append(word)
+                count += size
+            text = " ".join(kept)
         if cfg.get("read_username"):
             text = f"{msg.display_name} dit : {text}"
 
         self._last_use[msg.user] = now
-        return TTSRequest(msg.user, msg.display_name, voice, text, styles[:3]), ""
+        shown = used_styles(text) if allow_styles else []
+        return TTSRequest(msg.user, msg.display_name, voice, text, shown), ""

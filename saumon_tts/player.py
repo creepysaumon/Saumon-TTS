@@ -106,7 +106,6 @@ class SpeechQueue:
                     voice,
                     speed=float(audio_cfg.get("speed", 1.0)),
                     temperature=float(audio_cfg.get("temperature", 0.7)),
-                    styles=req.styles,
                 )
             except Exception as exc:
                 log.exception("Synthèse impossible")

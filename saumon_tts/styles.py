@@ -254,10 +254,11 @@ def angry_text(text: str) -> str:
 def fear_text(text: str) -> str:
     """Hésitations : le premier mot bégaie, les virgules deviennent des silences."""
     text = text.strip()
-    m = re.match(r"([^\W\d_]+)", text)
+    m = re.match(r"([^\W\d_]+(?:['’][^\W\d_]+)?)", text)
     if m and len(m.group(1)) >= 2:
         word = m.group(1)
-        stem = word[:2] if word[1].lower() not in "aeiouyéèêàâîôû" else word[:1]
+        consonant = word[1].isalpha() and word[1].lower() not in "aeiouyéèêëàâîïôûù"
+        stem = word[:2] if consonant else word[:1]
         text = f"{stem}... {text}"
     text = text.replace(",", "...")
     if not text.endswith(("!", "?", "…", "...")):
@@ -382,23 +383,139 @@ def find_style(word: str) -> Style | None:
     return STYLES[key] if key else None
 
 
+NORMAL_ALIASES = ("normal", "normale", "neutre", "reset")
+_NORMAL = {_norm(a) for a in NORMAL_ALIASES}
+_ANY_TAG_RE = re.compile(r"\(([^()]{1,20})\)")
+MAX_TAGS_PER_MESSAGE = 12
+
+
+def classify(word: str) -> tuple[str, str] | None:
+    """(« style », clé), (« sound », nom), (« normal », « normal ») ou None si inconnu."""
+    from .sounds import SOUND_ALIASES
+
+    w = _norm(word)
+    if w in _NORMAL:
+        return "normal", "normal"
+    if w in SOUND_ALIASES:
+        return "sound", SOUND_ALIASES[w]
+    key = _LOOKUP.get(w)
+    return ("style", key) if key else None
+
+
+def is_tag(word: str) -> bool:
+    """Vrai pour un mot qui est une balise connue, ex. « (fart) » ou « (angry) »."""
+    m = _ANY_TAG_RE.fullmatch(word.strip())
+    return bool(m and classify(m.group(1)))
+
+
 def parse_styles(text: str) -> tuple[list[str], str]:
     """Retire les « (variation) » en tête du texte. Retourne (clés, texte restant).
 
-    Une parenthèse inconnue est laissée dans le texte (elle sera lue).
+    Les bruitages « (fart) » en tête restent dans le texte. Une parenthèse inconnue est
+    laissée dans le texte (elle sera lue).
     """
     keys: list[str] = []
+    kept = ""
     while True:
         m = _TAG_RE.match(text)
         if not m:
             break
-        style = find_style(m.group(1))
-        if style is None:
+        found = classify(m.group(1))
+        if found is None:
             break
-        if style.key not in keys and len(keys) < MAX_STYLES_PER_MESSAGE:
-            keys.append(style.key)
+        kind, key = found
+        if kind == "sound":
+            kept += m.group(0).strip() + " "
+        elif kind == "normal":
+            keys = []
+        elif key not in keys and len(keys) < MAX_STYLES_PER_MESSAGE:
+            keys.append(key)
         text = text[m.end():]
-    return keys, text.lstrip()
+    return keys, (kept + text.lstrip()).strip()
+
+
+def normalize_inline(text: str) -> str:
+    """Écrit les balises connues sous leur nom officiel (« (colère) » -> « (angry) ») et en
+    limite le nombre (bruitages : 5, toutes balises : 12). Les inconnues ne bougent pas."""
+    from .sounds import MAX_SOUNDS_PER_MESSAGE
+
+    counts = {"sound": 0, "all": 0}
+
+    def repl(m):
+        found = classify(m.group(1))
+        if found is None:
+            return m.group(0)
+        kind, key = found
+        counts["all"] += 1
+        if kind == "sound":
+            counts["sound"] += 1
+            if counts["sound"] > MAX_SOUNDS_PER_MESSAGE:
+                return " "
+        if counts["all"] > MAX_TAGS_PER_MESSAGE:
+            return " "
+        return f" ({key}) "
+
+    return _ANY_TAG_RE.sub(repl, text)
+
+
+def untag(text: str) -> str:
+    """Variations désactivées : « (fart) » devient le simple mot « fart »."""
+    return _ANY_TAG_RE.sub(lambda m: f" {m.group(1)} " if classify(m.group(1)) else m.group(0), text)
+
+
+@dataclass(frozen=True)
+class Segment:
+    styles: tuple[str, ...]
+    kind: str    # "text" | "sound"
+    value: str   # texte à dire ou nom du bruitage
+
+
+def segments(text: str, initial=()) -> list[Segment]:
+    """Découpe un message en morceaux, chacun avec ses variations.
+
+    Des balises qui se suivent forment un groupe qui remplace les variations en cours :
+    « (fear) j'ai peur (angry) attaque » -> peur puis colère. (normal) revient à la voix
+    normale. Les bruitages se jouent là où ils sont, sans couper un groupe.
+    """
+    current: list[str] = [k for k in initial if k in STYLES][:MAX_STYLES_PER_MESSAGE]
+    in_group = False
+    out: list[Segment] = []
+    pos = 0
+
+    def flush_text(chunk: str):
+        nonlocal in_group
+        chunk = chunk.strip()
+        if chunk:
+            out.append(Segment(tuple(current), "text", chunk))
+            in_group = False
+
+    for m in _ANY_TAG_RE.finditer(text):
+        found = classify(m.group(1))
+        if found is None:
+            continue
+        flush_text(text[pos:m.start()])
+        pos = m.end()
+        kind, key = found
+        if kind == "sound":
+            out.append(Segment(tuple(current), "sound", key))
+            continue
+        if not in_group:
+            current = []
+            in_group = True
+        if kind == "style" and key not in current and len(current) < MAX_STYLES_PER_MESSAGE:
+            current.append(key)
+    flush_text(text[pos:])
+    return out
+
+
+def used_styles(text: str, initial=()) -> list[str]:
+    """Toutes les variations utilisées dans le message, dans l'ordre (pour l'affichage)."""
+    keys: list[str] = []
+    for seg in segments(text, initial):
+        for k in seg.styles:
+            if k not in keys:
+                keys.append(k)
+    return keys
 
 
 def get_styles(keys) -> list[Style]:

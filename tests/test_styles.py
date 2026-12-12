@@ -143,3 +143,47 @@ def test_emotion_sample_lightens_effect():
 def test_describe():
     assert styles.describe(["angry", "echo"]) == "énervée, écho"
     assert styles.describe([]) == ""
+
+
+# --------------------------------------------------------------------------- découpage du message
+def seg(text, initial=()):
+    return [(s.styles, s.kind, s.value) for s in styles.segments(text, initial)]
+
+
+def test_segments_plain():
+    assert seg("salut") == [((), "text", "salut")]
+    assert seg("salut", ["angry"]) == [(("angry",), "text", "salut")]
+
+
+def test_segments_group_replaces_current():
+    assert seg("(fear) a (angry) b") == [(("fear",), "text", "a"), (("angry",), "text", "b")]
+    assert seg("(fear)(echo) a (angry) (radio) b") == [
+        (("fear", "echo"), "text", "a"), (("angry", "radio"), "text", "b"),
+    ]
+
+
+def test_segments_normal_resets():
+    assert seg("(fear) a (normal) b") == [(("fear",), "text", "a"), ((), "text", "b")]
+    assert seg("(normal) (echo) a", ["fear"]) == [(("echo",), "text", "a")]
+
+
+def test_segments_sound_does_not_break_group():
+    assert seg("(angry) (fart) (echo) a") == [
+        (("angry",), "sound", "fart"), (("angry", "echo"), "text", "a"),
+    ]
+
+
+def test_segments_unknown_tag_kept():
+    assert seg("(lol) a (fear) b") == [((), "text", "(lol) a"), (("fear",), "text", "b")]
+
+
+def test_normalize_inline():
+    assert styles.normalize_inline("(Peur) a (PROUT)(normale) b").split() == [
+        "(fear)", "a", "(fart)", "(normal)", "b",
+    ]
+    assert styles.normalize_inline("(lol)") == "(lol)"
+
+
+def test_parse_styles_normal_and_sound():
+    assert styles.parse_styles("(fear)(normal) a") == ([], "a")
+    assert styles.parse_styles("(fart) (angry) a") == (["angry"], "(fart) a")

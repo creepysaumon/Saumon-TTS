@@ -250,15 +250,20 @@ def test_skip_command_disabled(proc, cfg):
 # --------------------------------------------------------------------------- variations
 def test_style_tag(proc):
     req, _ = proc.process(msg("!tts (angry) Ce que la voix dit énervé"))
-    assert req.styles == ["angry"] and req.text == "Ce que la voix dit énervé"
+    assert req.styles == ["angry"] and req.text == "(angry) Ce que la voix dit énervé"
     assert req.voice == "Saumon"
 
 
 def test_style_with_voice_either_order(proc):
     req, _ = proc.process(msg("!tts (fear) truite: Maman j'ai peur"))
-    assert (req.voice, req.styles, req.text) == ("Truite", ["fear"], "Maman j'ai peur")
+    assert (req.voice, req.styles, req.text) == ("Truite", ["fear"], "(fear) Maman j'ai peur")
     req, _ = proc.process(msg("!tts truite: (asmr)(echo) chut"))
-    assert (req.voice, req.styles, req.text) == ("Truite", ["asmr", "echo"], "chut")
+    assert (req.voice, req.styles, req.text) == ("Truite", ["asmr", "echo"], "(asmr) (echo) chut")
+
+
+def test_french_alias_normalized(proc):
+    req, _ = proc.process(msg("!tts (Colère) grr (prout) (NORMALE) ouf"))
+    assert req.text == "(angry) grr (fart) (normal) ouf"
 
 
 def test_unknown_tag_is_read(proc):
@@ -266,17 +271,66 @@ def test_unknown_tag_is_read(proc):
     assert req.styles == [] and req.text == "(lol) salut"
 
 
-def test_tag_alone_is_ignored(proc):
-    req, _ = proc.process(msg("!tts (angry)"))
+@pytest.mark.parametrize("text", ["!tts (angry)", "!tts (angry) (normal)", "!tts (fear) ..."])
+def test_tags_alone_are_ignored(proc, text):
+    req, _ = proc.process(msg(text))
     assert req is None
 
 
 def test_styles_disabled(proc, cfg):
     cfg["tts"]["allow_styles"] = False
-    req, _ = proc.process(msg("!tts (angry) salut"))
-    assert req.styles == [] and req.text == "(angry) salut"
+    req, _ = proc.process(msg("!tts (angry) salut (fart)"))
+    assert req.styles == [] and req.text == "angry salut fart"
 
 
 def test_no_style_by_default(proc):
     req, _ = proc.process(msg("!tts salut"))
-    assert req.styles == []
+    assert req.styles == [] and req.text == "salut"
+
+
+def test_user_example(proc):
+    """L'exemple donné : plusieurs voix et pets dans un seul message."""
+    from saumon_tts.styles import segments
+
+    req, _ = proc.process(msg(
+        "!tts (fear) J'ai peur, j'ai mal au ventre, je ne sais pas ce qui m'arrive (fart) "
+        "(angry) Attaque à la bombe ! (fart) (fart) (normal) cela m'a fait du bien"
+    ))
+    assert req.styles == ["fear", "angry"]
+    got = [(s.styles, s.kind, s.value) for s in segments(req.text)]
+    assert got == [
+        (("fear",), "text", "J'ai peur, j'ai mal au ventre, je ne sais pas ce qui m'arrive"),
+        (("fear",), "sound", "fart"),
+        (("angry",), "text", "Attaque à la bombe !"),
+        (("angry",), "sound", "fart"),
+        (("angry",), "sound", "fart"),
+        ((), "text", "cela m'a fait du bien"),
+    ]
+
+
+def test_fart_anywhere(proc):
+    req, _ = proc.process(msg("!tts pardon (PROUT) c'était pas moi"))
+    assert req.text == "pardon (fart) c'était pas moi" and req.styles == []
+    req, _ = proc.process(msg("!tts (fart)"))
+    assert req.text == "(fart)"
+    req, _ = proc.process(msg("!tts (fart)(angry) oups"))
+    assert req.styles == ["angry"] and req.text == "(angry) (fart) oups"
+
+
+def test_fart_limited(proc):
+    req, _ = proc.process(msg("!tts " + "(fart) " * 9))
+    assert req.text.count("(fart)") == 5
+
+
+def test_tags_not_counted_in_length(proc, cfg):
+    cfg["tts"]["max_chars"] = 10
+    req, _ = proc.process(msg("!tts (fart) (angry) abc def ghi jkl"))
+    assert req.text == "(angry) (fart) abc def"
+
+
+def test_username_read_with_normal_voice(proc, cfg):
+    from saumon_tts.styles import segments
+
+    cfg["tts"]["read_username"] = True
+    req, _ = proc.process(msg("!tts (angry) grr"))
+    assert [s.styles for s in segments(req.text)] == [(), ("angry",)]

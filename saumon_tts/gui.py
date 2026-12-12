@@ -707,9 +707,11 @@ class MainWindow(QMainWindow):
             return
         if text and self.ensure_license():
             self.load_model_async()
-            found, text = styles.parse_styles(text)
-            if text:
-                self.queue.add(TTSRequest("test", "Test", voice, text, found))
+            if self.config["tts"].get("allow_styles", True):
+                text = " ".join(styles.normalize_inline(text).split())
+                self.queue.add(TTSRequest("test", "Test", voice, text, styles.used_styles(text)))
+            else:
+                self.queue.add(TTSRequest("test", "Test", voice, styles.untag(text)))
 
     def _simulate_chat(self, text: str):
         channel = self.channel_edit.text().strip().lower() or "moi"
@@ -788,7 +790,9 @@ class MainWindow(QMainWindow):
             emotions = " ".join(f"({s.key})" for s in styles.STYLES.values() if s.emotion)
             effects = " ".join(f"({s.key})" for s in styles.STYLES.values() if not s.emotion)
             txt += (f"<br>Variations : <b>{cmd} (angry) ton message</b>, cumulables, ex. (fear)(echo)"
-                    f"<br>Émotions : {emotions}<br>Effets : {effects}")
+                    f"<br>Émotions : {emotions}<br>Effets : {effects}"
+                    f"<br>Bruitage : (fart). Tout se place n'importe où dans le message, "
+                    f"(normal) remet la voix normale.")
         if names:
             txt += "<br>Voix disponibles : " + ", ".join(names)
         self.syntax_label.setText(txt)

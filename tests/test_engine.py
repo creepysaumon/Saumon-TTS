@@ -234,3 +234,37 @@ def test_emotion_sample_used_for_tone(engine, fake_model, voice, library, audio_
 def test_no_emotion_sample_no_extra_latents(engine, fake_model, voice):
     engine.synthesize("Grr", voice, styles=["angry", "robot"])
     assert len(fake_model.latent_calls) == 1
+
+
+def test_fart_inserted_between_words(engine, fake_model, voice):
+    audio = engine.synthesize("pardon (fart) c'était pas moi", voice)
+    assert [c["text"] for c in fake_model.inference_calls] == ["pardon", "c'était pas moi"]
+    assert audio.size > 0.3 * SAMPLE_RATE
+
+
+def test_fart_alone_needs_no_speech(engine, fake_model, voice):
+    a = engine.synthesize("(fart)", voice)
+    b = engine.synthesize("(fart)", voice)
+    assert fake_model.inference_calls == []
+    assert a.size != b.size  # jamais deux pareils
+
+
+def test_fart_with_effect_and_emotion(engine, fake_model, voice):
+    audio = engine.synthesize("(fart) oups.", voice, styles=["angry", "echo"])
+    assert fake_model.inference_calls[0]["text"] == "oups !"
+    assert np.isfinite(audio).all()
+
+
+def test_user_example_in_engine(engine, fake_model, voice):
+    text = ("(fear) J'ai peur, j'ai mal au ventre, je ne sais pas ce qui m'arrive (fart) "
+            "(angry) Attaque à la bombe ! (fart) (fart) (normal) cela m'a fait du bien")
+    audio = engine.synthesize(text, voice, speed=1.0, temperature=0.7)
+    calls = fake_model.inference_calls
+    assert [c["text"] for c in calls] == [
+        "J... J'ai peur... j'ai mal au ventre... je ne sais pas ce qui m'arrive...",
+        "Attaque à la bombe !",
+        "cela m'a fait du bien",
+    ]
+    assert calls[0]["speed"] > 1.0 and calls[1]["temperature"] > 0.7
+    assert calls[2]["speed"] == 1.0 and calls[2]["temperature"] == 0.7
+    assert audio.dtype == np.float32 and np.isfinite(audio).all()

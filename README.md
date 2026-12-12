@@ -92,17 +92,19 @@ Un dossier cloné avec git se met à jour avec `git pull` (la mise à jour inté
 Le nom de voix ne tient pas compte des majuscules ni des accents.
 
 ### Variations de voix
-Une ou plusieurs variations entre parenthèses, juste après la commande (ou après le nom de la voix) :
+Des variations entre parenthèses, au début ou n'importe où dans le message. Chacune change la voix pour la suite du message, `(normal)` remet la voix normale :
 
 | Message | Effet |
 |---|---|
 | `!tts (angry) Ce que la voix dit énervé` | voix énervée |
 | `!tts (fear) Maman j'ai peur` | voix apeurée |
 | `!tts saumon: (asmr) chut...` | voix « Saumon » qui chuchote |
-| `!tts (fear)(echo) au secours` | variations cumulées (3 au maximum) |
+| `!tts (fear)(echo) au secours` | variations cumulées (3 au maximum à la fois) |
+| `!tts (fear) J'ai peur, j'ai mal au ventre (fart) (angry) Attaque à la bombe ! (fart) (fart) (normal) cela m'a fait du bien` | apeurée, un pet, énervée, deux pets, puis voix normale |
 
 - **Émotions** : `(angry)` énervée, `(fear)` apeurée, `(asmr)` chuchotée, `(happy)` joyeuse, `(sad)` triste, `(surprised)` surprise, `(cry)` en pleurs, `(shout)` qui crie. Les mots français marchent aussi : `(colère)`, `(peur)`, `(chuchote)`, `(joie)`, `(triste)`, `(pleure)`, `(crie)`...
 - **Effets** : `(robot)`, `(demon)` voix très grave, `(helium)` voix aiguë, `(radio)` talkie-walkie, `(echo)` cathédrale.
+- **Bruitage** : `(fart)` (ou `(pet)`, `(prout)`) joue un bruit de pet fabriqué au hasard, différent à chaque fois (durée, hauteur, mouillé, saccadé...). Il se place n'importe où : `!tts (fart)`, `!tts pardon (fart) c'était pas moi`. 5 au maximum par message.
 - Une parenthèse inconnue, ex. `(lol)`, est simplement lue.
 
 XTTS-v2 ne sait pas jouer une émotion sur commande. Sans rien de plus, une émotion est donc imitée par le rythme, la ponctuation et un traitement du son : l'effet est net mais reste un peu « effet sonore ». Pour un rendu naturel, ajoute dans l'onglet *Voix* (bouton **🎭 Émotions...**) un extrait de 6 à 15 s où la même voix joue cette émotion : le modèle imite alors ce ton en gardant le timbre de la voix. Les variations se désactivent dans les *Paramètres*.
