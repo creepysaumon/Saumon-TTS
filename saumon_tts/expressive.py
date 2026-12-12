@@ -357,3 +357,87 @@ class ExpressiveModel:
             except Exception:
                 pass
         return np.asarray(wav, dtype=np.float32)
+
+    # ------------------------------------------------------------------ émotions
+    def actor_cond(self, emotion24: np.ndarray, neutral24: np.ndarray):
+        """Guide d'émotion : (jetons ému, empreinte ému, jetons neutre, empreinte neutre) de la
+        même personne. À garder en cache."""
+        return (self.prompt_tokens(emotion24), self.speaker_embedding([emotion24]),
+                self.prompt_tokens(neutral24), self.speaker_embedding([neutral24]))
+
+    def generate_guided(
+        self, text: str, language: str | None, voice: VoiceCond, actor, variant: str = "V2",
+        guidance: float = 3.0, exaggeration: float = 1.0, cfg_weight: float = 0.3,
+        temperature: float = 0.8, rng=None,
+    ) -> np.ndarray:
+        """Génération avec « guidage d'émotion » : à chaque jeton, le modèle compare la même
+        personne jouant l'émotion et parlant normalement, et amplifie l'écart. C'est ce qui
+        rend l'émotion nette ; le timbre reste celui de la voix (décodeur).
+
+        variant : « V1 » empreintes du guide telles quelles, « V2 » empreinte de l'acteur,
+        « V3 » moitié acteur, moitié voix.
+        """
+        import torch
+        import torch.nn.functional as F
+        from chatterbox.models.s3tokenizer import drop_invalid_tokens
+        from chatterbox.models.t3.inference.alignment_stream_analyzer import AlignmentStreamAnalyzer
+        from chatterbox.models.t3.modules.cond_enc import T3Cond
+        from chatterbox.mtl_tts import punc_norm
+
+        t3, hp = self.t3, self.t3.hp
+        etok, espk, ntok, nspk = actor
+        nrm = lambda v: F.normalize(v, dim=1)  # noqa: E731
+        if variant == "V3":
+            espk, nspk = nrm(nrm(espk) + nrm(voice.speaker)), nrm(nrm(nspk) + nrm(voice.speaker))
+
+        def cond(spk, tok, ex):
+            return T3Cond(speaker_emb=spk, cond_prompt_speech_tokens=tok,
+                          emotion_adv=float(ex) * torch.ones(1, 1, 1)).to(device=self.device)
+
+        tt = self.tokenizer.text_to_tokens(punc_norm(text), language_id=model_language(language)).to(self.device)
+        tt = F.pad(F.pad(tt, (1, 0), value=hp.start_text_token), (0, 1), value=hp.stop_text_token)
+        eos, out = hp.stop_speech_token, []
+        kw = dict(use_cache=True, output_attentions=True, output_hidden_states=True, return_dict=True)
+        gen = None
+        if rng is not None:
+            gen = torch.Generator(device="cpu").manual_seed(rng.randrange(2 ** 31))
+        try:
+            with torch.inference_mode():
+                init = torch.full((2, 1), hp.start_speech_token, dtype=torch.long, device=self.device)
+                bos = t3.speech_emb(init[:1]) + t3.speech_pos_emb.get_fixed_embedding(0)
+                a, lc = t3.prepare_input_embeds(t3_cond=cond(espk, etok, exaggeration),
+                                                text_tokens=torch.cat([tt, tt]), speech_tokens=init,
+                                                cfg_weight=1.0)
+                b, _ = t3.prepare_input_embeds(t3_cond=cond(nspk, ntok, 0.5), text_tokens=tt,
+                                               speech_tokens=init[:1], cfg_weight=0.0)
+                an = AlignmentStreamAnalyzer(t3.tfmr, None, text_tokens_slice=(lc, lc + tt.shape[1]),
+                                             eos_idx=eos)
+                o = t3.tfmr(inputs_embeds=torch.cat([torch.cat([a, b]), bos.expand(3, -1, -1)], 1), **kw)
+                for i in range(1000):
+                    e, u, n = t3.speech_head(o.hidden_states[-1][:, -1]).split(1)
+                    base = e + cfg_weight * (e - u)
+                    base[:, 6561:eos] = -1e4
+                    base[:, eos + 1:] = -1e4
+                    base = an.step(base, next_token=out[-1] if out else None)
+                    pb = torch.softmax(base.float() / temperature, -1)
+                    lg = (base + guidance * (e - n)).masked_fill(pb < 0.02 * pb.max(), -1e4)
+                    if out:  # pénalité de répétition
+                        rec = torch.tensor([sorted(set(out))], device=self.device)
+                        sc = lg.gather(1, rec)
+                        lg = lg.scatter(1, rec, torch.where(sc < 0, sc * 1.2, sc / 1.2))
+                    p = torch.softmax(lg.float() / temperature, -1)
+                    p = torch.where(p < 0.05 * p.max(), 0.0, p)
+                    k = torch.multinomial((p / p.sum()).cpu(), 1, generator=gen).to(self.device)
+                    if k.item() == eos:
+                        break
+                    out.append(k.item())
+                    x = t3.speech_emb(k) + t3.speech_pos_emb.get_fixed_embedding(i + 1)
+                    o = t3.tfmr(inputs_embeds=x.expand(3, -1, -1), past_key_values=o.past_key_values, **kw)
+                if len(out) < 6:
+                    return np.zeros(int(SR * 0.1), dtype=np.float32)
+                tok = drop_invalid_tokens(torch.tensor(out, device=self.device)).to(self.device)
+                wav = self.s3gen.inference(speech_tokens=tok, ref_dict=dict(voice.gen))[0]
+        finally:
+            _drop_attention_spies(t3.tfmr)
+        wav = wav.squeeze(0).float().cpu().numpy()
+        return np.asarray(wav[: max(1, tok.numel() - 1) * (SR // 25)], dtype=np.float32)

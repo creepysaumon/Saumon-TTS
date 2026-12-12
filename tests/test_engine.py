@@ -250,21 +250,26 @@ def test_emotion_is_played_by_the_model(engine, fake_model, voice, monkeypatch, 
     from tests.conftest import make_audio
 
     make_audio(tmp_path / "angry_m.wav", seconds=3)
+    (tmp_path / "neutral").mkdir()
+    make_audio(tmp_path / "neutral" / "angry_m.wav", seconds=3)
     monkeypatch.setattr(engine_mod, "EMOTIONS_DIR", tmp_path)
     plain = engine.synthesize("Tu as perdu.", voice)
     angry = engine.synthesize("Tu as perdu.", voice, temperature=0.7, styles=["angry"])
     call = fake_model.generate_calls[-1]
     assert call["text"] == "Tu as perdu!"
-    assert call["prompt"] is not None  # jetons de l'extrait d'acteur
-    assert call["exaggeration"] > 0.5 and call["temperature"] > 0.7
+    assert call["guided"] and call["prompt"] is not None  # guidage ému / neutre de l'acteur
+    assert call["variant"] == "V2" and call["guidance"] == 1.5
+    assert call["exaggeration"] > 0.5 and call["temperature"] == 0.7
     assert np.array_equal(plain, angry)  # même signal : pas de traitement du son
 
 
 def test_emotion_asset_matches_voice_gender(engine, fake_model, voice, monkeypatch, tmp_path):
     from tests.conftest import make_audio
 
+    (tmp_path / "neutral").mkdir()
     for g, sec in (("m", 2), ("f", 3)):
         make_audio(tmp_path / f"sad_{g}.wav", seconds=sec)
+        make_audio(tmp_path / "neutral" / f"sad_{g}.wav", seconds=1)
     monkeypatch.setattr(engine_mod, "EMOTIONS_DIR", tmp_path)
     engine.synthesize("Bof", voice, styles=["sad"])  # voix grave (120 Hz) -> homme
     assert abs(fake_model.prompt_calls[0] - 2 * SAMPLE_RATE) < 50
@@ -292,13 +297,15 @@ def test_bundled_emotions_exist():
             for g in ("m", "f"):
                 p = engine_mod.bundled_emotion_file(s.prompt, g)
                 assert p is not None and p.stem == f"{s.prompt}_{g}", (s.key, g)
+                n = engine_mod.bundled_emotion_file(s.prompt, g, "neutral")
+                assert n is not None and n.stem == f"{s.prompt}_{g}", (s.key, g)
 
 
 def test_emotion_without_any_guide_still_uses_intensity(engine, fake_model, voice, monkeypatch, tmp_path):
     monkeypatch.setattr(engine_mod, "EMOTIONS_DIR", tmp_path)  # dossier vide
     engine.synthesize("Grr", voice, styles=["shout"])
     call = fake_model.generate_calls[0]
-    assert call["prompt"] is None and call["exaggeration"] >= 1.2
+    assert call["prompt"] is None and "guided" not in call and call["exaggeration"] >= 1.0
 
 
 def test_emotion_sample_of_the_voice_wins(engine, fake_model, voice, library, audio_factory):
@@ -383,21 +390,3 @@ def test_effects_not_emotions_applied_to_farts(engine, fake_model, voice, monkey
                         lambda audio, sr, keys: seen.append(tuple(keys)) or real(audio, sr, keys))
     engine.synthesize("(angry) (echo) grr (fart) encore", voice)
     assert seen == [("angry", "echo"), ("echo",), ("angry", "echo")]
-
-
-def test_actor_voice_mix(engine, fake_model, voice, monkeypatch, tmp_path):
-    """Une part de l'empreinte de l'acteur renforce le jeu ; sans réglage, aucune."""
-    import dataclasses
-
-    from saumon_tts import styles as styles_mod
-    from tests.conftest import make_audio
-
-    make_audio(tmp_path / "angry_m.wav", seconds=3)
-    monkeypatch.setattr(engine_mod, "EMOTIONS_DIR", tmp_path)
-    monkeypatch.setitem(styles_mod.STYLES, "angry",
-                        dataclasses.replace(styles_mod.STYLES["angry"], actor_voice=0.5))
-    engine.synthesize("Grr", voice, styles=["angry"])
-    spk = fake_model.generate_calls[-1]["speaker"]
-    assert spk is not None and float(spk.mean()) == 1.5  # moitié voix (1), moitié acteur (2)
-    engine.synthesize("Calme", voice)
-    assert fake_model.generate_calls[-1]["speaker"] is None

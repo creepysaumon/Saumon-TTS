@@ -145,8 +145,8 @@ class Style:
     exaggeration: float = 0.5        # intensité du jeu (0,25 calme .. 2 extrême)
     cfg: float = 0.3                 # guidage : bas = suit davantage le jeu de l'extrait-guide
     temperature: float = 0.0         # ajouté à la température réglée
-    actor_voice: float = 0.0         # part de l'empreinte de l'acteur dans le jeu (0..1) ; le
-                                     # timbre reste toujours celui de la voix clonée
+    guidance: float = 1.5            # guidage d'émotion : amplifie l'écart ému / neutre du guide
+    variant: str = "V2"              # empreinte de jeu : V2 acteur, V3 moitié acteur moitié voix
     text: Callable[[str], str] | None = None
     # Effets sonores
     speed: float = 1.0               # multiplie la vitesse réglée dans les paramètres
@@ -160,22 +160,23 @@ class Style:
 STYLES: dict[str, Style] = {
     s.key: s
     for s in (
+        # Réglages issus du banc d'essai (4 voix, juge d'émotions emotion2vec validé en français).
         Style("angry", "Énervée", ("colere", "enerve", "rage", "angery"),
-              prompt="angry", exaggeration=0.9, temperature=0.05, text=exclaim),
+              prompt="angry", exaggeration=1.0, guidance=1.5, variant="V2", text=exclaim),
         Style("fear", "Apeurée", ("peur", "scared", "afraid"),
-              prompt="fear", exaggeration=0.9, temperature=0.05),
+              prompt="fear", exaggeration=1.0, guidance=3.0, variant="V3"),
         Style("asmr", "Chuchotée (ASMR)", ("whisper", "chuchote", "chut"),
-              prompt="asmr", exaggeration=0.3),
+              prompt="asmr", exaggeration=1.0, guidance=3.0, variant="V3"),
         Style("happy", "Joyeuse", ("joie", "joyeux", "content", "heureux", "joy"),
-              prompt="happy", exaggeration=0.9, temperature=0.05),
+              prompt="happy", exaggeration=1.0, guidance=3.0, variant="V2"),
         Style("sad", "Triste", ("triste", "tristesse"),
-              prompt="sad", exaggeration=0.7),
+              prompt="sad", exaggeration=1.0, guidance=1.5, variant="V2"),
         Style("surprised", "Surprise", ("surprise", "surpris", "wow"),
-              prompt="surprised", exaggeration=0.9, temperature=0.05),
+              prompt="surprised", exaggeration=1.0, guidance=3.0, variant="V3"),
         Style("cry", "En pleurs", ("pleure", "pleurs", "crying", "sob"),
-              prompt="cry", exaggeration=1.2, temperature=0.05),
+              prompt="cry", exaggeration=1.0, guidance=1.5, variant="V2"),
         Style("shout", "Qui crie", ("crie", "cri", "yell", "scream"),
-              prompt="shout", exaggeration=1.5, temperature=0.05, text=exclaim),
+              prompt="shout", exaggeration=1.0, guidance=3.0, variant="V3", text=exclaim),
         # Effets sonores : appliqués au son, comme demandé.
         Style("robot", "Robot", ("robotique",), effect=robot_effect, emotion=False),
         Style("demon", "Démon", ("diable", "devil"), speed=0.92, effect=demon_effect, emotion=False),
@@ -455,7 +456,8 @@ def generation_params(temperature: float, expressiveness: float, keys, origin: s
     peu moins.
     """
     emotions = [s for s in get_styles(keys) if s.emotion]
-    ex, cfg, actor = float(expressiveness), 0.5, 0.0
+    ex, cfg = float(expressiveness), 0.5
+    guidance, variant = 0.0, ""
     if emotions:
         first = emotions[0]
         ex = max(s.exaggeration for s in emotions)
@@ -463,13 +465,14 @@ def generation_params(temperature: float, expressiveness: float, keys, origin: s
             ex = max(float(expressiveness), ex * 0.8)
         cfg = first.cfg
         temperature += first.temperature
-        if origin == "asset":  # l'extrait propre à la voix n'a pas besoin d'acteur
-            actor = first.actor_voice
+        guidance = first.guidance
+        variant = first.variant if origin == "asset" else "V1"  # extrait propre : sa voix
     return {
         "exaggeration": round(max(0.25, min(2.0, ex)), 3),
         "cfg_weight": round(max(0.0, min(1.0, cfg)), 3),
         "temperature": round(max(0.3, min(1.2, float(temperature))), 3),
-        "actor_voice": round(max(0.0, min(1.0, actor)), 3),
+        "guidance": round(max(0.0, min(3.0, guidance)), 3),
+        "variant": variant,
     }
 
 

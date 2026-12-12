@@ -136,6 +136,20 @@ class FakeExpressive:
         self.prompt_calls.append(int(audio24.size))
         return torch.full((1, 150), 7)
 
+    def actor_cond(self, emotion24, neutral24):
+        import torch
+
+        self.prompt_calls.append(int(emotion24.size))
+        return (torch.full((1, 150), 7), torch.full((1, 256), 2.0),
+                torch.full((1, 150), 3), torch.full((1, 256), 3.0))
+
+    def generate_guided(self, text, language, voice, actor, variant="V2", guidance=3.0,
+                        exaggeration=1.0, cfg_weight=0.3, temperature=0.8, rng=None):
+        out = self.generate(text, language, voice, prompt=actor[0], exaggeration=exaggeration,
+                            cfg_weight=cfg_weight, temperature=temperature)
+        self.generate_calls[-1].update(guided=True, variant=variant, guidance=guidance, actor=actor)
+        return out
+
     def speaker_embedding(self, clips24):
         import torch
 

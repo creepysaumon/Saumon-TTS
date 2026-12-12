@@ -18,6 +18,7 @@ config.json
 *.ogg
 *.flac
 !saumon_tts/assets/sounds/**/*.ogg
+!saumon_tts/assets/emotions/**/*.ogg
 
 # Raccourcis générés par l'installeur
 Saumon-TTS.lnk

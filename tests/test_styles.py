@@ -69,16 +69,15 @@ def test_every_emotion_has_a_guide_and_intensity():
         s = styles.STYLES[key]
         assert s.prompt and s.effect is None, key  # aucun traitement du son
         assert 0.25 <= s.exaggeration <= 2.0
-    assert styles.STYLES["shout"].exaggeration > styles.STYLES["angry"].exaggeration
-    assert styles.STYLES["asmr"].exaggeration < 0.5
+        assert 0 < s.guidance <= 3.0 and s.variant in ("V2", "V3")  # au-delà de 3 : ratés
 
 
 def test_generation_params():
     assert styles.generation_params(0.7, 0.5, []) == {
-        "exaggeration": 0.5, "cfg_weight": 0.5, "temperature": 0.7, "actor_voice": 0.0}
+        "exaggeration": 0.5, "cfg_weight": 0.5, "temperature": 0.7, "guidance": 0.0, "variant": ""}
     assert styles.generation_params(0.7, 0.8, ["robot"])["exaggeration"] == 0.8  # effet != émotion
-    p = styles.generation_params(0.7, 0.5, ["angry"])
-    assert p["exaggeration"] > 0.5 and p["temperature"] > 0.7 and p["cfg_weight"] < 0.5
+    p = styles.generation_params(0.7, 0.5, ["angry"], "asset")
+    assert p["exaggeration"] > 0.5 and p["cfg_weight"] < 0.5 and p["guidance"] > 0 and p["variant"] == "V2"
     # avec l'extrait propre à la voix, on pousse un peu moins
     own = styles.generation_params(0.7, 0.5, ["angry"], "voice")
     assert 0.5 <= own["exaggeration"] < p["exaggeration"]

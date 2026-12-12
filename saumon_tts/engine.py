@@ -85,11 +85,13 @@ def remove_old_models() -> None:
             log.info("Ancien modèle supprimé : %s", d)
 
 
-def bundled_emotion_file(prompt: str, gender: str) -> Path | None:
-    """Extrait d'acteur fourni avec l'appli pour une émotion (voix d'homme « m » ou de femme « f »)."""
+def bundled_emotion_file(prompt: str, gender: str, folder: str = "") -> Path | None:
+    """Extrait d'acteur fourni avec l'appli pour une émotion (voix d'homme « m » ou de femme « f »).
+    folder="neutral" : le même acteur qui parle normalement (nécessaire au guidage)."""
+    base = EMOTIONS_DIR / folder if folder else EMOTIONS_DIR
     for g in (gender, "f" if gender == "m" else "m"):
         for ext in ("ogg", "flac", "wav"):
-            p = EMOTIONS_DIR / f"{prompt}_{g}.{ext}"
+            p = base / f"{prompt}_{g}.{ext}"
             if p.exists():
                 return p
     return None
@@ -193,14 +195,20 @@ class TTSEngine:
         self._voices[key] = (cond, list(voice.samples))
         return cond
 
-    def _guide_from_files(self, key: str, files: list[str]):
-        """Jetons d'un extrait-guide (émotion), en mémoire tant que les fichiers ne changent pas."""
-        names = [str(f) for f in files]
+    def _actor_guide(self, key: str, emotion_files: list[str], neutral_files: list[str] | None, cond):
+        """Guide d'émotion (ému + neutre de la même personne), en mémoire tant que les fichiers
+        ne changent pas. Sans neutre (extrait propre à la voix), le neutre est la voix elle-même."""
+        names = [str(f) for f in emotion_files] + ["|"] + [str(f) for f in neutral_files or []]
         cached = self._guides.get(key)
         if cached is not None and cached[1] == names:
             return cached[0]
-        audio = np.concatenate(self._load_samples(names))
-        guide = (self._model.prompt_tokens(audio), self._model.speaker_embedding([audio]))
+        emo = np.concatenate(self._load_samples([str(f) for f in emotion_files]))
+        if neutral_files:
+            neutral = np.concatenate(self._load_samples([str(f) for f in neutral_files]))
+            guide = self._model.actor_cond(emo, neutral)
+        else:
+            guide = (self._model.prompt_tokens(emo), cond.speaker,
+                     cond.prompts[0] if cond.prompts else None, cond.speaker)
         self._guides[key] = (guide, names)
         return guide
 
@@ -213,11 +221,12 @@ class TTSEngine:
                 continue
             own = voice.style_samples(style.key)
             if own:
-                return self._guide_from_files(f"{voice.folder}#{style.key}", own), "voice"
+                return self._actor_guide(f"{voice.folder}#{style.key}", own, None, cond), "voice"
             gender = "m" if 0 < float(getattr(cond, "pitch", 0.0)) < 165 else "f"
             asset = bundled_emotion_file(style.prompt or style.key, gender)
-            if asset is not None:
-                return self._guide_from_files(f"asset#{asset.name}", [str(asset)]), "asset"
+            neutral = bundled_emotion_file(style.prompt or style.key, asset.stem[-1], "neutral") if asset else None
+            if asset is not None and neutral is not None:
+                return self._actor_guide(f"asset#{asset.name}", [asset], [neutral], cond), "asset"
             return None, ""
         return None, ""
 
@@ -317,19 +326,16 @@ class TTSEngine:
             cond = self._get_cond(v)  # en cache après la première fois
             guide, origin = self._emotion_guide(v, cond, keys)
             params = styles_mod.generation_params(temperature, expressiveness, keys, origin)
-            actor = params.pop("actor_voice")
-            prompt, speaker = (guide if guide is not None else (None, None))
-            if speaker is not None and actor > 0:
-                # Empreinte de jeu : part de l'acteur (le timbre reste celui de la voix).
-                speaker = (1 - actor) * cond.speaker + actor * speaker
-            else:
-                speaker = None
+            guidance, variant = params.pop("guidance"), params.pop("variant")
             text = styles_mod.apply_text(seg.value, keys)
             lang = seg.lang or v.language
             for chunk in split_text(text):
-                wav = self._model.generate(
-                    chunk, model_language(lang), cond, prompt=prompt, speaker=speaker,
-                    rng=self._rng, **params
-                )
+                if guide is not None and guide[2] is not None and guidance > 0:
+                    wav = self._model.generate_guided(
+                        chunk, model_language(lang), cond, guide, variant=variant, guidance=guidance,
+                        rng=self._rng, **params
+                    )
+                else:
+                    wav = self._model.generate(chunk, model_language(lang), cond, rng=self._rng, **params)
                 parts.extend([np.asarray(wav, dtype=np.float32), silence])
         return [(np.concatenate(p), k) for p, k in groups if p]
