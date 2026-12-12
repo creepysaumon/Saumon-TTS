@@ -44,6 +44,8 @@ FRAMES_PER_SECOND = 12.5
 CONTEXT = 4096      # largement assez pour une phrase (la valeur du modèle réserverait 3,5 Go)
 START_TIMEOUT = 120
 SPEAK_TIMEOUT = 300
+# Tirage plus sage que celui du serveur (0.8 / 40 / 0.95) : la voix s'envole moins dans les aigus.
+SAMPLING = {"temperature": 0.6, "top_k": 30, "top_p": 0.85, "repeat_penalty": 1.05}
 
 MODEL_DIR = MODELS_DIR / "qwen3tts"
 MODEL_URL = ("https://huggingface.co/mradermacher/Qwen3-TTS-12Hz-0.6B-Base-GGUF/resolve/"
@@ -166,8 +168,25 @@ def ensure_model_downloaded() -> Path:
 
 
 # --------------------------------------------------------------------------- voix
-def reference(samples24: list[np.ndarray]) -> bytes:
-    """Extrait imité (wav) : les 15 s où la personne parle le plus et avec le plus d'intonation."""
+def calm_window(audio: np.ndarray) -> int:
+    """Début du passage le plus posé : beaucoup de parole, peu d'écarts, à la hauteur habituelle."""
+    from .expressive import median_pitch, window_scores
+
+    scored = window_scores(audio, SR, REF_SECONDS)
+    good = [w for w in scored if w[1] >= 0.55] or [max(scored, key=lambda w: w[1])]
+    usual = median_pitch(audio, SR)
+
+    def agitation(window) -> float:
+        start, speech, liveliness = window
+        pitch = median_pitch(audio[start: start + REF_SECONDS * SR], SR)
+        away = abs(12 * np.log2(pitch / usual)) if pitch and usual else 0.0  # demi-tons
+        return liveliness + away - 2.0 * speech
+
+    return min(good, key=agitation)[0]
+
+
+def reference(samples24: list[np.ndarray], calm: bool = True) -> bytes:
+    """Extrait imité (wav) : 15 s posées, ou les plus vivantes pour un extrait d'émotion."""
     import soundfile as sf
 
     from .expressive import pick_windows
@@ -176,7 +195,7 @@ def reference(samples24: list[np.ndarray]) -> bytes:
     if not samples24:
         raise ValueError("aucun extrait")
     whole = np.concatenate(samples24)
-    start = pick_windows(whole, SR, REF_SECONDS, 1)[0]
+    start = calm_window(whole) if calm else pick_windows(whole, SR, REF_SECONDS, 1)[0]
     out = io.BytesIO()
     sf.write(out, whole[start: start + REF_SECONDS * SR], SR, format="WAV", subtype="PCM_16")
     return out.getvalue()
@@ -289,7 +308,7 @@ class LightModel:
         text = clean_text(text)
         if not text:
             return np.zeros(0, dtype=np.float32)
-        body = {"input": text, "lang": light_language(language), "response_format": "pcm",
+        body = {"input": text, "lang": light_language(language), "response_format": "pcm", **SAMPLING,
                 "speaker_ref_b64": base64.b64encode(ref).decode(),
                 # Garde-fou : 5 s + 4 fois le débit normal, si le modèle ne s'arrête pas tout seul.
                 "n_predict": int(FRAMES_PER_SECOND * (5 + len(text) * 4 / 15))}

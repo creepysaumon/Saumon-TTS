@@ -318,7 +318,7 @@ class TTSEngine:
                 break
         cached = self._light_refs.get(key)
         if cached is None or cached[1] != paths:
-            cached = (light.reference(self._load_samples(paths)), list(paths))
+            cached = (light.reference(self._load_samples(paths), calm=key == str(voice.folder)), list(paths))
             self._light_refs[key] = cached
         return cached[0]
 

@@ -184,3 +184,26 @@ def test_old_model_removed_once_new_one_is_there(tmp_path, monkeypatch):
     light.ensure_model_downloaded()
     assert not old.exists()
     assert all((tmp_path / name).exists() for name in light.MODEL_FILES)
+
+
+def test_calm_passage_is_imitated_except_for_emotions():
+    t = np.arange(20 * light.SR) / light.SR
+    calm = 0.3 * np.sin(2 * np.pi * 150 * t)
+    lively = 0.3 * np.sin(2 * np.pi * np.cumsum(260 + 140 * np.sin(2 * np.pi * 0.7 * t)) / light.SR)
+    samples = [calm.astype(np.float32), lively.astype(np.float32), calm.astype(np.float32)]
+
+    def crossings(**kw):
+        wav, _ = sf.read(io.BytesIO(light.reference(samples, **kw)))
+        return np.count_nonzero(np.diff(wav > 0)) / (2 * wav.size / light.SR)
+
+    assert crossings() == pytest.approx(150, abs=5)
+    assert crossings(calm=False) > 200
+
+
+def test_sampling_is_sent_to_the_server(server, monkeypatch):
+    model = server()
+    sent = {}
+    monkeypatch.setattr(model, "_request", lambda body: sent.update(body) or np.zeros(1, np.float32))
+    model.speak("Bonjour", "fr", b"RIFF")
+    assert {k: sent[k] for k in light.SAMPLING} == light.SAMPLING
+    assert sent["temperature"] < 0.8
