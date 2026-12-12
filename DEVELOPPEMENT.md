@@ -44,7 +44,7 @@ saumon_tts/          code source
 
 ## Nettoyage des extraits
 
-- `saumon_tts/cleanup.py` décide quoi garder : la voix seule, ou l'extrait tel quel s'il est déjà propre (reste sous -25 dB) ou si la séparation a raté. `saumon_tts/separator.py` contient le modèle de séparation.
+- `saumon_tts/cleanup.py` décide quoi garder : la voix seule, ou l'extrait tel quel s'il est déjà propre (reste sous -25 dB) ou si la séparation a raté. `saumon_tts/separator.py` contient le séparateur : Hybrid Demucs, fourni avec torchaudio (~320 Mo, téléchargé au premier nettoyage dans `data/models/hdemucs/`, empreinte vérifiée). Le code de Demucs est sous licence MIT.
 - `VoiceLibrary.clean()` repart toujours des originaux, travaille dans `config/voices/<voix>.tmp`, puis remplace les fichiers et efface les caches des deux moteurs sous le verrou du moteur. En cas d'erreur, rien ne change.
 - Dans `meta.json`, `cleaned` vaut `true` (fait), `false` (refusé ou annulé par l'utilisateur) ou est absent (voix d'avant la 0.3.2 ou échec : l'appli essaie au lancement).
 

@@ -62,6 +62,19 @@ def test_save_is_atomic(cfg_path):
     assert not cfg_path.with_suffix(".json.tmp").exists()
 
 
+@pytest.mark.parametrize("chat", [None, {}, {"auto_connect": False}, {"auto_connect": True}])
+def test_auto_connect_enabled_once_for_existing_users(cfg_path, chat):
+    data = {"twitch": {"channel": "moi"}}
+    if chat is not None:
+        data["chat"] = chat
+    cfg_path.write_text(json.dumps(data), encoding="utf-8")
+    cfg = load_config()
+    assert cfg["chat"]["auto_connect"] is True
+    cfg["chat"]["auto_connect"] = False  # décoché par l'utilisateur : on n'y revient plus
+    save_config(cfg)
+    assert load_config()["chat"]["auto_connect"] is False
+
+
 def test_old_auto_connect_moved_to_chat(cfg_path):
     cfg_path.write_text(json.dumps({"twitch": {"channel": "moi", "auto_connect": True}}), encoding="utf-8")
     cfg = load_config()

@@ -22,7 +22,8 @@ DEFAULT_CONFIG: dict = {
     "youtube": {"channel": ""},   # @chaîne, lien de la chaîne ou lien du live
     "tiktok": {"channel": ""},    # @pseudo TikTok
     "chat": {
-        "auto_connect": False,    # se connecte au démarrage à toutes les chaînes remplies
+        "auto_connect": True,     # se connecte au démarrage à toutes les chaînes remplies
+        "auto_connect_asked": True,  # réglage passé à « oui » une fois, en 0.3.2
     },
     "tts": {
         "command": "!tts",        # commande déclenchant la lecture
@@ -75,10 +76,12 @@ def load_config() -> dict:
         try:
             data = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
             cfg = _merge(DEFAULT_CONFIG, data)
-            # anciennes versions : "auto_connect" était dans la section twitch
-            if "chat" not in data and isinstance(data.get("twitch"), dict):
-                cfg["chat"]["auto_connect"] = bool(data["twitch"].get("auto_connect", False))
-            cfg["twitch"].pop("auto_connect", None)
+            # Avant la 0.3.2, la connexion au démarrage était décochée d'office : on l'active une
+            # fois. Décochée ensuite dans l'interface, elle le reste.
+            chat = data.get("chat")
+            if not (isinstance(chat, dict) and chat.get("auto_connect_asked")):
+                cfg["chat"]["auto_connect"] = True
+            cfg["twitch"].pop("auto_connect", None)  # son emplacement dans les premières versions
             return cfg
         except (OSError, json.JSONDecodeError) as exc:
             log.error("config.json illisible (%s), valeurs par défaut utilisées", exc)

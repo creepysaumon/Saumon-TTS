@@ -93,7 +93,7 @@ Ta personnalisation (dossier `config/`) et le modèle (dossier `data/`) sont con
 - La première voix créée devient la voix par défaut (modifiable avec **Définir par défaut**).
 
 ### Musique et bruit de fond
-- À la création d'une voix et à l'ajout d'un extrait d'émotion, la case **Nettoyer les extraits** (cochée par défaut) garde la voix et retire la musique et le bruit de fond. Un extrait déjà propre n'est pas modifié.
+- À la création d'une voix et à l'ajout d'un extrait d'émotion, la case **Nettoyer les extraits** (cochée par défaut) garde la voix et retire la musique et le bruit de fond. Un extrait déjà propre n'est pas modifié. L'outil de nettoyage (~320 Mo) se télécharge la première fois.
 - **Tes voix existantes sont nettoyées toutes seules**, une seule fois, au premier lancement de la version 0.3.2. Tu peux continuer à t'en servir pendant ce temps.
 - Les extraits d'avant nettoyage sont gardés dans le dossier de la voix. **Remettre les originaux** (onglet *Voix*) annule le nettoyage, **Nettoyer les extraits** le refait.
 - Deux personnes qui parlent en même temps ne sont pas séparées : choisis des passages où la personne parle seule.
@@ -105,6 +105,7 @@ Ta personnalisation (dossier `config/`) et le modèle (dossier `data/`) sont con
 ### Chat (onglet *Chat*)
 - Remplis **une ou plusieurs plateformes** et clique **Se connecter au chat** : toutes les chaînes remplies sont connectées en même temps (multi-live, par exemple Twitch + TikTok). Laisse vides celles que tu n'utilises pas.
 - Tous les messages arrivent dans **la même file d'attente** : les voix sont lues une par une, dans l'ordre, jamais en même temps.
+- **Au lancement**, Saumon-TTS se connecte tout seul à chaque plateforme dont la chaîne est remplie. Décoche **Se connecter au démarrage** si tu préfères le faire à la main.
 - **Aucun mot de passe ni token n'est nécessaire** : l'application lit les chats en lecture seule, comme un spectateur non connecté. Elle n'écrit jamais dans ton chat.
 
 | Plateforme | Ce qu'il faut entrer | Remarques |

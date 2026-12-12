@@ -191,3 +191,46 @@ def test_emotion_sample_cleaned(library, noisy_audio, audio_factory, cleaner):
     library.set_style_samples("Saumon", "angry", [str(noisy_audio(seconds=3))], cleaner=cleaner)
     library.remove_style_samples("Saumon", "angry")
     assert not kept.exists() and v.styles_with_samples() == []
+
+
+# --------------------------------------------------------------------------- vrai module, faux modèle
+@pytest.fixture
+def separator_module(tmp_path, monkeypatch):
+    import importlib.util
+    from pathlib import Path
+
+    import saumon_tts
+
+    spec = importlib.util.spec_from_file_location(
+        "saumon_tts._vrai_separator", Path(saumon_tts.__file__).with_name("separator.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "MODEL_PATH", tmp_path / "hdemucs" / "modele.pt")
+    return module
+
+
+def test_chunks_are_joined_without_seams(separator_module):
+    import torch
+
+    sep = separator_module.Separator.__new__(separator_module.Separator)
+    sep.device = "cpu"
+    sep.model = lambda x: torch.stack([x * 0, x * 0, x * 0, x], dim=1)  # tout est « voix »
+    t = np.arange(24000 * 21) / 24000
+    audio = (0.05 + 0.3 * np.sin(2 * np.pi * 220 * t)).astype(np.float32)
+    voice = sep.voice(audio, 24000)
+    assert voice.size == audio.size
+    assert np.abs(voice - (audio - audio.mean()))[200:-200].max() < 0.01
+
+
+def test_model_download_is_verified(separator_module, monkeypatch):
+    import hashlib
+    import io
+
+    monkeypatch.setattr(separator_module.urllib.request, "urlopen", lambda *a, **k: io.BytesIO(b"modele"))
+    with pytest.raises(RuntimeError, match="incomplet"):
+        separator_module.ensure_model_downloaded()
+    assert list(separator_module.MODEL_PATH.parent.iterdir()) == []
+    monkeypatch.setattr(separator_module, "MODEL_SHA256", hashlib.sha256(b"modele").hexdigest())
+    assert separator_module.ensure_model_downloaded().read_bytes() == b"modele"
+    monkeypatch.setattr(separator_module.urllib.request, "urlopen", None)
+    separator_module.ensure_model_downloaded()  # déjà là : aucun accès au réseau

@@ -420,9 +420,8 @@ class MainWindow(QMainWindow):
                 or engine_mod.OLD_MODEL_DIR.exists() or classic_mod.MODEL_DIR.exists()):
             self.load_model_async()
         self.clean_old_voices_async()
-        if self.config["chat"].get("auto_connect") and any(
-                self.config[p].get("channel") for p in PLATFORMS):
-            self.toggle_chat()
+        if self.config["chat"].get("auto_connect"):
+            self.connect_filled_platforms()
         if (self.config["updates"].get("check_on_start", True)
                 and not os.environ.get("SAUMON_TTS_NO_UPDATE_CHECK")
                 and not updater.is_dev_checkout()):
@@ -1245,6 +1244,22 @@ class MainWindow(QMainWindow):
             return
         self._before_connect()
         self._start_platform(platform)
+
+    def connect_filled_platforms(self) -> None:
+        """Au lancement : connecte chaque plateforme dont la chaîne est remplie, sans rien demander.
+        Une plateforme en échec ne gêne ni les autres, ni le lancement."""
+        wanted = [p for p in PLATFORMS if str(self.config[p].get("channel") or "").strip()]
+        if wanted and self.library.names():
+            self.load_model_async()
+        for platform in wanted:
+            try:
+                self._start_platform(platform)
+            except Exception as exc:
+                log.exception("Connexion automatique à %s impossible", PLATFORMS[platform][0])
+                self.chats.pop(platform, None)
+                self.chat_states.pop(platform, None)
+                self.chat_status_labels[platform].setText(str(exc) or type(exc).__name__)
+                self._refresh_chat_row(platform)
 
     def disconnect_platform(self, platform: str) -> None:
         client = self.chats.pop(platform, None)

@@ -85,6 +85,7 @@ def window_factory(qapp, tmp_path, monkeypatch, fake_model, fake_classic, dialog
         cfg = json.loads(json.dumps(config_mod.DEFAULT_CONFIG))
         cfg["model"]["license_accepted"] = license_accepted
         cfg["tts"]["user_cooldown_s"] = 0
+        cfg["chat"]["auto_connect"] = False  # sauf pour les tests de la connexion au lancement
         for section, values in overrides.items():
             cfg[section].update(values)
         config_mod.save_config(cfg)
@@ -434,6 +435,28 @@ def test_end_to_end_twitch_chat(window_factory, qapp, audio_factory, irc, fake_s
 def test_auto_connect_on_start(window_factory, qapp, irc, audio_factory):
     w = window_factory(twitch={"channel": "machaine"}, chat={"auto_connect": True})
     assert irc.expect("JOIN") == "JOIN #machaine"
+
+
+def test_auto_connect_only_filled_platforms_and_survives_failure(window_factory, qapp, dialogs, monkeypatch):
+    class Broken(FakeChatClient):
+        def start(self):
+            raise OSError("pas de réseau")
+
+    FakeChatClient.instances = []
+    for cls in ("TwitchChatClient", "YouTubeChatClient", "TikTokChatClient"):
+        monkeypatch.setattr(gui_mod, cls, FakeChatClient)
+    monkeypatch.setattr(gui_mod, "KickChatClient", Broken)
+    w = window_factory(twitch={"channel": "a"}, kick={"channel": "b"}, youtube={"channel": " "},
+                       tiktok={"channel": "@c"}, chat={"auto_connect": True})
+    assert set(w.chats) == {"twitch", "tiktok"}  # Kick en panne, YouTube vide
+    assert "pas de réseau" in w.chat_status_labels["kick"].text()
+    assert w.chat_buttons["kick"].isEnabled()    # on peut réessayer à la main
+    assert not dialogs                           # aucune fenêtre au lancement, même sans voix
+
+
+def test_no_auto_connect_when_unchecked(window_factory):
+    w = window_factory(twitch={"channel": "machaine"}, chat={"auto_connect": False})
+    assert w.chats == {} and not w.auto_connect.isChecked()
 
 
 def test_new_voice_dialog_add_paths_and_drop(qapp):
