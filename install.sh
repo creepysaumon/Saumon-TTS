@@ -102,9 +102,9 @@ case "$KIND" in
 esac
 
 echo "[3/3] Installation des autres dépendances..."
-"${PIP[@]}" uninstall -y coqui-tts coqui-tts-trainer >/dev/null 2>&1 || true  # ancien moteur (XTTS)
+"${PIP[@]}" install docopt==0.6.2 || fail "docopt"  # moteur classique (XTTS)
 "${PIP[@]}" install -r requirements.txt || fail "dépendances"
-# Modèle de voix : sans ses dépendances figées (elles casseraient PyTorch)
+# Moteur expressif : sans ses dépendances figées (elles casseraient PyTorch)
 "${PIP[@]}" install --no-deps -r requirements-modele.txt || fail "modèle de voix"
 
 chmod +x "$APP_DIR/lancer.sh"
@@ -164,4 +164,4 @@ DT
     echo "  Arch          : sudo pacman -S portaudio xcb-util-cursor"
   fi
 fi
-echo "(le modèle de voix, ~3,2 Go, sera téléchargé au premier lancement)"
+echo "(les modèles de voix, ~1,8 Go et ~3,2 Go, seront téléchargés au premier usage)"

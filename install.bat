@@ -102,13 +102,15 @@ echo       Pilote AMD Adrenalin 26.2.2 ou plus recent necessaire.
 %PIP% install --no-warn-script-location "%ROCM%/rocm_sdk_core-7.2.1-py3-none-win_amd64.whl" "%ROCM%/rocm_sdk_devel-7.2.1-py3-none-win_amd64.whl" "%ROCM%/rocm_sdk_libraries_custom-7.2.1-py3-none-win_amd64.whl" || goto :error
 %PIP% install --no-warn-script-location --no-build-isolation "%ROCM%/rocm-7.2.1.tar.gz" || goto :error
 %PIP% install --no-warn-script-location "%ROCM%/torch-2.9.1%%2Brocm7.2.1-cp312-cp312-win_amd64.whl" "%ROCM%/torchaudio-2.9.1%%2Brocm7.2.1-cp312-cp312-win_amd64.whl" || goto :error
+rem Moteur classique (coqui-tts) : exige torchcodec a partir de PyTorch 2.9 (Saumon-TTS lit l'audio sans lui)
+%PIP% install --no-warn-script-location "torchcodec>=0.8,<0.9" || goto :error
 
 :deps
 echo [4/4] Installation des autres dependances...
-rem Ancien moteur (XTTS) : plus utilise, on libere la place
-%PIP% uninstall -y coqui-tts coqui-tts-trainer >nul 2>nul
+rem docopt (moteur classique) n'existe qu'en source : compile sans isolation (limite du Python portable)
+%PIP% install --no-warn-script-location --no-build-isolation docopt==0.6.2 || goto :error
 %PIP% install --no-warn-script-location -r requirements.txt || goto :error
-rem Modele de voix : sans ses dependances figees (elles casseraient PyTorch)
+rem Moteur expressif : sans ses dependances figees (elles casseraient PyTorch)
 %PIP% install --no-warn-script-location --no-deps -r requirements-modele.txt || goto :error
 
 echo Creation du raccourci Saumon-TTS...
@@ -116,7 +118,7 @@ echo Creation du raccourci Saumon-TTS...
 
 echo.
 echo Installation terminee. Lance l'application avec le raccourci Saumon-TTS ^(ou lancer.bat^)
-echo ^(le modele de voix, ~3,2 Go, sera telecharge au premier lancement^).
+echo ^(les modeles de voix, ~1,8 Go et ~3,2 Go, seront telecharges au premier usage^).
 pause
 exit /b 0
 

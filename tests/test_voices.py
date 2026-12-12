@@ -192,7 +192,7 @@ def test_delete_leaves_nothing_and_name_is_reusable(tmp_path, audio_factory, eng
     legacy = tmp_path / "home" / "data" / "voices"
     library = VoiceLibrary(root)
     assert library.legacy_root == legacy
-    v = library.create("Saumon", [str(audio_factory())], "fr", consent=True)
+    v = library.create("Saumon", [str(audio_factory())], "fr", consent=True, engine="expressif")
     engine.prepare_voice(v)
     assert v.cond_path.exists()
     library.set_style_samples("Saumon", "angry", [str(audio_factory("colere.wav", seconds=3.0))])
@@ -208,11 +208,27 @@ def test_delete_leaves_nothing_and_name_is_reusable(tmp_path, audio_factory, eng
     assert library.names() == [] and engine._voices == {}
 
     calls = len(fake_model.analyze_calls)
-    v2 = library.create("Saumon", [str(audio_factory("autre.wav", seconds=7.0))], "fr", consent=True)
+    v2 = library.create("Saumon", [str(audio_factory("autre.wav", seconds=7.0))], "fr", consent=True,
+                        engine="expressif")
     assert v2.folder == root / "saumon"              # même dossier, pas de « saumon_2 »
     assert v2.styles_with_samples() == [] and not v2.cond_path.exists()
     engine.prepare_voice(v2)
     assert len(fake_model.analyze_calls) == calls + 1  # nouvelle analyse, pas l'ancien cache
+
+
+def test_delete_classic_voice_leaves_nothing(tmp_path, audio_factory, engine, fake_classic):
+    """Moteur classique : le cache XTTS (latents.pt) disparaît aussi, la voix recréée est réanalysée."""
+    library = VoiceLibrary(tmp_path / "home" / "config" / "voices")
+    v = library.create("Gadget", [str(audio_factory())], "fr", consent=True)
+    engine.prepare_voice(v)
+    assert v.latents_path.exists()
+    engine.forget_voice(v)
+    library.delete("Gadget")
+    assert list(library.root.iterdir()) == [] and engine._classic_latents == {}
+    v2 = library.create("Gadget", [str(audio_factory("autre.wav", seconds=7.0))], "fr", consent=True)
+    assert v2.folder.name == "gadget" and not v2.latents_path.exists()
+    engine.prepare_voice(v2)
+    assert len(fake_classic.latent_calls) == 2
 
 
 def test_delete_also_removes_same_name_duplicates(library, audio_factory):

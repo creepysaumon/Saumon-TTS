@@ -147,6 +147,7 @@ class Style:
     temperature: float = 0.0         # ajouté à la température réglée
     guidance: float = 1.5            # guidage d'émotion : amplifie l'écart ému / neutre du guide
     variant: str = "V2"              # empreinte de jeu : V2 acteur, V3 moitié acteur moitié voix
+    classic_strength: float = 1.0    # moteur classique : part de l'écart ému / neutre ajoutée
     text: Callable[[str], str] | None = None
     # Effets sonores
     speed: float = 1.0               # multiplie la vitesse réglée dans les paramètres

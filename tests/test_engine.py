@@ -101,17 +101,6 @@ def test_corrupted_cache(engine, fake_model, voice):
     assert len(fake_model.analyze_calls) == 1
 
 
-def test_legacy_xtts_cache_removed(engine, fake_model, voice):
-    """Voix créée avec une ancienne version : le cache XTTS est effacé, la voix réanalysée."""
-    (voice.folder / "latents.pt").write_bytes(b"ancien")
-    (voice.folder / "styles" / "angry").mkdir(parents=True)
-    (voice.folder / "styles" / "angry" / "latents.pt").write_bytes(b"ancien")
-    engine.synthesize("x", voice)
-    assert not (voice.folder / "latents.pt").exists()
-    assert not (voice.folder / "styles" / "angry" / "latents.pt").exists()
-    assert fake_model.analyze_calls == [1]
-
-
 def test_old_cache_version_recomputed(engine, fake_model, voice):
     import torch
 
@@ -182,15 +171,6 @@ def test_download_skipped_when_present(tmp_path, monkeypatch):
     monkeypatch.setattr(engine_mod, "MODEL_DIR", tmp_path)
     monkeypatch.setattr(huggingface_hub, "snapshot_download", lambda *a, **k: pytest.fail("téléchargé"))
     assert engine_mod.ensure_model_downloaded() == tmp_path
-
-
-def test_old_xtts_model_removed(tmp_path, monkeypatch):
-    old = tmp_path / "xtts_v2"
-    old.mkdir()
-    (old / "model.pth").write_text("x")
-    monkeypatch.setattr(engine_mod, "OLD_MODEL_DIRS", (old,))
-    engine_mod.remove_old_models()
-    assert not old.exists()
 
 
 # --------------------------------------------------------------------------- repli GPU -> processeur
@@ -365,7 +345,7 @@ def test_user_example_in_engine(engine, fake_model, voice):
 
 
 def test_voice_and_language_switch(engine, fake_model, voice, library, audio_factory):
-    bob = library.create("Bob", [str(audio_factory("bob.wav"))], "fr", consent=True)
+    bob = library.create("Bob", [str(audio_factory("bob.wav"))], "fr", consent=True, engine="expressif")
     text = "(angry) salut (vox:Bob) (lang:en) hello (vox:Inconnue) toujours"
     engine.synthesize(text, voice, get_voice=library.get)
     calls = [(c["text"], c["language"]) for c in fake_model.generate_calls]
@@ -390,3 +370,94 @@ def test_effects_not_emotions_applied_to_farts(engine, fake_model, voice, monkey
                         lambda audio, sr, keys: seen.append(tuple(keys)) or real(audio, sr, keys))
     engine.synthesize("(angry) (echo) grr (fart) encore", voice)
     assert seen == [("angry", "echo"), ("echo",), ("angry", "echo")]
+
+
+# --------------------------------------------------------------------------- moteur classique
+def test_classic_voice_uses_classic_engine(engine, fake_model, fake_classic, classic_voice):
+    audio = engine.synthesize("Bonjour tout le monde", classic_voice)
+    assert audio.size > 0
+    assert fake_model.generate_calls == [] and fake_model.analyze_calls == []
+    assert len(fake_classic.speak_calls) == 1
+    call = fake_classic.speak_calls[0]
+    assert call["language"] == "fr" and float(call["gpt"].mean()) == 1.0
+    assert classic_voice.latents_path.exists()
+
+
+def test_classic_latents_cached_on_disk(engine, fake_classic, classic_voice):
+    engine.synthesize("un", classic_voice)
+    engine.synthesize("deux", classic_voice)
+    assert len(fake_classic.latent_calls) == 1
+    engine.forget_voice(classic_voice)
+    engine.synthesize("trois", classic_voice)
+    assert len(fake_classic.latent_calls) == 1  # relu depuis latents.pt
+
+
+def test_classic_emotion_from_actor_keeps_voice_timbre(engine, fake_classic, classic_voice):
+    engine.synthesize("(angry) Je suis furieux", classic_voice)
+    call = fake_classic.speak_calls[-1]
+    # latent de la voix (1) + écart acteur ému (5) - neutre (2) ; timbre de la voix inchangé
+    assert float(call["gpt"].mean()) == 4.0
+    assert float(call["spk"].mean()) == 9.0
+
+
+def test_classic_emotion_from_own_sample(engine, fake_classic, classic_voice, library, audio_factory):
+    library.set_style_samples("Gadget", "sad", [str(audio_factory("triste.wav"))])
+    voice = library.get("Gadget")
+    engine.synthesize("(sad) snif", voice)
+    assert float(fake_classic.speak_calls[-1]["gpt"].mean()) == 5.0
+    assert (voice.style_dir("sad") / "latents.pt").exists()
+
+
+def test_classic_no_dsp_on_emotions(engine, fake_classic, classic_voice):
+    plain = engine.synthesize("Bonjour à toi", classic_voice)
+    angry = engine.synthesize("(sad) Bonjour à toi", classic_voice)
+    assert plain.shape == angry.shape and float(abs(angry).max()) == 0.25
+
+
+def test_classic_mixed_with_expressive_voice(engine, fake_model, fake_classic, classic_voice, voice):
+    engine.synthesize("salut (vox:Saumon) coucou", classic_voice,
+                      get_voice=lambda n: voice if n.lower() == "saumon" else None)
+    assert len(fake_classic.speak_calls) == 1 and len(fake_model.generate_calls) == 1
+
+
+def test_classic_refused_licence_falls_back_to_expressive(engine, fake_model, fake_classic, classic_voice):
+    engine.classic_allowed = False
+    engine.synthesize("Bonjour", classic_voice)
+    assert fake_classic.speak_calls == [] and len(fake_model.generate_calls) == 1
+
+
+def test_classic_cpu_fallback(engine, fake_classic, classic_voice):
+    engine.device = "cuda"
+    fake_classic.to("cuda")
+    fake_classic.broken_devices.add("cuda")
+    engine.synthesize("Bonjour", classic_voice)
+    assert engine.device == "cpu" and fake_classic.device == "cpu"
+
+
+def test_classic_lazy_load(fake_model, fake_classic, classic_voice, monkeypatch):
+    FakeClassic = type(fake_classic)
+    from saumon_tts import classic
+    from saumon_tts.engine import TTSEngine
+
+    created = []
+    monkeypatch.setattr(classic, "ensure_model_downloaded", lambda: "dir")
+    monkeypatch.setattr(classic, "ClassicModel", lambda d, dev: created.append(dev) or FakeClassic())
+    eng = TTSEngine("cpu")
+    eng._model = fake_model
+    eng.device, eng._device_ready = "cpu", True
+    assert not eng.is_loaded("classique")
+    eng.synthesize("Bonjour", classic_voice)
+    eng.synthesize("Encore", classic_voice)
+    assert created == ["cpu"] and eng.is_loaded("classique")
+
+
+def test_default_engine_is_classic(library, audio_factory):
+    v = library.create("Neuve", [str(audio_factory())], "fr", consent=True)
+    assert v.engine == "classique" and library.get("Neuve").is_classic
+
+
+def test_set_engine(library, classic_voice):
+    library.set_engine("Gadget", "expressif")
+    assert library.get("Gadget").engine == "expressif"
+    with pytest.raises(ValueError):
+        library.set_engine("Gadget", "autre")

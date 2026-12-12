@@ -6,13 +6,17 @@ Logiciel de TTS (synthèse vocale) IA pour Twitch, Kick, YouTube et TikTok, qui 
 2. **Utilise ces voix en TTS** (onglet *Tester*).
 3. **Surveille ton chat Twitch, Kick, YouTube et/ou TikTok** (plusieurs à la fois pour un multi-live) et lit à voix haute les messages qui commencent par la commande choisie (`!tts` par défaut).
 
-Le clonage utilise le modèle open-source **Chatterbox Multilingual V3** ([Resemble AI](https://github.com/resemble-ai/chatterbox), licence MIT), qui parle français et 22 autres langues. Il ne copie pas seulement le timbre : il reprend aussi **les intonations, le rythme et l'énergie** des extraits fournis, et il **joue vraiment les émotions** (`(angry)`, `(sad)`...) avec la voix clonée, sans effet sonore plaqué dessus.
+Deux moteurs de clonage open-source, **au choix pour chaque voix** (bouton **Changer de moteur** de l'onglet *Voix*) :
+- **Classique** (par défaut) : **XTTS-v2** de Coqui, le moteur des versions 0.1 à 0.2. C'est le plus **fidèle au timbre** de la voix. 17 langues.
+- **Expressif** : **Chatterbox Multilingual V3** ([Resemble AI](https://github.com/resemble-ai/chatterbox), licence MIT), 23 langues. Il reprend mieux **les intonations, le rythme et l'énergie** des extraits et joue les émotions plus fort, mais certaines voix (voix de dessin animé, timbre très typé) lui ressemblent moins.
+
+Avec les deux moteurs, les émotions (`(angry)`, `(sad)`...) sont jouées par le modèle avec la voix clonée, sans effet sonore plaqué dessus.
 
 🌐 **Interface en 10 langues** : français, English, 中文（简体）, हिन्दी, Español, العربية, বাংলা, Português, Bahasa Indonesia, اردو (voir *Langues* plus bas).
 
 > ⚠️ **Consentement obligatoire.** Ne clone que des voix de personnes qui ont donné leur accord (ta propre voix, un ami d'accord, un comédien sous contrat...). Imiter la voix de quelqu'un sans son accord peut être illégal (droit à l'image et à la voix, usurpation d'identité) et est interdit par les règles de Twitch. L'application demande de confirmer ce consentement à chaque création de voix.
 
-> ⚖️ **Licences.** Le modèle Chatterbox est sous [licence MIT](https://github.com/resemble-ai/chatterbox/blob/master/LICENSE). Les extraits d'acteurs qui guident les émotions viennent de la base française Oréau (CC BY 4.0, voir `saumon_tts/assets/emotions/CREDITS.md`).
+> ⚖️ **Licences.** Le moteur classique (XTTS-v2) est sous [Coqui Public Model License](https://coqui.ai/cpml) : usage **non commercial** uniquement, licence à accepter dans l'application. Le moteur expressif (Chatterbox) est sous [licence MIT](https://github.com/resemble-ai/chatterbox/blob/master/LICENSE). Les extraits d'acteurs qui guident les émotions viennent de la base française Oréau (CC BY 4.0, voir `saumon_tts/assets/emotions/CREDITS.md`).
 
 ## Téléchargement
 
@@ -84,7 +88,8 @@ Un dossier cloné avec git se met à jour avec `git pull` (la mise à jour inté
 ## Utilisation
 
 ### Créer une voix (onglet *Voix*)
-- Clique sur **Nouvelle voix depuis des mp3...**, donne un nom (ex. `Saumon`), choisis la langue parlée, ajoute un ou plusieurs extraits, coche la case de consentement.
+- Clique sur **Nouvelle voix depuis des mp3...**, donne un nom (ex. `Saumon`), choisis la langue parlée et le moteur (Classique conseillé), ajoute un ou plusieurs extraits, coche la case de consentement.
+- **Changer de moteur** passe la voix sélectionnée sur l'autre moteur, sans rien recréer : compare les deux et garde celui qui ressemble le plus. La colonne *Moteur* indique celui de chaque voix. Chaque modèle se télécharge la première fois qu'une voix l'utilise (~1,8 Go pour le classique, ~3,2 Go pour l'expressif).
 - Formats acceptés : à peu près tout. Les formats audio (mp3, wav, flac, ogg, opus, m4a, aac, wma, aiff...) et la piste son des vidéos (mp4, mkv, mov, webm, avi...) sont lus grâce à un ffmpeg embarqué : rien à installer. Tu peux aussi glisser-déposer les fichiers dans la fenêtre.
 - Conseils pour une bonne ressemblance : **15 à 60 s** de parole claire au total, une seule personne, sans musique ni bruit de fond. Plusieurs extraits différents aident.
 - La première voix créée devient la voix par défaut (modifiable avec **Définir par défaut**).
@@ -136,10 +141,12 @@ Des variations entre parenthèses, au début ou n'importe où dans le message. C
 - **Voix et langue** : `(vox:NOMDELAVOIX)` change de voix et `(lang:LANGUE)` change de langue pour la suite du message, ex. `!tts salut (vox:bob) (lang:en) hello everyone`. La langue s'écrit en code ou en toutes lettres (`en`, `anglais`, `english`, `zh`, `chinois`...) parmi les 23 langues du modèle. Une voix ou une langue inconnue est retirée sans être lue. `(normal)` remet la voix normale côté émotions et effets, mais garde la voix et la langue choisies. `(vox:...)` suit le réglage « Les viewers peuvent choisir la voix ».
 - Une parenthèse inconnue, ex. `(lol)`, est simplement lue.
 
-**Les émotions sont jouées par le modèle lui-même**, pas ajoutées par-dessus : le modèle prolonge un court « extrait-guide » où quelqu'un joue vraiment l'émotion, et en garde le jeu (ton, rythme, énergie) avec le timbre de la voix clonée. Par défaut, ce guide est un acteur de la base française Oréau (voix d'homme ou de femme selon la voix clonée). Pour un rendu encore plus fidèle, ajoute dans l'onglet *Voix* (bouton **🎭 Émotions...**) un extrait de 6 à 15 s où **la même voix** joue cette émotion : c'est alors lui qui sert de guide. Seuls les **effets** (`(robot)`, `(demon)`, `(helium)`, `(radio)`, `(echo)`) transforment le son. Les variations se désactivent dans les *Paramètres*.
+**Les émotions sont jouées par le modèle lui-même**, pas ajoutées par-dessus.
+- *Moteur classique* : le modèle prend le « ton » d'un extrait où l'émotion est jouée (celui de la voix s'il existe, sinon l'écart entre un acteur ému et le même acteur neutre), en gardant le timbre de la voix. Le rendu est plus discret qu'avec le moteur expressif ; pour une émotion bien marquée, ajoute un extrait de la voix qui la joue (bouton **🎭 Émotions...**).
+- *Moteur expressif* : le modèle prolonge un court « extrait-guide » où quelqu'un joue vraiment l'émotion, et en garde le jeu (ton, rythme, énergie) avec le timbre de la voix clonée. Par défaut, ce guide est un acteur de la base française Oréau (voix d'homme ou de femme selon la voix clonée). Pour un rendu encore plus fidèle, ajoute dans l'onglet *Voix* (bouton **🎭 Émotions...**) un extrait de 6 à 15 s où **la même voix** joue cette émotion : c'est alors lui qui sert de guide. Seuls les **effets** (`(robot)`, `(demon)`, `(helium)`, `(radio)`, `(echo)`) transforment le son. Les variations se désactivent dans les *Paramètres*.
 
 ### Copie des intonations
-À la création d'une voix, l'application écoute **tous** les extraits et repère les passages où la personne parle le plus, avec le plus d'intonation. Le modèle s'en sert de guide : la voix clonée reprend sa façon de parler (montées, appuis, rythme), pas seulement son timbre, et varie d'un message à l'autre comme la vraie personne. Si tes extraits sont très expressifs (crié, rieur, chuchoté...), la voix clonée le sera aussi. Le réglage **Intensité des intonations** (*Paramètres*, 0,25 posée à 1 très animée, 0,5 par défaut) dose cet effet. Conseil : donne 30 s à 3 min d'extraits variés, sans musique.
+Moteur expressif seulement. À la création d'une voix, l'application écoute **tous** les extraits et repère les passages où la personne parle le plus, avec le plus d'intonation. Le modèle s'en sert de guide : la voix clonée reprend sa façon de parler (montées, appuis, rythme), pas seulement son timbre, et varie d'un message à l'autre comme la vraie personne. Si tes extraits sont très expressifs (crié, rieur, chuchoté...), la voix clonée le sera aussi. Le réglage **Intensité des intonations** (*Paramètres*, 0,25 posée à 1 très animée, 0,5 par défaut) dose cet effet. Conseil : donne 30 s à 3 min d'extraits variés, sans musique.
 
 ### Manuel des commandes pour ton bot
 Dans l'onglet *Twitch*, le bouton **📋 Manuel des commandes pour ton bot...** affiche un résumé de toutes les commandes en une ligne de 500 caractères maximum (la limite du chat Twitch), calculé d'après tes réglages (commande, options activées, voix). Clique sur **Copier** et colle-le dans ton bot (Nightbot, StreamElements...) comme réponse à une commande, par exemple `!ttshelp`. Le texte est dans la langue de l'interface et tu peux le retoucher avant de le copier.
@@ -156,7 +163,7 @@ Dans l'onglet *Twitch*, le bouton **📋 Manuel des commandes pour ton bot...** 
 
 ### Langues
 - **Langue de l'interface** (Paramètres) : *Automatique* prend la langue de l'ordinateur si elle est disponible, sinon l'anglais. Le changement s'applique au redémarrage (l'application propose de redémarrer). L'arabe et l'ourdou s'affichent de droite à gauche.
-- **Langue parlée par une voix** : elle se choisit à la création de la voix (« Langue parlée »). Le modèle parle 23 langues : français, anglais, espagnol, allemand, italien, portugais, polonais, turc, russe, néerlandais, arabe, chinois, coréen, japonais, hindi, danois, grec, finnois, hébreu, malais, norvégien, suédois et swahili. Il **ne parle pas** le bengali, l'indonésien ni l'ourdou : l'interface existe dans ces langues, mais la voix ne peut pas les lire correctement (le malais est très proche de l'indonésien ; pour l'ourdou parlé, le hindi est le plus proche, mais il faut écrire en devanagari). Le tchèque et le hongrois, parlés par l'ancien moteur, ne le sont plus : une voix réglée sur l'une de ces langues passe en anglais.
+- **Langue parlée par une voix** : elle se choisit à la création de la voix (« Langue parlée »). Le moteur expressif parle 23 langues : français, anglais, espagnol, allemand, italien, portugais, polonais, turc, russe, néerlandais, arabe, chinois, coréen, japonais, hindi, danois, grec, finnois, hébreu, malais, norvégien, suédois et swahili. Il **ne parle pas** le bengali, l'indonésien ni l'ourdou : l'interface existe dans ces langues, mais la voix ne peut pas les lire correctement (le malais est très proche de l'indonésien ; pour l'ourdou parlé, le hindi est le plus proche, mais il faut écrire en devanagari). Ces 23 langues valent pour le moteur expressif. Le moteur classique en parle 17 (pas le danois, le grec, le finnois, l'hébreu, le malais, le norvégien, le suédois ni le swahili, qu'il lit en anglais).
 - Avec « Lire le pseudo avant le message », la phrase « pseudo dit : ... » est dite dans la langue de la voix.
 - Pour vérifier les traductions : `python scripts/i18n_strings.py` liste les textes manquants. Les traductions sont dans `saumon_tts/locales/<langue>.json` (texte français → traduction).
 

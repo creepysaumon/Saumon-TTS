@@ -276,5 +276,16 @@
  "Malais": "Malaio",
  "Norvégien": "Norueguês",
  "Suédois": "Sueco",
- "Swahili": "Suaíli"
+ "Swahili": "Suaíli",
+ "Licence du modèle XTTS-v2": "Licença do modelo XTTS-v2",
+ "Saumon-TTS utilise le modèle <b>XTTS-v2</b> de Coqui (environ 1,8 Go, téléchargé une seule fois).<br><br>Ce modèle est distribué sous la <a href='{url}'>Coqui Public Model License</a>, qui autorise uniquement un usage <b>non commercial</b>.<br><br>Acceptes-tu cette licence ?": "O Saumon-TTS usa o modelo <b>XTTS-v2</b> da Coqui (cerca de 1,8 GB, baixado uma única vez).<br><br>Este modelo é distribuído sob a <a href='{url}'>Coqui Public Model License</a>, que permite apenas uso <b>não comercial</b>.<br><br>Você aceita esta licença?",
+ "Moteur de « {name} » : {engine}": "Motor de «{name}»: {engine}",
+ "Moteur": "Motor",
+ "Préparation de « {name} »...": "Preparando «{name}»...",
+ "Changer de moteur": "Mudar de motor",
+ "Le moteur se choisit voix par voix et se change à tout moment avec « Changer de moteur ». Classique (conseillé) : ressemblance au timbre la plus fidèle, 17 langues (les autres sont lues en anglais). Expressif : copie mieux les intonations des extraits et joue les émotions plus fort, mais certaines voix ressemblent moins.": "O motor é escolhido voz a voz e pode ser mudado a qualquer momento com «Mudar de motor». Clássico (recomendado): timbre mais fiel, 17 idiomas (os outros são lidos em inglês). Expressivo: copia melhor a entonação dos trechos e interpreta as emoções com mais força, mas algumas vozes ficam menos parecidas.",
+ "Classique : le plus fidèle à la voix": "Clássico: o mais fiel à voz",
+ "Expressif : intonations et émotions plus marquées": "Expressivo: entonação e emoções mais marcadas",
+ "Classique": "Clássico",
+ "Expressif": "Expressivo"
 }

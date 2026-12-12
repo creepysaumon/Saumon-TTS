@@ -22,6 +22,7 @@ from . import __version__, i18n, styles, updater
 from .audio_io import AUDIO_EXTENSIONS, VIDEO_EXTENSIONS
 from .commands import PERMISSION_LEVELS, CommandProcessor, TTSRequest
 from .config import load_config, save_config
+from . import classic as classic_mod
 from . import engine as engine_mod
 from .engine import TTSEngine
 from .i18n import tr
@@ -33,7 +34,7 @@ from .kick_chat import KickChatClient
 from .tiktok_chat import TikTokChatClient
 from .twitch_chat import CONNECTED, CONNECTING, DISCONNECTED, WAITING, ChatMessage, TwitchChatClient
 from .youtube_chat import YouTubeChatClient
-from .voices import LANGUAGES, VoiceLibrary, slugify
+from .voices import ENGINE_CLASSIC, ENGINE_EXPRESSIVE, LANGUAGES, VoiceLibrary, slugify
 
 log = logging.getLogger(__name__)
 
@@ -59,6 +60,18 @@ CONSENT_TEXT = (
     "⚠ Ne clone que des voix de personnes qui ont donné leur accord (ta propre voix, "
     "celle d'un ami consentant, d'un comédien sous contrat...). Imiter quelqu'un sans "
     "son accord peut être illégal et est interdit par les règles de Twitch."
+)
+
+ENGINE_LABELS = {
+    ENGINE_CLASSIC: "Classique : le plus fidèle à la voix",
+    ENGINE_EXPRESSIVE: "Expressif : intonations et émotions plus marquées",
+}
+ENGINE_SHORT = {ENGINE_CLASSIC: "Classique", ENGINE_EXPRESSIVE: "Expressif"}
+ENGINE_HELP = (
+    "Le moteur se choisit voix par voix et se change à tout moment avec « Changer de moteur ». "
+    "Classique (conseillé) : ressemblance au timbre la plus fidèle, 17 langues (les autres sont "
+    "lues en anglais). Expressif : copie mieux les intonations des extraits et joue les émotions "
+    "plus fort, mais certaines voix ressemblent moins."
 )
 
 
@@ -110,6 +123,13 @@ class NewVoiceDialog(QDialog):
         ))
         speech_note.setWordWrap(True)
         speech_note.setStyleSheet("color:#666")
+        self.engine = QComboBox()
+        for code in (ENGINE_CLASSIC, ENGINE_EXPRESSIVE):
+            self.engine.addItem(tr(ENGINE_LABELS[code]), code)
+        self.engine.setToolTip(tr(ENGINE_HELP))
+        engine_note = QLabel(tr(ENGINE_HELP))
+        engine_note.setWordWrap(True)
+        engine_note.setStyleSheet("color:#666")
         self.file_list = QListWidget()
         self.file_list.setMinimumHeight(90)
         add_btn = QPushButton(tr("Ajouter des fichiers audio ou vidéo..."))
@@ -138,6 +158,8 @@ class NewVoiceDialog(QDialog):
         form.addRow(tr("Nom"), self.name)
         form.addRow(tr("Langue parlée"), self.language)
         form.addRow("", speech_note)
+        form.addRow(tr("Moteur"), self.engine)
+        form.addRow("", engine_note)
 
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         buttons.button(QDialogButtonBox.Ok).setText(tr("Créer la voix"))
@@ -364,7 +386,11 @@ class MainWindow(QMainWindow):
         self._refresh_voices()
         # Déjà utilisé (ancienne licence acceptée, modèle déjà là) : chargement d'office.
         # Après une mise à jour, le nouveau modèle se télécharge alors tout seul.
-        if self.config["model"].get("license_accepted") or engine_mod.MODEL_DIR.exists():
+        self.engine.classic_allowed = bool(self.config["model"].get("license_accepted"))
+        if any(v.is_classic for v in self.library.list()) and not self.engine.classic_allowed:
+            self.ensure_license(ENGINE_CLASSIC)  # voix classiques (créées avant la 0.3)
+        if (self.config["model"].get("license_accepted") or engine_mod.MODEL_DIR.exists()
+                or classic_mod.MODEL_DIR.exists()):
             self.load_model_async()
         if self.config["chat"].get("auto_connect") and any(
                 self.config[p].get("channel") for p in PLATFORMS):
@@ -509,9 +535,9 @@ class MainWindow(QMainWindow):
 
     def _build_voices_tab(self) -> QWidget:
         w = QWidget()
-        self.voice_table = QTableWidget(0, 4)
+        self.voice_table = QTableWidget(0, 5)
         self.voice_table.setHorizontalHeaderLabels(
-            [tr("Nom"), tr("Langue"), tr("Durée des extraits"), tr("Émotions")]
+            [tr("Nom"), tr("Langue"), tr("Moteur"), tr("Durée des extraits"), tr("Émotions")]
         )
         self.voice_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.voice_table.setSelectionBehavior(QTableWidget.SelectRows)
@@ -526,10 +552,13 @@ class MainWindow(QMainWindow):
         emotion_btn = QPushButton("🎭 " + tr("Émotions..."))
         emotion_btn.setToolTip(tr("Ajouter un extrait où la voix est énervée, a peur, chuchote..."))
         emotion_btn.clicked.connect(self.edit_emotions)
+        engine_btn = QPushButton("⚙ " + tr("Changer de moteur"))
+        engine_btn.setToolTip(tr(ENGINE_HELP))
+        engine_btn.clicked.connect(self.switch_voice_engine)
         self.voice_busy = QLabel("")
 
         row = QHBoxLayout()
-        for b in (new_btn, emotion_btn, default_btn, del_btn):
+        for b in (new_btn, emotion_btn, engine_btn, default_btn, del_btn):
             row.addWidget(b)
         row.addStretch()
         row.addWidget(self.voice_busy)
@@ -708,14 +737,40 @@ class MainWindow(QMainWindow):
         return w
 
     # ---------------------------------------------------------------- model
-    def ensure_license(self) -> bool:
-        """Le modèle actuel est sous licence MIT : rien à accepter (gardé pour les appels)."""
+    def ensure_license(self, engine: str = ENGINE_CLASSIC) -> bool:
+        """Le moteur expressif est sous licence MIT ; le classique (XTTS-v2) demande d'accepter
+        sa licence non commerciale une fois. Refusée : ses voix passent par le moteur expressif."""
+        if engine != ENGINE_CLASSIC or self.config["model"].get("license_accepted"):
+            return True
+        box = QMessageBox(self)
+        box.setWindowTitle(tr("Licence du modèle XTTS-v2"))
+        box.setTextFormat(Qt.RichText)
+        box.setText(tr(
+            "Saumon-TTS utilise le modèle <b>XTTS-v2</b> de Coqui (environ 1,8 Go, "
+            "téléchargé une seule fois).<br><br>Ce modèle est distribué sous la "
+            "<a href='{url}'>Coqui Public Model License</a>, qui autorise "
+            "uniquement un usage <b>non commercial</b>.<br><br>Acceptes-tu cette licence ?",
+            url=classic_mod.LICENSE_URL,
+        ))
+        box.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
+        if box.exec() != QMessageBox.Yes:
+            return False
+        self.config["model"]["license_accepted"] = True
+        save_config(self.config)
+        self.engine.classic_allowed = True
         return True
 
+    def _engines_in_use(self) -> list[str]:
+        """Moteurs à charger au lancement : ceux des voix (classique s'il n'y a aucune voix)."""
+        used = {v.engine for v in self.library.list()} or {ENGINE_CLASSIC}
+        if ENGINE_CLASSIC in used and not self.engine.classic_allowed:
+            used.discard(ENGINE_CLASSIC)
+            used.add(ENGINE_EXPRESSIVE)
+        return [e for e in (ENGINE_CLASSIC, ENGINE_EXPRESSIVE) if e in used]
+
     def load_model_async(self):
-        if self.engine.loaded or self._model_loading:
-            return
-        if not self.ensure_license():
+        engines = [e for e in self._engines_in_use() if not self.engine.is_loaded(e)]
+        if not engines or self._model_loading:
             return
         self._model_loading = True
         self.bridge.model_status.emit(tr("Modèle : chargement (premier lancement : téléchargement)..."))
@@ -723,7 +778,7 @@ class MainWindow(QMainWindow):
         def work():
             try:
                 t0 = time.time()
-                self.engine.load()
+                self.engine.load(engines)
                 self.bridge.model_status.emit(
                     tr("Modèle : prêt sur {device} ({seconds} s)",
                        device=self.engine.device_label, seconds=f"{time.time() - t0:.0f}")
@@ -745,11 +800,12 @@ class MainWindow(QMainWindow):
             name = v.name + ("  ★ " + tr("(par défaut)") if v.name == default else "")
             self.voice_table.setItem(r, 0, QTableWidgetItem(name))
             self.voice_table.setItem(r, 1, QTableWidgetItem(tr(LANGUAGES.get(v.language, v.language))))
-            self.voice_table.setItem(r, 2, QTableWidgetItem(tr(
+            self.voice_table.setItem(r, 2, QTableWidgetItem(tr(ENGINE_SHORT[v.engine])))
+            self.voice_table.setItem(r, 3, QTableWidgetItem(tr(
                 "{seconds} s, {count} fichier(s)", seconds=f"{v.duration:.0f}", count=len(v.samples)
             )))
             emo = ", ".join(f"({k})" for k in v.styles_with_samples()) or "—"
-            self.voice_table.setItem(r, 3, QTableWidgetItem(emo))
+            self.voice_table.setItem(r, 4, QTableWidgetItem(emo))
             self.voice_table.item(r, 0).setData(Qt.UserRole, v.name)
         names = [v.name for v in voices]
         for combo, current in ((self.test_voice, self.test_voice.currentText()), (self.s_default_voice, default)):
@@ -772,21 +828,23 @@ class MainWindow(QMainWindow):
         return self.voice_table.item(row, 0).data(Qt.UserRole)
 
     def new_voice(self):
-        if not self.ensure_license():
-            return
         dlg = NewVoiceDialog(self)
         if dlg.exec() != QDialog.Accepted:
             return
         name, files = dlg.name.text().strip(), list(dlg.files)
         language = dlg.language.currentData()
+        engine = dlg.engine.currentData()
+        if not self.ensure_license(engine):
+            engine = ENGINE_EXPRESSIVE
         self.voice_busy.setText(tr("Création de « {name} »...", name=name))
 
         def work():
             try:
-                voice = self.library.create(name, files, language, consent=True)
+                voice = self.library.create(name, files, language, consent=True, engine=engine)
                 self.engine.forget_voice(voice)  # jamais l'analyse d'une ancienne voix du même nom
-                log.info("Voix « %s » créée (%.0f s d'audio)", voice.name, voice.duration)
-                self.load_model_blocking()
+                log.info("Voix « %s » créée (%.0f s d'audio, moteur %s)", voice.name, voice.duration,
+                         voice.engine)
+                self.load_model_blocking(voice.engine)
                 self.engine.prepare_voice(voice)
                 self.bridge.voice_created.emit(voice.name, "")
             except Exception as exc:
@@ -795,10 +853,12 @@ class MainWindow(QMainWindow):
 
         threading.Thread(target=work, daemon=True).start()
 
-    def load_model_blocking(self):
-        if not self.engine.loaded:
+    def load_model_blocking(self, engine: str = ENGINE_EXPRESSIVE):
+        if engine == ENGINE_CLASSIC and not self.engine.classic_allowed:
+            engine = ENGINE_EXPRESSIVE
+        if not self.engine.is_loaded(engine):
             self.bridge.model_status.emit(tr("Modèle : chargement..."))
-            self.engine.load()
+            self.engine.load([engine])
             self.bridge.model_status.emit(tr("Modèle : prêt sur {device}", device=self.engine.device_label))
 
     def _on_voice_created(self, name: str, error: str):
@@ -889,6 +949,38 @@ class MainWindow(QMainWindow):
             log.info(message)
             self.statusBar().showMessage(message, 6000)
         self._refresh_voices()
+
+    def switch_voice_engine(self):
+        """Passe la voix sélectionnée sur l'autre moteur (ses extraits restent)."""
+        name = self._selected_voice()
+        voice = self.library.get(name) if name else None
+        if voice is None:
+            QMessageBox.information(self, tr("Moteur"), tr("Sélectionne d'abord une voix dans la liste."))
+            return
+        target = ENGINE_EXPRESSIVE if voice.is_classic else ENGINE_CLASSIC
+        self.set_voice_engine(voice.name, target)
+
+    def set_voice_engine(self, name: str, engine: str) -> bool:
+        if not self.ensure_license(engine):
+            return False
+        voice = self.library.set_engine(name, engine)
+        self.engine.forget_voice(voice)
+        self._refresh_voices()
+        message = tr("Moteur de « {name} » : {engine}", name=voice.name, engine=tr(ENGINE_SHORT[engine]))
+        log.info(message)
+        self.voice_busy.setText(tr("Préparation de « {name} »...", name=voice.name))
+
+        def work():
+            try:
+                self.load_model_blocking(engine)
+                self.engine.prepare_voice(voice)
+                self.bridge.style_saved.emit(message, "")
+            except Exception as exc:
+                log.exception("Changement de moteur")
+                self.bridge.style_saved.emit("", str(exc) or type(exc).__name__)
+
+        threading.Thread(target=work, daemon=True).start()
+        return True
 
     def set_default_voice(self):
         name = self._selected_voice()

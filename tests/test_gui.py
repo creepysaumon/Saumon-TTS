@@ -54,16 +54,31 @@ def dialogs(monkeypatch):
 
 
 @pytest.fixture
-def window_factory(qapp, tmp_path, monkeypatch, fake_model, dialogs):
+def window_factory(qapp, tmp_path, monkeypatch, fake_model, fake_classic, dialogs):
     cfg_path = tmp_path / "config.json"
     monkeypatch.setattr(config_mod, "CONFIG_PATH", cfg_path)
     monkeypatch.setattr(gui_mod, "VoiceLibrary", lambda: VoiceLibrary(tmp_path / "voices"))
 
-    def fake_load(self):
-        self._model, self.device = fake_model, "cpu"
+    def fake_load(self, engines=("expressif",)):
+        for e in engines:
+            if e == "classique":
+                self._classic = fake_classic
+            else:
+                self._model = fake_model
+        self.device, self._device_ready = "cpu", True
         return "cpu"
 
+    def fake_load_classic(self):
+        self._classic, self.device, self._device_ready = fake_classic, "cpu", True
+        return fake_classic
+
+    def fake_load_expressive(self):
+        self._model, self.device, self._device_ready = fake_model, "cpu", True
+        return fake_model
+
     monkeypatch.setattr(TTSEngine, "load", fake_load)
+    monkeypatch.setattr(TTSEngine, "load_classic", fake_load_classic)
+    monkeypatch.setattr(TTSEngine, "_load_expressive", fake_load_expressive)
     windows = []
 
     def make(license_accepted=True, **overrides):
@@ -85,8 +100,8 @@ def window_factory(qapp, tmp_path, monkeypatch, fake_model, dialogs):
                 logging.getLogger().removeHandler(h)
 
 
-def add_voice(w, audio_factory, name="Saumon"):
-    v = w.library.create(name, [str(audio_factory())], "fr", consent=True)
+def add_voice(w, audio_factory, name="Saumon", engine="expressif"):
+    v = w.library.create(name, [str(audio_factory())], "fr", consent=True, engine=engine)
     w.config["tts"]["default_voice"] = w.config["tts"]["default_voice"] or name
     w._refresh_voices()
     return v
@@ -166,7 +181,7 @@ def test_new_voice_dialog_validation(qapp, dialogs, audio_factory):
     assert dlg.result() == QDialog.Accepted
 
 
-def test_create_voice_from_mp3(window_factory, qapp, audio_factory, monkeypatch, fake_model):
+def test_create_voice_from_mp3(window_factory, qapp, audio_factory, monkeypatch, fake_classic):
     mp3 = str(audio_factory("macron.mp3"))
 
     def fake_exec(dlg):
@@ -182,8 +197,60 @@ def test_create_voice_from_mp3(window_factory, qapp, audio_factory, monkeypatch,
     assert "Ma Voix" in w.voice_table.item(0, 0).text()
     assert "★" in w.voice_table.item(0, 0).text()  # première voix = voix par défaut
     assert w.config["tts"]["default_voice"] == "Ma Voix"
-    assert fake_model.analyze_calls  # voix analysée tout de suite
+    assert fake_classic.latent_calls  # voix analysée tout de suite, moteur classique par défaut
+    assert w.library.get("Ma Voix").engine == "classique"
+    assert w.voice_table.item(0, 2).text() == "Classique"
     assert w.test_voice.currentText() == "Ma Voix"
+
+
+def test_create_voice_with_expressive_engine(window_factory, qapp, audio_factory, monkeypatch, fake_model):
+    mp3 = str(audio_factory("gadget.mp3"))
+
+    def fake_exec(dlg):
+        dlg.name.setText("Gadget")
+        dlg.files.append(mp3)
+        dlg.consent.setChecked(True)
+        dlg.engine.setCurrentIndex(dlg.engine.findData("expressif"))
+        return QDialog.Accepted
+
+    monkeypatch.setattr(gui_mod.NewVoiceDialog, "exec", fake_exec)
+    w = window_factory()
+    w.new_voice()
+    assert pump(qapp, lambda: w.voice_table.rowCount() == 1 and fake_model.analyze_calls)
+    assert w.library.get("Gadget").engine == "expressif"
+
+
+def test_switch_voice_engine(window_factory, qapp, audio_factory, fake_model, fake_classic):
+    w = window_factory()
+    add_voice(w, audio_factory, "Gadget", engine="expressif")
+    w.voice_table.selectRow(0)
+    w.switch_voice_engine()
+    assert w.library.get("Gadget").engine == "classique"
+    assert pump(qapp, lambda: fake_classic.latent_calls)
+    assert w.voice_table.item(0, 2).text() == "Classique"
+    w.voice_table.selectRow(0)
+    w.switch_voice_engine()
+    assert w.library.get("Gadget").engine == "expressif"
+    assert pump(qapp, lambda: fake_model.analyze_calls)
+
+
+def test_classic_licence_asked_once(window_factory, audio_factory, monkeypatch):
+    w = window_factory(license_accepted=False)
+    asked = []
+    monkeypatch.setattr(QMessageBox, "exec", lambda self: asked.append(1) or QMessageBox.Yes)
+    assert w.ensure_license("expressif") is True and asked == []
+    assert w.ensure_license("classique") is True and asked == [1]
+    assert w.ensure_license("classique") is True and asked == [1]
+    assert json.loads(config_mod.CONFIG_PATH.read_text())["model"]["license_accepted"] is True
+
+
+def test_classic_licence_refused_keeps_expressive(window_factory, audio_factory, monkeypatch):
+    w = window_factory(license_accepted=False)
+    add_voice(w, audio_factory, "Gadget", engine="expressif")
+    monkeypatch.setattr(QMessageBox, "exec", lambda self: QMessageBox.No)
+    w.voice_table.selectRow(0)
+    w.switch_voice_engine()
+    assert w.library.get("Gadget").engine == "expressif"
 
 
 def test_create_voice_error_shown(window_factory, qapp, tmp_path, monkeypatch, dialogs):
@@ -303,11 +370,11 @@ def test_pause_button(window_factory, qapp, audio_factory, fake_sd):
     assert fake_sd.wait_played(1)
 
 
-def test_no_license_to_accept_anymore(window_factory, monkeypatch):
-    """Le modèle est sous licence MIT : aucune fenêtre de licence."""
+def test_no_license_for_expressive_engine(window_factory, monkeypatch):
+    """Le moteur expressif est sous licence MIT : aucune fenêtre de licence."""
     w = window_factory(license_accepted=False)
     monkeypatch.setattr(QMessageBox, "exec", lambda self: pytest.fail("fenêtre de licence"))
-    assert w.ensure_license() is True
+    assert w.ensure_license("expressif") is True
 
 
 def test_expressiveness_setting_saved(window_factory):
@@ -554,9 +621,9 @@ def test_emotion_samples_added_and_removed(window_factory, qapp, audio_factory):
     w = window_factory()
     add_voice(w, audio_factory)
     w.save_style_samples("Saumon", "fear", [str(audio_factory("peur.wav", seconds=4))])
-    assert pump(qapp, lambda: w.voice_table.item(0, 3).text() == "(fear)")
+    assert pump(qapp, lambda: w.voice_table.item(0, 4).text() == "(fear)")
     w.save_style_samples("Saumon", "fear", [])
-    assert pump(qapp, lambda: w.voice_table.item(0, 3).text() == "—")
+    assert pump(qapp, lambda: w.voice_table.item(0, 4).text() == "—")
 
 
 def test_emotion_dialog_lists_emotions_only(window_factory, qapp, audio_factory):

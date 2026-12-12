@@ -174,18 +174,56 @@ class FakeExpressive:
 FakeXtts = FakeExpressive
 
 
+class FakeClassic:
+    """Imite classic.ClassicModel (XTTS-v2) : latents dont la valeur = nombre d'extraits."""
+
+    def __init__(self):
+        self.latent_calls: list[list[str]] = []
+        self.speak_calls: list[dict] = []
+        self.device = "cpu"
+        self.broken_devices: set[str] = set()
+
+    def to(self, device):
+        self.device = str(device)
+        return self
+
+    def latents(self, paths):
+        import torch
+
+        self.latent_calls.append([str(p) for p in paths])
+        # latent de ton : 1 pour la voix, 5 pour un extrait « ému », 2 pour un « neutre »
+        name = " ".join(str(p) for p in paths)
+        value = 2.0 if "neutral" in name else 5.0 if "emotions" in name or "styles" in name else 1.0
+        return torch.full((1, 32, 4), value), torch.full((1, 512, 1), 9.0)
+
+    def speak(self, text, language, gpt, spk, temperature=0.7):
+        if self.device in self.broken_devices:
+            raise NotImplementedError(f"opération absente sur {self.device}")
+        self.speak_calls.append({"text": text, "language": language, "gpt": gpt, "spk": spk,
+                                 "temperature": temperature})
+        n = int(24000 * 0.1 * max(1, len(text) // 10))
+        return np.full(n, 0.25, dtype=np.float32)
+
+
 @pytest.fixture
 def fake_model():
     return FakeExpressive()
 
 
 @pytest.fixture
-def engine(fake_model):
+def fake_classic():
+    return FakeClassic()
+
+
+@pytest.fixture
+def engine(fake_model, fake_classic):
     from saumon_tts.engine import TTSEngine
 
     eng = TTSEngine("cpu")
     eng._model = fake_model
+    eng._classic = fake_classic
     eng.device = "cpu"
+    eng._device_ready = True
     return eng
 
 
@@ -222,4 +260,11 @@ def library(tmp_path):
 
 @pytest.fixture
 def voice(library, audio_factory):
-    return library.create("Saumon", [str(audio_factory())], "fr", consent=True)
+    """Voix sur le moteur expressif."""
+    return library.create("Saumon", [str(audio_factory())], "fr", consent=True, engine="expressif")
+
+
+@pytest.fixture
+def classic_voice(library, audio_factory):
+    """Voix sur le moteur classique (celui par défaut)."""
+    return library.create("Gadget", [str(audio_factory("gadget.mp3"))], "fr", consent=True)

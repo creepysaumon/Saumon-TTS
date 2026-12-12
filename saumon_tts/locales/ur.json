@@ -276,5 +276,16 @@
  "Malais": "مالے",
  "Norvégien": "نارویجن",
  "Suédois": "سویڈش",
- "Swahili": "سواحلی"
+ "Swahili": "سواحلی",
+ "Licence du modèle XTTS-v2": "‏XTTS-v2 ماڈل کا لائسنس",
+ "Saumon-TTS utilise le modèle <b>XTTS-v2</b> de Coqui (environ 1,8 Go, téléchargé une seule fois).<br><br>Ce modèle est distribué sous la <a href='{url}'>Coqui Public Model License</a>, qui autorise uniquement un usage <b>non commercial</b>.<br><br>Acceptes-tu cette licence ?": "‏Saumon-TTS، Coqui کا <b>XTTS-v2</b> ماڈل استعمال کرتا ہے (تقریباً 1.8 GB، صرف ایک بار ڈاؤن لوڈ ہوتا ہے)۔<br><br>یہ ماڈل <a href='{url}'>Coqui Public Model License</a> کے تحت تقسیم کیا جاتا ہے، جو صرف <b>غیر تجارتی</b> استعمال کی اجازت دیتا ہے۔<br><br>کیا آپ یہ لائسنس قبول کرتے ہیں؟",
+ "Moteur de « {name} » : {engine}": "“{name}” کا انجن: {engine}",
+ "Moteur": "انجن",
+ "Préparation de « {name} »...": "“{name}” تیار ہو رہی ہے...",
+ "Changer de moteur": "انجن بدلیں",
+ "Le moteur se choisit voix par voix et se change à tout moment avec « Changer de moteur ». Classique (conseillé) : ressemblance au timbre la plus fidèle, 17 langues (les autres sont lues en anglais). Expressif : copie mieux les intonations des extraits et joue les émotions plus fort, mais certaines voix ressemblent moins.": "انجن ہر آواز کے لیے الگ سے چنا جاتا ہے اور “انجن بدلیں” سے کسی بھی وقت بدلا جا سکتا ہے۔ کلاسک (تجویز کردہ): آواز کی سب سے درست نقل، 17 زبانیں (باقی انگریزی میں پڑھی جاتی ہیں)۔ ایکسپریسو: نمونوں کے لہجے کی بہتر نقل کرتا ہے اور جذبات زیادہ زور سے ادا کرتا ہے، مگر کچھ آوازیں کم ملتی جلتی لگتی ہیں۔",
+ "Classique : le plus fidèle à la voix": "کلاسک: آواز کے سب سے قریب",
+ "Expressif : intonations et émotions plus marquées": "ایکسپریسو: زیادہ واضح لہجہ اور جذبات",
+ "Classique": "کلاسک",
+ "Expressif": "ایکسپریسو"
 }

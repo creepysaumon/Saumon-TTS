@@ -276,5 +276,16 @@
  "Malais": "马来语",
  "Norvégien": "挪威语",
  "Suédois": "瑞典语",
- "Swahili": "斯瓦希里语"
+ "Swahili": "斯瓦希里语",
+ "Licence du modèle XTTS-v2": "XTTS-v2 模型许可",
+ "Saumon-TTS utilise le modèle <b>XTTS-v2</b> de Coqui (environ 1,8 Go, téléchargé une seule fois).<br><br>Ce modèle est distribué sous la <a href='{url}'>Coqui Public Model License</a>, qui autorise uniquement un usage <b>non commercial</b>.<br><br>Acceptes-tu cette licence ?": "Saumon-TTS 使用 Coqui 的 <b>XTTS-v2</b> 模型（约 1.8 GB，只需下载一次）。<br><br>该模型依据 <a href='{url}'>Coqui Public Model License</a> 发布，仅允许<b>非商业</b>用途。<br><br>你是否接受此许可？",
+ "Moteur de « {name} » : {engine}": "“{name}”的引擎：{engine}",
+ "Moteur": "引擎",
+ "Préparation de « {name} »...": "正在准备“{name}”...",
+ "Changer de moteur": "更换引擎",
+ "Le moteur se choisit voix par voix et se change à tout moment avec « Changer de moteur ». Classique (conseillé) : ressemblance au timbre la plus fidèle, 17 langues (les autres sont lues en anglais). Expressif : copie mieux les intonations des extraits et joue les émotions plus fort, mais certaines voix ressemblent moins.": "每个声音可以单独选择引擎，并随时通过“更换引擎”更改。经典（推荐）：音色最逼真，支持 17 种语言（其他语言用英语朗读）。表现力：更好地模仿样本的语调，情绪表现更强烈，但部分声音的相似度较低。",
+ "Classique : le plus fidèle à la voix": "经典：最接近原声",
+ "Expressif : intonations et émotions plus marquées": "表现力：语调和情绪更明显",
+ "Classique": "经典",
+ "Expressif": "表现力"
 }

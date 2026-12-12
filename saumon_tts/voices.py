@@ -73,6 +73,11 @@ def slugify(name: str) -> str:
     return s or "voix"
 
 
+ENGINE_EXPRESSIVE = "expressif"
+ENGINE_CLASSIC = "classique"
+ENGINES = (ENGINE_EXPRESSIVE, ENGINE_CLASSIC)
+
+
 @dataclass
 class Voice:
     name: str
@@ -82,6 +87,13 @@ class Voice:
     samples: list[str] = field(default_factory=list)
     duration: float = 0.0
     folder: Path | None = None
+    # Moteur de cette voix : "classique" (XTTS, le plus fidèle au timbre, par défaut)
+    # ou "expressif" (Chatterbox, copie les intonations et joue mieux les émotions).
+    engine: str = "classique"
+
+    @property
+    def is_classic(self) -> bool:
+        return self.engine == ENGINE_CLASSIC
 
     @property
     def sample_paths(self) -> list[str]:
@@ -155,7 +167,8 @@ class VoiceLibrary:
                 return v
         return None
 
-    def create(self, name: str, files: list[str], language: str, consent: bool) -> Voice:
+    def create(self, name: str, files: list[str], language: str, consent: bool,
+               engine: str = ENGINE_CLASSIC) -> Voice:
         name = name.strip()
         if not name:
             raise ValueError(tr("Donne un nom à la voix."))
@@ -178,7 +191,9 @@ class VoiceLibrary:
             folder = self.root / f"{slugify(name)}_{n}"
             n += 1
         folder.mkdir(parents=True)
-        voice = Voice(name=name, language=language, consent=True, folder=folder)
+        if engine not in ENGINES:
+            engine = ENGINE_CLASSIC
+        voice = Voice(name=name, language=language, consent=True, folder=folder, engine=engine)
         try:
             for i, src in enumerate(files, 1):
                 fname = f"sample_{i:02d}.wav"
@@ -235,6 +250,17 @@ class VoiceLibrary:
                 "Impossible de supprimer complètement la voix « {name} » : {path} est peut-être "
                 "ouvert dans un autre programme. Ferme-le puis réessaie.",
                 name=name, path=failed[0]))
+
+    def set_engine(self, name: str, engine: str) -> Voice:
+        """Change le moteur d'une voix (ses extraits restent, seul le cache change)."""
+        if engine not in ENGINES:
+            raise ValueError(engine)
+        v = self.get(name)
+        if v is None:
+            raise ValueError(tr("Voix introuvable : {name}", name=name))
+        v.engine = engine
+        v.save()
+        return v
 
     def set_style_samples(self, name: str, style: str, files: list[str]) -> float:
         """Remplace les extraits d'émotion d'une voix. Retourne la durée totale."""

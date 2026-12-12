@@ -276,5 +276,16 @@
  "Malais": "الملايوية",
  "Norvégien": "النرويجية",
  "Suédois": "السويدية",
- "Swahili": "السواحيلية"
+ "Swahili": "السواحيلية",
+ "Licence du modèle XTTS-v2": "ترخيص نموذج XTTS-v2",
+ "Saumon-TTS utilise le modèle <b>XTTS-v2</b> de Coqui (environ 1,8 Go, téléchargé une seule fois).<br><br>Ce modèle est distribué sous la <a href='{url}'>Coqui Public Model License</a>, qui autorise uniquement un usage <b>non commercial</b>.<br><br>Acceptes-tu cette licence ?": "يستخدم Saumon-TTS نموذج <b>XTTS-v2</b> من Coqui (نحو 1.8 غيغابايت، يُنزَّل مرة واحدة فقط).<br><br>يُوزَّع هذا النموذج بموجب <a href='{url}'>Coqui Public Model License</a>، التي تسمح فقط بالاستخدام <b>غير التجاري</b>.<br><br>هل تقبل هذا الترخيص؟",
+ "Moteur de « {name} » : {engine}": "محرك «{name}»: {engine}",
+ "Moteur": "المحرك",
+ "Préparation de « {name} »...": "جارٍ تجهيز «{name}»...",
+ "Changer de moteur": "تغيير المحرك",
+ "Le moteur se choisit voix par voix et se change à tout moment avec « Changer de moteur ». Classique (conseillé) : ressemblance au timbre la plus fidèle, 17 langues (les autres sont lues en anglais). Expressif : copie mieux les intonations des extraits et joue les émotions plus fort, mais certaines voix ressemblent moins.": "يُختار المحرك لكل صوت على حدة ويمكن تغييره في أي وقت بزر «تغيير المحرك». الكلاسيكي (مُستحسن): أدق نسخ لنبرة الصوت، 17 لغة (تُقرأ اللغات الأخرى بالإنجليزية). التعبيري: ينسخ تنغيم المقاطع بشكل أفضل ويؤدي المشاعر بقوة أكبر، لكن بعض الأصوات تكون أقل شبهاً.",
+ "Classique : le plus fidèle à la voix": "كلاسيكي: الأقرب إلى الصوت",
+ "Expressif : intonations et émotions plus marquées": "تعبيري: تنغيم ومشاعر أوضح",
+ "Classique": "كلاسيكي",
+ "Expressif": "تعبيري"
 }
