@@ -1,4 +1,4 @@
-"""Moteur « Léger » : Qwen3-TTS 0.6B (Alibaba, licence Apache 2.0), version compressée Q5_K_M.
+"""Moteur « Léger » : Qwen3-TTS 0.6B (Alibaba, licence Apache 2.0), version compressée Q8_0.
 
 Il tourne dans un programme à part, llama-server (projet llama.cpp, licence MIT), fourni tout
 compilé par ses auteurs : rien à installer, et il marche avec les cartes NVIDIA, AMD et Intel
@@ -48,10 +48,11 @@ SPEAK_TIMEOUT = 300
 MODEL_DIR = MODELS_DIR / "qwen3tts"
 MODEL_URL = ("https://huggingface.co/mradermacher/Qwen3-TTS-12Hz-0.6B-Base-GGUF/resolve/"
              "0762b31e9cd99274d49dca4e895bd81863134f08/")
-MODEL_FILE = "Qwen3-TTS-12Hz-0.6B-Base.Q5_K_M.gguf"
+MODEL_FILE = "Qwen3-TTS-12Hz-0.6B-Base.Q8_0.gguf"
+OLD_MODEL_FILES = ("Qwen3-TTS-12Hz-0.6B-Base.Q5_K_M.gguf",)  # effacés une fois le nouveau modèle là
 CODEC_FILE = "Qwen3-TTS-12Hz-0.6B-Base.mmproj-Q8_0.gguf"  # analyse de la voix et fabrication du son
 MODEL_FILES = {
-    MODEL_FILE: "89fcb6110dfe5977bf60858d30335d0f8c5672392b0c16e1a28d1129836a5538",
+    MODEL_FILE: "59b28b4ab6a1c4e24e6701fc871a427c1fb3e8333f0ed5cebec3bb67a699ae8e",
     CODEC_FILE: "202c1fbf3a0f00b7586ca45b8328d696cc6cd980c3798979eaa4fefe8efd8320",
 }
 
@@ -151,11 +152,16 @@ def ensure_runtime_downloaded() -> Path:
 
 
 def ensure_model_downloaded() -> Path:
-    """Télécharge le modèle (~830 Mo) dans data/models/qwen3tts s'il n'y est pas déjà."""
+    """Télécharge le modèle (~1 Go) dans data/models/qwen3tts s'il n'y est pas déjà."""
     for name, sha256 in MODEL_FILES.items():
         if not (MODEL_DIR / name).exists():
             log.info("Téléchargement du moteur léger : %s...", name)
             _download(MODEL_URL + name, MODEL_DIR / name, sha256)
+    for name in OLD_MODEL_FILES:
+        try:
+            (MODEL_DIR / name).unlink(missing_ok=True)
+        except OSError as exc:  # encore ouvert : il partira au prochain lancement
+            log.warning("Ancien modèle léger non supprimé : %s", exc)
     return MODEL_DIR
 
 

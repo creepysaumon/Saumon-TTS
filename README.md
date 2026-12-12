@@ -43,7 +43,7 @@ Pour forcer un choix, lance dans une invite de commandes `set SAUMON_TORCH=cpu` 
 
 1. Double-clique sur **`install.bat`** (une seule fois). Il télécharge Python portable, puis PyTorch (version adaptée à ta carte graphique), puis les dépendances.
 2. Double-clique sur **`lancer.bat`** pour ouvrir l'application (sans fenêtre de console). `lancer-debug.bat` fait la même chose avec une console visible, pratique pour voir une erreur.
-3. Au premier lancement, le modèle du moteur utilisé est téléchargé dans `data/models/` (~0,9 Go pour le léger, ~1,8 Go pour le classique, ~5 Go pour l'expressif).
+3. Au premier lancement, le modèle du moteur utilisé est téléchargé dans `data/models/` (~1,1 Go pour le léger, ~1,8 Go pour le classique, ~5 Go pour l'expressif).
 
 ## Installation (macOS et Linux)
 
@@ -88,7 +88,7 @@ Ta personnalisation (dossier `config/`) et le modèle (dossier `data/`) sont con
 
 ### Créer une voix (onglet *Voix*)
 - Clique sur **Nouvelle voix depuis des mp3...**, donne un nom (ex. `Saumon`), choisis la langue parlée et le moteur (Léger conseillé), ajoute un ou plusieurs extraits, coche la case de consentement.
-- Dans la liste des voix, la colonne **Moteur** permet de changer le moteur de chaque voix, sans rien recréer : compare les deux et garde celui qui ressemble le plus. Chaque modèle se télécharge la première fois qu'une voix l'utilise (~0,9 Go pour le léger, ~1,8 Go pour le classique, ~5 Go pour l'expressif).
+- Dans la liste des voix, la colonne **Moteur** permet de changer le moteur de chaque voix, sans rien recréer : compare les deux et garde celui qui ressemble le plus. Chaque modèle se télécharge la première fois qu'une voix l'utilise (~1,1 Go pour le léger, ~1,8 Go pour le classique, ~5 Go pour l'expressif).
 - Formats acceptés : à peu près tout. Les formats audio (mp3, wav, flac, ogg, opus, m4a, aac, wma, aiff...) et la piste son des vidéos (mp4, mkv, mov, webm, avi...) sont lus grâce à un ffmpeg embarqué : rien à installer. Tu peux aussi glisser-déposer les fichiers dans la fenêtre.
 - Conseils pour une bonne ressemblance : au moins **15 s** de parole claire au total, idéalement 60 s ou plus, une seule personne. Plusieurs extraits différents aident.
 - La première voix créée devient la voix par défaut (modifiable avec **Définir par défaut**).

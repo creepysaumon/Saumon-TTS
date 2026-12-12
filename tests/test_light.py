@@ -165,3 +165,22 @@ def test_runtime_is_unpacked(tmp_path, monkeypatch):
     assert found.read_text() == "programme"
     archive.unlink()
     assert light.ensure_runtime_downloaded() == found  # déjà là : rien à télécharger
+
+
+def test_old_model_removed_once_new_one_is_there(tmp_path, monkeypatch):
+    monkeypatch.undo()  # la vraie fonction, avec des fichiers locaux
+    monkeypatch.setattr(light, "MODEL_DIR", tmp_path)
+    old = tmp_path / light.OLD_MODEL_FILES[0]
+    old.write_bytes(b"ancien")
+
+    def broken(url, dest, sha256):
+        raise RuntimeError("coupure")
+
+    monkeypatch.setattr(light, "_download", broken)
+    with pytest.raises(RuntimeError):
+        light.ensure_model_downloaded()
+    assert old.exists()
+    monkeypatch.setattr(light, "_download", lambda url, dest, sha256: dest.write_bytes(b"nouveau"))
+    light.ensure_model_downloaded()
+    assert not old.exists()
+    assert all((tmp_path / name).exists() for name in light.MODEL_FILES)
