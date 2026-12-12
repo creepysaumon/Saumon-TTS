@@ -25,7 +25,8 @@ from .config import load_config, save_config
 from .engine import LICENSE_URL, TTSEngine
 from .i18n import tr
 from .manual import MAX_CHARS, build_manual
-from .paths import ASSETS_DIR, DATA_DIR
+from . import paths
+from .paths import ASSETS_DIR, CONFIG_DIR, LOG_PATH
 from .player import SpeechQueue, list_output_devices
 from .kick_chat import KickChatClient
 from .tiktok_chat import TikTokChatClient
@@ -619,6 +620,15 @@ class MainWindow(QMainWindow):
         v3.addWidget(self.check_update_btn)
         v3.addWidget(QLabel(tr("Tes réglages, tes voix et le modèle sont conservés.")))
 
+        g4 = QGroupBox(tr("Sauvegarde"))
+        v4 = QVBoxLayout(g4)
+        backup_label = QLabel(tr("Tes réglages, tes voix et tes sons sont tous dans le dossier config. Copie-le pour tout sauvegarder, remets-le pour tout retrouver."))
+        backup_label.setWordWrap(True)
+        open_config_btn = QPushButton("📂 " + tr("Ouvrir le dossier config"))
+        open_config_btn.clicked.connect(self.open_config_dir)
+        v4.addWidget(backup_label)
+        v4.addWidget(open_config_btn)
+
         save = QPushButton("💾 " + tr("Enregistrer"))
         save.clicked.connect(self.save_settings)
 
@@ -628,6 +638,7 @@ class MainWindow(QMainWindow):
         right.addWidget(g0)
         right.addWidget(g2)
         right.addWidget(g3)
+        right.addWidget(g4)
         right.addStretch()
         right.addWidget(save)
         cols.addLayout(right, 2)
@@ -951,6 +962,10 @@ class MainWindow(QMainWindow):
     def manual_text(self) -> str:
         return build_manual(self.config, self.library.names())
 
+    def open_config_dir(self):
+        CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(CONFIG_DIR)))
+
     def show_manual(self):
         ManualDialog(self, self.manual_text()).exec()
 
@@ -1216,10 +1231,12 @@ def run() -> int:
         level=logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
         handlers=[
-            logging.FileHandler(DATA_DIR / "saumon-tts.log", encoding="utf-8"),
+            logging.FileHandler(LOG_PATH, encoding="utf-8"),
             logging.StreamHandler(),
         ],
     )
+    for note in paths.MIGRATION_LOG:
+        log.info(note)
     if sys.platform == "win32":
         # Sans cela, la barre des tâches affiche l'icône de Python au lieu de la nôtre.
         try:

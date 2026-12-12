@@ -260,5 +260,8 @@
  "Chat YouTube indisponible": "YouTube চ্যাট পাওয়া যাচ্ছে না",
  "Chat YouTube désactivé ou live terminé": "YouTube চ্যাট বন্ধ বা লাইভ শেষ",
  "Pas de live YouTube en cours": "এখন কোনো YouTube লাইভ চলছে না",
- "Live YouTube terminé": "YouTube লাইভ শেষ হয়েছে"
+ "Live YouTube terminé": "YouTube লাইভ শেষ হয়েছে",
+ "Sauvegarde": "ব্যাকআপ",
+ "Tes réglages, tes voix et tes sons sont tous dans le dossier config. Copie-le pour tout sauvegarder, remets-le pour tout retrouver.": "আপনার সেটিংস, কণ্ঠ ও শব্দ সবই config ফোল্ডারে আছে। সব সংরক্ষণ করতে এটি কপি করুন, সব ফিরে পেতে এটি আবার রাখুন।",
+ "Ouvrir le dossier config": "config ফোল্ডার খুলুন"
 }

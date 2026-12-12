@@ -2,7 +2,7 @@
 
 Les pets sont de vrais enregistrements : ceux fournis avec le logiciel
 (saumon_tts/assets/sounds/fart/, domaine public CC0, voir CREDITS.md) et ceux que le
-streamer dépose dans data/sounds/fart/. À chaque lecture, un enregistrement est tiré au
+streamer dépose dans config/sounds/fart/. À chaque lecture, un enregistrement est tiré au
 hasard et à peine retouché (hauteur, longueur), pour rester naturel.
 """
 
@@ -14,13 +14,14 @@ from pathlib import Path
 
 import numpy as np
 
-from .paths import ASSETS_DIR, DATA_DIR
+from .paths import ASSETS_DIR
+from .paths import USER_SOUNDS_DIR as _USER_SOUNDS_DIR
 
 log = logging.getLogger(__name__)
 
 MAX_SOUNDS_PER_MESSAGE = 5
 BUILTIN_SOUNDS_DIR = ASSETS_DIR / "sounds"
-USER_SOUNDS_DIR = DATA_DIR / "sounds"
+USER_SOUNDS_DIR = _USER_SOUNDS_DIR
 for _name in ("fart",):
     (USER_SOUNDS_DIR / _name).mkdir(parents=True, exist_ok=True)
 

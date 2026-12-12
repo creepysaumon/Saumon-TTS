@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Met à jour Saumon-TTS vers la dernière version publiée sur GitHub.
-# Les réglages (config.json), les voix et le modèle (dossier data) sont conservés.
+# Ta personnalisation (dossier config : réglages, voix, sons) et le modèle (dossier data) sont conservés.
 # Tout est dans une fonction : bash la lit en entier avant de l'exécuter,
 # ce fichier peut donc être remplacé pendant la mise à jour.
 main() {

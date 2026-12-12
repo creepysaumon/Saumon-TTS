@@ -260,5 +260,8 @@
  "Chat YouTube indisponible": "YouTube chat unavailable",
  "Chat YouTube désactivé ou live terminé": "YouTube chat disabled or live ended",
  "Pas de live YouTube en cours": "No YouTube live in progress",
- "Live YouTube terminé": "YouTube live ended"
+ "Live YouTube terminé": "YouTube live ended",
+ "Sauvegarde": "Backup",
+ "Tes réglages, tes voix et tes sons sont tous dans le dossier config. Copie-le pour tout sauvegarder, remets-le pour tout retrouver.": "Your settings, voices and sounds are all in the config folder. Copy it to back everything up, put it back to restore everything.",
+ "Ouvrir le dossier config": "Open the config folder"
 }

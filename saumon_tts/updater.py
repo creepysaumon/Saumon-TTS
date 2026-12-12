@@ -1,7 +1,8 @@
 """Mise à jour de Saumon-TTS vers la dernière release GitHub.
 
 Seul le code de l'application est remplacé (saumon_tts/, main.py, scripts...).
-Ne sont jamais touchés : data/ (voix, modèles, journal), config.json, le Python
+Ne sont jamais touchés : config/ (réglages, voix, sons), data/ (modèle, journal),
+l'ancien config.json des versions ≤ 0.2.0, le Python
 embarqué (python/) et les raccourcis créés par l'installation.
 
 Si les dépendances ont changé (requirements.txt ou script d'installation), il
@@ -45,7 +46,7 @@ APP_ROOT = Path(__file__).resolve().parent.parent
 
 # Jamais écrits ni supprimés par la mise à jour (noms au premier niveau du dossier).
 PROTECTED = {
-    "data", "config.json", "python", ".git", ".venv", "venv",
+    "config", "data", "config.json", "python", ".git", ".venv", "venv",
     "Saumon-TTS.lnk", "Saumon-TTS.app", "Saumon-TTS.desktop",
 }
 # Dossiers entièrement fournis par la release : les fichiers qui n'y sont plus sont supprimés.

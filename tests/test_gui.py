@@ -4,6 +4,7 @@ import functools
 import json
 import logging
 import time
+from pathlib import Path
 
 import pytest
 
@@ -673,3 +674,12 @@ def test_connect_without_any_channel(window_factory, dialogs):
     w = window_factory()
     w.toggle_chat()
     assert w.chats == {}
+
+
+def test_open_config_folder_button(window_factory, monkeypatch):
+    opened = []
+    monkeypatch.setattr(gui_mod.QDesktopServices, "openUrl", lambda url: opened.append(url.toLocalFile()))
+    win = window_factory()
+    win.open_config_dir()
+    assert Path(opened[0]) == gui_mod.CONFIG_DIR
+    assert gui_mod.CONFIG_DIR.name == "config"

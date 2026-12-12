@@ -56,13 +56,28 @@ Configurations prises en charge :
   - Fedora : `sudo dnf install portaudio xcb-util-cursor`
   - Arch : `sudo pacman -S portaudio xcb-util-cursor`
 
+## Sauvegarder ta personnalisation
+
+Tout ce que tu as personnalisé est dans **un seul dossier, `config/`**, à l'intérieur du dossier Saumon-TTS :
+
+- `config/config.json` : tes réglages (chaînes, commande, permissions, volume, langue...) ;
+- `config/voices/` : tes voix, avec leurs extraits d'émotion ;
+- `config/sounds/` : tes propres bruitages.
+
+- **Sauvegarder** : ferme Saumon-TTS et copie le dossier `config/` où tu veux (clé USB, cloud...). Le bouton **📂 Ouvrir le dossier config** de l'onglet *Paramètres* l'ouvre directement.
+- **Restaurer** (ou passer sur un autre PC) : installe Saumon-TTS, ferme-le, puis remets ton dossier `config/` à la place de celui du dossier Saumon-TTS.
+
+Le modèle (`data/models/`, ~1,8 Go) n'a pas besoin d'être sauvegardé : il se retélécharge tout seul.
+
+Si tu viens de la version 0.2.0 ou d'avant, tes réglages (`config.json`), tes voix (`data/voices/`) et tes sons (`data/sounds/`) sont déplacés automatiquement dans `config/` au premier lancement. Rien n'est écrasé : si un fichier du même nom existe déjà dans `config/`, l'ancien reste à sa place.
+
 ## Mise à jour
 
-Tes réglages (`config.json`), tes voix et le modèle (dossier `data/`) sont conservés, ainsi que le Python embarqué.
+Ta personnalisation (dossier `config/`) et le modèle (dossier `data/`) sont conservés, ainsi que le Python embarqué.
 
 - **Depuis l'application** : au démarrage, Saumon-TTS regarde sur GitHub s'il existe une nouvelle version et l'indique en bas à droite de la fenêtre (« ⬆ Version X disponible »). Clique dessus, ou sur **Rechercher une mise à jour** (onglet *Paramètres* ou menu *Fichier*). La nouvelle version est téléchargée, vérifiée (empreinte SHA-256) puis installée ; l'application propose ensuite de redémarrer. Si les dépendances ont changé, elle se ferme et relance `install.bat` (sous macOS/Linux : lance `bash install.sh`). La vérification au démarrage se désactive dans *Paramètres*.
 - **Sans ouvrir l'application** : ferme Saumon-TTS puis double-clique sur `upgrade.bat` (Windows) ou lance `./upgrade.sh` (macOS/Linux).
-- **Depuis la version 0.1.1** (qui n'a pas encore la mise à jour intégrée) : télécharge la nouvelle version sur la page [Releases](https://github.com/creepysaumon/Saumon-TTS/releases/latest), décompresse-la, puis copie le **contenu** du dossier obtenu dans ton dossier Saumon-TTS en acceptant de remplacer les fichiers. Tes voix et réglages ne sont pas dans l'archive, ils restent en place.
+- **Depuis la version 0.1.1** (qui n'a pas encore la mise à jour intégrée) : télécharge la nouvelle version sur la page [Releases](https://github.com/creepysaumon/Saumon-TTS/releases/latest), décompresse-la, puis copie le **contenu** du dossier obtenu dans ton dossier Saumon-TTS en acceptant de remplacer les fichiers. Ta personnalisation n'est pas dans l'archive, elle reste en place.
 
 Un dossier cloné avec git se met à jour avec `git pull` (la mise à jour intégrée le refuse pour ne pas écraser ton travail).
 
@@ -117,7 +132,7 @@ Des variations entre parenthèses, au début ou n'importe où dans le message. C
 
 - **Émotions** : `(angry)` énervée, `(fear)` apeurée, `(asmr)` chuchotée, `(happy)` joyeuse, `(sad)` triste, `(surprised)` surprise, `(cry)` en pleurs, `(shout)` qui crie. Les mots français marchent aussi : `(colère)`, `(peur)`, `(chuchote)`, `(joie)`, `(triste)`, `(pleure)`, `(crie)`...
 - **Effets** : `(robot)`, `(demon)` voix très grave, `(helium)` voix aiguë, `(radio)` talkie-walkie, `(echo)` cathédrale.
-- **Bruitage** : `(fart)` (ou `(pet)`, `(prout)`) joue un vrai pet tiré au hasard parmi 19 enregistrements libres de droits (CC0, voir `saumon_tts/assets/sounds/fart/CREDITS.md`), à peine retouché à chaque fois (hauteur, longueur, parfois deux d'affilée) pour rester naturel. Il se place n'importe où : `!tts (fart)`, `!tts pardon (fart) c'était pas moi`. 5 au maximum par message. Tes propres sons : dépose des fichiers audio dans `data/sounds/fart/`, ils sont tirés au sort avec les autres.
+- **Bruitage** : `(fart)` (ou `(pet)`, `(prout)`) joue un vrai pet tiré au hasard parmi 19 enregistrements libres de droits (CC0, voir `saumon_tts/assets/sounds/fart/CREDITS.md`), à peine retouché à chaque fois (hauteur, longueur, parfois deux d'affilée) pour rester naturel. Il se place n'importe où : `!tts (fart)`, `!tts pardon (fart) c'était pas moi`. 5 au maximum par message. Tes propres sons : dépose des fichiers audio dans `config/sounds/fart/`, ils sont tirés au sort avec les autres.
 - **Voix et langue** : `(vox:NOMDELAVOIX)` change de voix et `(lang:LANGUE)` change de langue pour la suite du message, ex. `!tts salut (vox:bob) (lang:en) hello everyone`. La langue s'écrit en code ou en toutes lettres (`en`, `anglais`, `english`, `zh-cn`, `chinois`...) parmi les 17 langues du modèle. Une voix ou une langue inconnue est retirée sans être lue. `(normal)` remet la voix normale côté émotions et effets, mais garde la voix et la langue choisies. `(vox:...)` suit le réglage « Les viewers peuvent choisir la voix ».
 - Une parenthèse inconnue, ex. `(lol)`, est simplement lue.
 
@@ -159,7 +174,8 @@ Ce qui est couvert :
 - **Voix** : lecture de nombreux formats audio et vidéo (m4a, opus, wma, mp4, mkv, webm...), nettoyage des silences, refus sans consentement, audio trop court, suppression.
 - **Moteur** : découpage du texte, cache des voix, téléchargement du modèle sans jeton Hugging Face.
 - **File de lecture** : ordre, volume, sortie audio, passer, vider, pause, erreurs.
-- **Mise à jour** : choix de la bonne archive, vérification SHA-256, remplacement du code sans toucher à config.json, data/ ni python/, détection des dépendances modifiées.
+- **Mise à jour** : choix de la bonne archive, vérification SHA-256, remplacement du code sans toucher à config/, data/ ni python/, détection des dépendances modifiées.
+- **Dossier config** : déplacement automatique des anciens réglages, voix et sons, sans rien écraser.
 - **Interface** : réglages enregistrés, création de voix, onglet Tester, licence, et un scénario complet du chat Twitch jusqu'au son.
 
 Sur GitHub, les tests tournent aussi automatiquement sur Windows, macOS et Linux à chaque push sur `main` et à chaque pull request (onglet *Actions*).
@@ -187,10 +203,11 @@ upgrade.bat / .sh    mise à jour vers la dernière version (garde réglages, vo
 tests.bat / tests.sh tests automatiques
 tests/               code des tests
 python/              Python portable embarqué (créé par install.bat)
-config.json          tes réglages (créé au premier lancement, modifiable à la main)
-data/voices/         tes voix (un dossier par voix : extraits wav, cache, styles/ = extraits d'émotion)
-data/sounds/fart/    tes propres bruits de pet (mp3, wav...), en plus de ceux fournis
-data/models/         modèle XTTS-v2 téléchargé
+config/              TA PERSONNALISATION, à copier pour la sauvegarder :
+  config.json        tes réglages (créé au premier lancement, modifiable à la main)
+  voices/            tes voix (un dossier par voix : extraits wav, cache, styles/ = extraits d'émotion)
+  sounds/fart/       tes propres bruits de pet (mp3, wav...), en plus de ceux fournis
+data/models/         modèle XTTS-v2 téléchargé (se retélécharge tout seul)
 data/saumon-tts.log  journal
 saumon_tts/          code source
 ```

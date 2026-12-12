@@ -260,5 +260,8 @@
  "Chat YouTube indisponible": "‏YouTube چیٹ دستیاب نہیں",
  "Chat YouTube désactivé ou live terminé": "‏YouTube چیٹ بند ہے یا لائیو ختم ہو گیا",
  "Pas de live YouTube en cours": "ابھی کوئی YouTube لائیو نہیں چل رہا",
- "Live YouTube terminé": "‏YouTube لائیو ختم ہو گیا"
+ "Live YouTube terminé": "‏YouTube لائیو ختم ہو گیا",
+ "Sauvegarde": "بیک اپ",
+ "Tes réglages, tes voix et tes sons sont tous dans le dossier config. Copie-le pour tout sauvegarder, remets-le pour tout retrouver.": "آپ کی سیٹنگز، آوازیں اور صوتی اثرات سب config فولڈر میں ہیں۔ سب کچھ محفوظ کرنے کے لیے اسے کاپی کریں، سب واپس پانے کے لیے اسے واپس رکھیں۔",
+ "Ouvrir le dossier config": "config فولڈر کھولیں"
 }

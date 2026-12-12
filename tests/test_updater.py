@@ -33,6 +33,9 @@ def make_install(root: Path, version="0.1.1", requirements="numpy\n", extra_code
     (root / "install.sh").write_text("#!/bin/sh\n", encoding="utf-8")
     # Données à conserver
     (root / "config.json").write_text('{"tts": {"command": "!parle"}}', encoding="utf-8")
+    (root / "config" / "voices" / "lea").mkdir(parents=True)
+    (root / "config" / "config.json").write_text('{"ui": {"language": "fr"}}', encoding="utf-8")
+    (root / "config" / "voices" / "lea" / "sample_0.wav").write_bytes(b"lea")
     voice = root / "data" / "voices" / "saumon"
     voice.mkdir(parents=True)
     (voice / "voice.json").write_text('{"name": "Saumon"}', encoding="utf-8")
@@ -85,6 +88,8 @@ def assert_user_data_kept(root: Path):
     assert (root / "data" / "models" / "model.pth").read_bytes() == b"poids"
     assert (root / "python" / "python.exe").read_bytes() == b"MZ"
     assert (root / "Saumon-TTS.lnk").read_bytes() == b"raccourci"
+    assert json.loads((root / "config" / "config.json").read_text(encoding="utf-8")) == {"ui": {"language": "fr"}}
+    assert (root / "config" / "voices" / "lea" / "sample_0.wav").read_bytes() == b"lea"
 
 
 # --------------------------------------------------------------------------- versions
@@ -165,6 +170,8 @@ def test_archive_never_overwrites_protected_files(tmp_path):
     root = make_install(tmp_path / "app")
     files = release_files()
     files["config.json"] = "{}"
+    files["config/config.json"] = "{}"
+    files["config/voices/lea/sample_0.wav"] = "pirate"
     files["data/voices/saumon/voice.json"] = "{}"
     files["python/python.exe"] = "pirate"
     updater.apply_update(make_zip(tmp_path / "maj.zip", files), root, platform="win32")

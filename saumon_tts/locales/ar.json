@@ -260,5 +260,8 @@
  "Chat YouTube indisponible": "دردشة YouTube غير متاحة",
  "Chat YouTube désactivé ou live terminé": "دردشة YouTube معطلة أو انتهى البث",
  "Pas de live YouTube en cours": "لا يوجد بث مباشر على YouTube حاليًا",
- "Live YouTube terminé": "انتهى بث YouTube"
+ "Live YouTube terminé": "انتهى بث YouTube",
+ "Sauvegarde": "النسخ الاحتياطي",
+ "Tes réglages, tes voix et tes sons sont tous dans le dossier config. Copie-le pour tout sauvegarder, remets-le pour tout retrouver.": "إعداداتك وأصواتك ومؤثراتك الصوتية كلها في مجلد config. انسخه لحفظ كل شيء، وأعده لاستعادة كل شيء.",
+ "Ouvrir le dossier config": "فتح مجلد config"
 }

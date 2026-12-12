@@ -6,7 +6,8 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 
-# Données utilisateur : voix, modèles, logs
+# Données utilisateur : config/ (réglages, voix, sons), data/ (modèle, journal)
+/config/
 data/
 config.json
 *.log

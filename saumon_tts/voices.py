@@ -1,4 +1,4 @@
-"""Bibliothèque de voix clonées : data/voices/<slug>/{meta.json, sample_*.wav, latents.pt}."""
+"""Bibliothèque de voix clonées : config/voices/<slug>/{meta.json, sample_*.wav, latents.pt}."""
 
 from __future__ import annotations
 
@@ -53,7 +53,7 @@ class Voice:
         return self.folder / "styles" / style
 
     def style_samples(self, style: str) -> list[str]:
-        """Extraits où la voix joue une émotion (data/voices/<voix>/styles/<émotion>/)."""
+        """Extraits où la voix joue une émotion (config/voices/<voix>/styles/<émotion>/)."""
         d = self.style_dir(style)
         return sorted(str(p) for p in d.glob("*.wav")) if d.is_dir() else []
 

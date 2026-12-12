@@ -260,5 +260,8 @@
  "Chat YouTube indisponible": "Chat YouTube tidak tersedia",
  "Chat YouTube désactivé ou live terminé": "Chat YouTube dinonaktifkan atau live sudah selesai",
  "Pas de live YouTube en cours": "Tidak ada live YouTube yang sedang berlangsung",
- "Live YouTube terminé": "Live YouTube sudah selesai"
+ "Live YouTube terminé": "Live YouTube sudah selesai",
+ "Sauvegarde": "Cadangan",
+ "Tes réglages, tes voix et tes sons sont tous dans le dossier config. Copie-le pour tout sauvegarder, remets-le pour tout retrouver.": "Pengaturan, suara, dan efek suaramu semuanya ada di folder config. Salin folder itu untuk mencadangkan semuanya, kembalikan untuk memulihkan semuanya.",
+ "Ouvrir le dossier config": "Buka folder config"
 }

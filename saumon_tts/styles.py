@@ -5,7 +5,7 @@ XTTS-v2 ne sait pas jouer une émotion sur commande. Chaque variation combine do
      hésitations), auxquels XTTS est sensible ;
   2. un traitement du son après la synthèse (chuchotement, voix tendue, tremblement) ;
   3. si le streamer a ajouté un extrait de la voix jouant cette émotion
-     (data/voices/<voix>/styles/<variation>/), XTTS imite le ton de cet extrait :
+     (config/voices/<voix>/styles/<variation>/), XTTS imite le ton de cet extrait :
      c'est le rendu le plus naturel, et le traitement du son est alors allégé.
 """
 

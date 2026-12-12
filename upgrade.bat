@@ -1,6 +1,6 @@
 @echo off
 rem Met a jour Saumon-TTS vers la derniere version publiee sur GitHub.
-rem Les reglages (config.json), les voix et le modele (dossier data) sont conserves.
+rem Ta personnalisation (dossier config : reglages, voix, sons) et le modele (dossier data) sont conserves.
 rem Tout est dans un seul bloc entre parentheses : cmd le lit en entier avant de
 rem l'executer, ce fichier peut donc etre remplace pendant la mise a jour.
 (
