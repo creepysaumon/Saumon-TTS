@@ -280,9 +280,6 @@
  "Moteur de « {name} » : {engine}": "Engine for “{name}”: {engine}",
  "Moteur": "Engine",
  "Préparation de « {name} »...": "Preparing “{name}”...",
- "Changer de moteur": "Change engine",
- "Le moteur se choisit voix par voix et se change à tout moment avec « Changer de moteur ». Classique : plus léger, 17 langues (les autres sont lues en anglais), usage non commercial. Expressif (VoxCPM2) : joue les émotions avec le timbre de la voix, 23 langues, mais demande une carte graphique avec 8 Go de mémoire ou plus.": "The engine is chosen per voice and can be changed at any time with “Change engine”. Classic: lighter, 17 languages (others are read in English), non-commercial use. Expressive (VoxCPM2): performs emotions with the voice's timbre, 23 languages, but needs a graphics card with 8 GB of memory or more.",
- "Classique : le plus fidèle à la voix": "Classic: most faithful to the voice",
  "Expressif : intonations et émotions plus marquées": "Expressive: stronger intonation and emotions",
  "Classique": "Classic",
  "Expressif": "Expressive",
@@ -296,5 +293,8 @@
  "Extraits d'origine de « {name} » remis": "Original clips of \"{name}\" restored",
  "Nettoyage impossible : {error}": "Cleaning failed: {error}",
  "Nettoyer les extraits (retirer la musique et le bruit de fond)": "Clean the clips (remove music and background noise)",
- "Garde seulement la voix. Un extrait déjà propre n'est pas modifié, et l'original est toujours conservé : « Remettre les originaux » annule le nettoyage.": "Keeps only the voice. A clip that is already clean is left unchanged, and the original is always kept: \"Restore the originals\" undoes the cleaning."
+ "Garde seulement la voix. Un extrait déjà propre n'est pas modifié, et l'original est toujours conservé : « Remettre les originaux » annule le nettoyage.": "Keeps only the voice. A clip that is already clean is left unchanged, and the original is always kept: \"Restore the originals\" undoes the cleaning.",
+ "Expressif (conseillé) : émotions plus marquées, 23 langues, demande une carte graphique avec 8 Go de mémoire ou plus. Classique : plus léger, parfois plus fidèle à certaines voix, 17 langues (les autres sont lues en anglais), usage non commercial. Le moteur se change à tout moment dans la colonne « Moteur ».": "Expressive (recommended): stronger emotions, 23 languages, needs a graphics card with 8 GB of memory or more. Classic: lighter, sometimes closer to certain voices, 17 languages (others are read in English), non-commercial use. You can change the engine at any time in the \"Engine\" column.",
+ "La musique et le bruit de fond des extraits sont retirés automatiquement. « Remettre les originaux » annule ce nettoyage pour la voix sélectionnée.": "Music and background noise are removed from the clips automatically. \"Restore the originals\" undoes this for the selected voice.",
+ "Classique : plus léger, parfois plus fidèle à la voix": "Classic: lighter, sometimes closer to the voice"
 }

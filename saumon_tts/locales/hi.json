@@ -280,9 +280,6 @@
  "Moteur de « {name} » : {engine}": "“{name}” का इंजन: {engine}",
  "Moteur": "इंजन",
  "Préparation de « {name} »...": "“{name}” तैयार हो रही है...",
- "Changer de moteur": "इंजन बदलें",
- "Le moteur se choisit voix par voix et se change à tout moment avec « Changer de moteur ». Classique : plus léger, 17 langues (les autres sont lues en anglais), usage non commercial. Expressif (VoxCPM2) : joue les émotions avec le timbre de la voix, 23 langues, mais demande une carte graphique avec 8 Go de mémoire ou plus.": "इंजन हर आवाज़ के लिए अलग से चुना जाता है और “इंजन बदलें” से कभी भी बदला जा सकता है। क्लासिक: हल्का, 17 भाषाएँ (बाकी अंग्रेज़ी में पढ़ी जाती हैं), केवल गैर-व्यावसायिक उपयोग। एक्सप्रेसिव (VoxCPM2): आवाज़ के अपने स्वर में भावनाएँ निभाता है, 23 भाषाएँ, पर 8 GB या उससे ज़्यादा मेमोरी वाला ग्राफ़िक्स कार्ड चाहिए।",
- "Classique : le plus fidèle à la voix": "क्लासिक: आवाज़ के सबसे क़रीब",
  "Expressif : intonations et émotions plus marquées": "एक्सप्रेसिव: ज़्यादा उतार-चढ़ाव और भावनाएँ",
  "Classique": "क्लासिक",
  "Expressif": "एक्सप्रेसिव",
@@ -296,5 +293,8 @@
  "Extraits d'origine de « {name} » remis": "\"{name}\" के मूल क्लिप वापस लाए गए",
  "Nettoyage impossible : {error}": "सफ़ाई नहीं हो सकी: {error}",
  "Nettoyer les extraits (retirer la musique et le bruit de fond)": "क्लिप साफ़ करें (संगीत और पीछे का शोर हटाएँ)",
- "Garde seulement la voix. Un extrait déjà propre n'est pas modifié, et l'original est toujours conservé : « Remettre les originaux » annule le nettoyage.": "केवल आवाज़ रखता है। पहले से साफ़ क्लिप नहीं बदला जाता, और मूल क्लिप हमेशा सुरक्षित रहता है: \"मूल क्लिप वापस लाएँ\" सफ़ाई को रद्द कर देता है।"
+ "Garde seulement la voix. Un extrait déjà propre n'est pas modifié, et l'original est toujours conservé : « Remettre les originaux » annule le nettoyage.": "केवल आवाज़ रखता है। पहले से साफ़ क्लिप नहीं बदला जाता, और मूल क्लिप हमेशा सुरक्षित रहता है: \"मूल क्लिप वापस लाएँ\" सफ़ाई को रद्द कर देता है।",
+ "Expressif (conseillé) : émotions plus marquées, 23 langues, demande une carte graphique avec 8 Go de mémoire ou plus. Classique : plus léger, parfois plus fidèle à certaines voix, 17 langues (les autres sont lues en anglais), usage non commercial. Le moteur se change à tout moment dans la colonne « Moteur ».": "अभिव्यंजक (सुझाया गया): भावनाएँ ज़्यादा स्पष्ट, 23 भाषाएँ, 8 GB या अधिक मेमोरी वाला ग्राफ़िक्स कार्ड चाहिए। क्लासिक: हल्का, कुछ आवाज़ों के लिए कभी-कभी ज़्यादा मिलता-जुलता, 17 भाषाएँ (बाकी अंग्रेज़ी में पढ़ी जाती हैं), केवल गैर-व्यावसायिक उपयोग। इंजन कभी भी \"इंजन\" कॉलम में बदला जा सकता है।",
+ "La musique et le bruit de fond des extraits sont retirés automatiquement. « Remettre les originaux » annule ce nettoyage pour la voix sélectionnée.": "क्लिप से संगीत और पीछे का शोर अपने आप हटाया जाता है। \"मूल क्लिप वापस लाएँ\" चुनी हुई आवाज़ की यह सफ़ाई रद्द कर देता है।",
+ "Classique : plus léger, parfois plus fidèle à la voix": "क्लासिक: हल्का, कभी-कभी आवाज़ से ज़्यादा मिलता-जुलता"
 }

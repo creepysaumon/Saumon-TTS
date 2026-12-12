@@ -280,9 +280,6 @@
  "Moteur de « {name} » : {engine}": "محرك «{name}»: {engine}",
  "Moteur": "المحرك",
  "Préparation de « {name} »...": "جارٍ تجهيز «{name}»...",
- "Changer de moteur": "تغيير المحرك",
- "Le moteur se choisit voix par voix et se change à tout moment avec « Changer de moteur ». Classique : plus léger, 17 langues (les autres sont lues en anglais), usage non commercial. Expressif (VoxCPM2) : joue les émotions avec le timbre de la voix, 23 langues, mais demande une carte graphique avec 8 Go de mémoire ou plus.": "يُختار المحرك لكل صوت على حدة ويمكن تغييره في أي وقت بزر «تغيير المحرك». الكلاسيكي: أخف، 17 لغة (تُقرأ اللغات الأخرى بالإنجليزية)، للاستخدام غير التجاري. التعبيري (VoxCPM2): يؤدي المشاعر بنبرة الصوت نفسه، 23 لغة، لكنه يحتاج إلى بطاقة رسومات بذاكرة 8 غيغابايت أو أكثر.",
- "Classique : le plus fidèle à la voix": "كلاسيكي: الأقرب إلى الصوت",
  "Expressif : intonations et émotions plus marquées": "تعبيري: تنغيم ومشاعر أوضح",
  "Classique": "كلاسيكي",
  "Expressif": "تعبيري",
@@ -296,5 +293,8 @@
  "Extraits d'origine de « {name} » remis": "تمت استعادة المقاطع الأصلية لـ «{name}»",
  "Nettoyage impossible : {error}": "تعذّر التنظيف: {error}",
  "Nettoyer les extraits (retirer la musique et le bruit de fond)": "تنظيف المقاطع (إزالة الموسيقى وضوضاء الخلفية)",
- "Garde seulement la voix. Un extrait déjà propre n'est pas modifié, et l'original est toujours conservé : « Remettre les originaux » annule le nettoyage.": "يحتفظ بالصوت البشري فقط. المقطع النظيف أصلاً لا يتغير، ويُحفظ الأصل دائماً: «استعادة المقاطع الأصلية» تلغي التنظيف."
+ "Garde seulement la voix. Un extrait déjà propre n'est pas modifié, et l'original est toujours conservé : « Remettre les originaux » annule le nettoyage.": "يحتفظ بالصوت البشري فقط. المقطع النظيف أصلاً لا يتغير، ويُحفظ الأصل دائماً: «استعادة المقاطع الأصلية» تلغي التنظيف.",
+ "Expressif (conseillé) : émotions plus marquées, 23 langues, demande une carte graphique avec 8 Go de mémoire ou plus. Classique : plus léger, parfois plus fidèle à certaines voix, 17 langues (les autres sont lues en anglais), usage non commercial. Le moteur se change à tout moment dans la colonne « Moteur ».": "التعبيري (موصى به): مشاعر أوضح، 23 لغة، ويحتاج إلى بطاقة رسومات بذاكرة 8 غيغابايت أو أكثر. الكلاسيكي: أخف، وأحياناً أقرب إلى بعض الأصوات، 17 لغة (تُقرأ اللغات الأخرى بالإنجليزية)، للاستخدام غير التجاري. يمكن تغيير المحرك في أي وقت من عمود «المحرك».",
+ "La musique et le bruit de fond des extraits sont retirés automatiquement. « Remettre les originaux » annule ce nettoyage pour la voix sélectionnée.": "تُزال الموسيقى وضوضاء الخلفية من المقاطع تلقائياً. «استعادة المقاطع الأصلية» تلغي هذا التنظيف للصوت المحدد.",
+ "Classique : plus léger, parfois plus fidèle à la voix": "الكلاسيكي: أخف، وأحياناً أقرب إلى الصوت"
 }

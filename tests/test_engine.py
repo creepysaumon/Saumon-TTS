@@ -432,9 +432,21 @@ def test_classic_lazy_load(fake_model, fake_classic, classic_voice, monkeypatch)
     assert created == ["cpu"] and eng.is_loaded("classique")
 
 
-def test_default_engine_is_classic(library, audio_factory):
+def test_default_engine_is_expressive(library, audio_factory):
     v = library.create("Neuve", [str(audio_factory())], "fr", consent=True)
-    assert v.engine == "classique" and library.get("Neuve").is_classic
+    assert v.engine == "expressif" and not library.get("Neuve").is_classic
+
+
+def test_old_voice_without_engine_stays_classic(library, voice):
+    """Voix d'avant le choix du moteur : classique, et c'est écrit pour de bon."""
+    import json
+
+    meta = voice.folder / "meta.json"
+    data = json.loads(meta.read_text(encoding="utf-8"))
+    del data["engine"]
+    meta.write_text(json.dumps(data), encoding="utf-8")
+    assert library.get("Saumon").is_classic
+    assert json.loads(meta.read_text(encoding="utf-8"))["engine"] == "classique"
 
 
 def test_set_engine(library, classic_voice):

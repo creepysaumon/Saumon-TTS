@@ -36,7 +36,7 @@ from .kick_chat import KickChatClient
 from .tiktok_chat import TikTokChatClient
 from .twitch_chat import CONNECTED, CONNECTING, DISCONNECTED, WAITING, ChatMessage, TwitchChatClient
 from .youtube_chat import YouTubeChatClient
-from .voices import ENGINE_CLASSIC, ENGINE_EXPRESSIVE, LANGUAGES, VoiceLibrary, slugify
+from .voices import ENGINE_CLASSIC, ENGINE_EXPRESSIVE, ENGINES, LANGUAGES, VoiceLibrary, slugify
 
 log = logging.getLogger(__name__)
 
@@ -65,15 +65,19 @@ CONSENT_TEXT = (
 )
 
 ENGINE_LABELS = {
-    ENGINE_CLASSIC: "Classique : le plus fidèle à la voix",
+    ENGINE_CLASSIC: "Classique : plus léger, parfois plus fidèle à la voix",
     ENGINE_EXPRESSIVE: "Expressif : intonations et émotions plus marquées",
 }
 ENGINE_SHORT = {ENGINE_CLASSIC: "Classique", ENGINE_EXPRESSIVE: "Expressif"}
 ENGINE_HELP = (
-    "Le moteur se choisit voix par voix et se change à tout moment avec « Changer de moteur ». "
-    "Classique : plus léger, 17 langues (les autres sont lues en anglais), usage non commercial. "
-    "Expressif (VoxCPM2) : joue les émotions avec le timbre de la voix, 23 langues, mais demande "
-    "une carte graphique avec 8 Go de mémoire ou plus."
+    "Expressif (conseillé) : émotions plus marquées, 23 langues, demande une carte graphique avec "
+    "8 Go de mémoire ou plus. Classique : plus léger, parfois plus fidèle à certaines voix, 17 langues "
+    "(les autres sont lues en anglais), usage non commercial. Le moteur se change à tout moment dans la "
+    "colonne « Moteur »."
+)
+CLEAN_NOTE = (
+    "La musique et le bruit de fond des extraits sont retirés automatiquement. « Remettre les "
+    "originaux » annule ce nettoyage pour la voix sélectionnée."
 )
 
 
@@ -120,6 +124,20 @@ class QtLogHandler(logging.Handler):
             pass
 
 
+class EngineCombo(QComboBox):
+    """Choix du moteur, sur la ligne d'une voix."""
+
+    def __init__(self):
+        super().__init__()
+        for code in ENGINES:
+            self.addItem(tr(ENGINE_SHORT[code]), code)
+        self.setToolTip(tr(ENGINE_HELP))
+        self.voice = ""
+
+    def wheelEvent(self, event):
+        event.ignore()  # faire défiler la liste ne doit pas changer un moteur au passage
+
+
 # ----------------------------------------------------------------------------- dialogs
 class NewVoiceDialog(QDialog):
     def __init__(self, parent=None):
@@ -142,7 +160,7 @@ class NewVoiceDialog(QDialog):
         speech_note.setWordWrap(True)
         speech_note.setStyleSheet("color:#666")
         self.engine = QComboBox()
-        for code in (ENGINE_CLASSIC, ENGINE_EXPRESSIVE):
+        for code in ENGINES:  # le premier est le choix par défaut
             self.engine.addItem(tr(ENGINE_LABELS[code]), code)
         self.engine.setToolTip(tr(ENGINE_HELP))
         engine_note = QLabel(tr(ENGINE_HELP))
@@ -579,9 +597,6 @@ class MainWindow(QMainWindow):
         emotion_btn = QPushButton("🎭 " + tr("Émotions..."))
         emotion_btn.setToolTip(tr("Ajouter un extrait où la voix est énervée, a peur, chuchote..."))
         emotion_btn.clicked.connect(self.edit_emotions)
-        engine_btn = QPushButton("⚙ " + tr("Changer de moteur"))
-        engine_btn.setToolTip(tr(ENGINE_HELP))
-        engine_btn.clicked.connect(self.switch_voice_engine)
         self.clean_btn = QPushButton("🧹 " + tr("Nettoyer les extraits"))
         self.clean_btn.setToolTip(tr(CLEAN_HELP))
         self.clean_btn.clicked.connect(self.clean_selected_voice)
@@ -592,7 +607,7 @@ class MainWindow(QMainWindow):
         self.voice_busy.setWordWrap(True)
 
         row = QHBoxLayout()
-        for b in (new_btn, emotion_btn, engine_btn, default_btn, del_btn):
+        for b in (new_btn, emotion_btn, default_btn, del_btn):
             row.addWidget(b)
         row.addStretch()
         clean_row = QHBoxLayout()
@@ -609,6 +624,9 @@ class MainWindow(QMainWindow):
         lay.addLayout(row)
         lay.addLayout(clean_row)
         lay.addWidget(self.voice_table, 1)
+        note = QLabel(tr(ENGINE_HELP) + "\n" + tr(CLEAN_NOTE))
+        note.setWordWrap(True)
+        lay.addWidget(note)
         return w
 
     def _build_test_tab(self) -> QWidget:
@@ -792,8 +810,8 @@ class MainWindow(QMainWindow):
         return True
 
     def _engines_in_use(self) -> list[str]:
-        """Moteurs à charger au lancement : ceux des voix (classique s'il n'y a aucune voix)."""
-        used = {v.engine for v in self.library.list()} or {ENGINE_CLASSIC}
+        """Moteurs à charger au lancement : ceux des voix (expressif s'il n'y a aucune voix)."""
+        used = {v.engine for v in self.library.list()} or {ENGINE_EXPRESSIVE}
         if ENGINE_CLASSIC in used and not self.engine.classic_allowed:
             used.discard(ENGINE_CLASSIC)
             used.add(ENGINE_EXPRESSIVE)
@@ -831,7 +849,14 @@ class MainWindow(QMainWindow):
             name = v.name + ("  ★ " + tr("(par défaut)") if v.name == default else "")
             self.voice_table.setItem(r, 0, QTableWidgetItem(name))
             self.voice_table.setItem(r, 1, QTableWidgetItem(tr(LANGUAGES.get(v.language, v.language))))
-            self.voice_table.setItem(r, 2, QTableWidgetItem(tr(ENGINE_SHORT[v.engine])))
+            combo = self.voice_table.cellWidget(r, 2)
+            if combo is None:
+                combo = EngineCombo()
+                # « activated » : seulement un choix de l'utilisateur, pas cette mise à jour.
+                combo.activated.connect(lambda _i, c=combo: self._engine_chosen(c))
+                self.voice_table.setCellWidget(r, 2, combo)
+            combo.voice = v.name
+            combo.setCurrentIndex(combo.findData(v.engine))
             self.voice_table.setItem(r, 3, QTableWidgetItem(tr(
                 "{seconds} s, {count} fichier(s)", seconds=f"{v.duration:.0f}", count=len(v.samples)
             )))
@@ -1099,15 +1124,12 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(message, 6000)
         self._refresh_voices()
 
-    def switch_voice_engine(self):
-        """Passe la voix sélectionnée sur l'autre moteur (ses extraits restent)."""
-        name = self._selected_voice()
-        voice = self.library.get(name) if name else None
-        if voice is None:
-            QMessageBox.information(self, tr("Moteur"), tr("Sélectionne d'abord une voix dans la liste."))
+    def _engine_chosen(self, combo: EngineCombo):
+        voice = self.library.get(combo.voice)
+        if voice is None or voice.engine == combo.currentData():
             return
-        target = ENGINE_EXPRESSIVE if voice.is_classic else ENGINE_CLASSIC
-        self.set_voice_engine(voice.name, target)
+        if not self.set_voice_engine(voice.name, combo.currentData()):
+            self._refresh_voices()  # licence refusée : la liste revient à l'ancien moteur
 
     def set_voice_engine(self, name: str, engine: str) -> bool:
         if not self.ensure_license(engine):
@@ -1145,7 +1167,8 @@ class MainWindow(QMainWindow):
         if not voice:
             QMessageBox.information(self, tr("Aucune voix"), tr("Crée d'abord une voix dans l'onglet Voix."))
             return
-        if text and self.ensure_license():
+        selected = self.library.get(voice)
+        if text and self.ensure_license(selected.engine if selected else ENGINE_EXPRESSIVE):
             self.load_model_async()
             if self.config["tts"].get("allow_styles", True):
                 resolve = None

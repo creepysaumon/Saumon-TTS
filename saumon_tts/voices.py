@@ -84,7 +84,7 @@ def slugify(name: str) -> str:
 
 ENGINE_EXPRESSIVE = "expressif"
 ENGINE_CLASSIC = "classique"
-ENGINES = (ENGINE_EXPRESSIVE, ENGINE_CLASSIC)
+ENGINES = (ENGINE_EXPRESSIVE, ENGINE_CLASSIC)  # le premier : choix par défaut des nouvelles voix
 
 
 @dataclass
@@ -96,9 +96,9 @@ class Voice:
     samples: list[str] = field(default_factory=list)
     duration: float = 0.0
     folder: Path | None = None
-    # Moteur de cette voix : "classique" (XTTS, le plus fidèle au timbre, par défaut)
-    # ou "expressif" (VoxCPM2, joue mieux les émotions).
-    engine: str = "classique"
+    # Moteur de cette voix : "expressif" (VoxCPM2, joue mieux les émotions, par défaut)
+    # ou "classique" (XTTS, plus léger, parfois plus fidèle au timbre).
+    engine: str = ENGINE_EXPRESSIVE
     # Extraits nettoyés (musique et bruit retirés) : None = jamais fait (voix d'avant la 0.3.2,
     # l'application s'en charge toute seule), False = l'utilisateur n'en veut pas.
     cleaned: bool | None = None
@@ -174,9 +174,13 @@ class VoiceLibrary:
         for meta in sorted(self.root.glob("*/meta.json")):
             try:
                 data = json.loads(meta.read_text(encoding="utf-8"))
+                # Sans moteur indiqué : voix créée quand le classique était le seul, ou le choix
+                # par défaut. On l'écrit, pour qu'elle le garde.
+                outdated = "engine" not in data or data.get("language") in LEGACY_LANGUAGES
+                data.setdefault("engine", ENGINE_CLASSIC)
                 voice = Voice(folder=meta.parent, **data)
-                if voice.language in LEGACY_LANGUAGES:
-                    voice.language = LEGACY_LANGUAGES[voice.language]
+                if outdated:
+                    voice.language = LEGACY_LANGUAGES.get(voice.language, voice.language)
                     try:
                         voice.save()
                     except OSError:
@@ -197,7 +201,7 @@ class VoiceLibrary:
         return None
 
     def create(self, name: str, files: list[str], language: str, consent: bool,
-               engine: str = ENGINE_CLASSIC, cleaner=None) -> Voice:
+               engine: str = ENGINE_EXPRESSIVE, cleaner=None) -> Voice:
         """cleaner (cleanup.Cleaner) : retire la musique et le bruit de fond des extraits."""
         name = name.strip()
         if not name:
@@ -222,7 +226,7 @@ class VoiceLibrary:
             n += 1
         folder.mkdir(parents=True)
         if engine not in ENGINES:
-            engine = ENGINE_CLASSIC
+            engine = ENGINE_EXPRESSIVE
         voice = Voice(name=name, language=language, consent=True, folder=folder, engine=engine,
                       cleaned=None if cleaner else False)
         try:

@@ -280,9 +280,6 @@
  "Moteur de « {name} » : {engine}": "“{name}” کا انجن: {engine}",
  "Moteur": "انجن",
  "Préparation de « {name} »...": "“{name}” تیار ہو رہی ہے...",
- "Changer de moteur": "انجن بدلیں",
- "Le moteur se choisit voix par voix et se change à tout moment avec « Changer de moteur ». Classique : plus léger, 17 langues (les autres sont lues en anglais), usage non commercial. Expressif (VoxCPM2) : joue les émotions avec le timbre de la voix, 23 langues, mais demande une carte graphique avec 8 Go de mémoire ou plus.": "انجن ہر آواز کے لیے الگ سے چنا جاتا ہے اور “انجن بدلیں” سے کسی بھی وقت بدلا جا سکتا ہے۔ کلاسک: ہلکا، 17 زبانیں (باقی انگریزی میں پڑھی جاتی ہیں)، صرف غیر تجارتی استعمال۔ ایکسپریسو (VoxCPM2): آواز کے اپنے انداز میں جذبات ادا کرتا ہے، 23 زبانیں، مگر 8 جی بی یا زیادہ میموری والا گرافکس کارڈ درکار ہے۔",
- "Classique : le plus fidèle à la voix": "کلاسک: آواز کے سب سے قریب",
  "Expressif : intonations et émotions plus marquées": "ایکسپریسو: زیادہ واضح لہجہ اور جذبات",
  "Classique": "کلاسک",
  "Expressif": "ایکسپریسو",
@@ -296,5 +293,8 @@
  "Extraits d'origine de « {name} » remis": "\"{name}\" کے اصل کلپس واپس آ گئے",
  "Nettoyage impossible : {error}": "صفائی نہیں ہو سکی: {error}",
  "Nettoyer les extraits (retirer la musique et le bruit de fond)": "کلپس صاف کریں (موسیقی اور پس منظر کا شور ہٹائیں)",
- "Garde seulement la voix. Un extrait déjà propre n'est pas modifié, et l'original est toujours conservé : « Remettre les originaux » annule le nettoyage.": "صرف آواز رکھتا ہے۔ پہلے سے صاف کلپ تبدیل نہیں ہوتا، اور اصل کلپ ہمیشہ محفوظ رہتا ہے: \"اصل کلپس واپس لائیں\" صفائی کو منسوخ کر دیتا ہے۔"
+ "Garde seulement la voix. Un extrait déjà propre n'est pas modifié, et l'original est toujours conservé : « Remettre les originaux » annule le nettoyage.": "صرف آواز رکھتا ہے۔ پہلے سے صاف کلپ تبدیل نہیں ہوتا، اور اصل کلپ ہمیشہ محفوظ رہتا ہے: \"اصل کلپس واپس لائیں\" صفائی کو منسوخ کر دیتا ہے۔",
+ "Expressif (conseillé) : émotions plus marquées, 23 langues, demande une carte graphique avec 8 Go de mémoire ou plus. Classique : plus léger, parfois plus fidèle à certaines voix, 17 langues (les autres sont lues en anglais), usage non commercial. Le moteur se change à tout moment dans la colonne « Moteur ».": "ایکسپریسو (تجویز کردہ): جذبات زیادہ واضح، 23 زبانیں، 8 GB یا زیادہ میموری والا گرافکس کارڈ درکار ہے۔ کلاسک: ہلکا، کچھ آوازوں کے لیے کبھی کبھی زیادہ ملتا جلتا، 17 زبانیں (باقی انگریزی میں پڑھی جاتی ہیں)، صرف غیر تجارتی استعمال۔ انجن کسی بھی وقت \"انجن\" کالم میں بدلا جا سکتا ہے۔",
+ "La musique et le bruit de fond des extraits sont retirés automatiquement. « Remettre les originaux » annule ce nettoyage pour la voix sélectionnée.": "کلپس سے موسیقی اور پس منظر کا شور خود بخود ہٹا دیا جاتا ہے۔ \"اصل کلپس واپس لائیں\" منتخب آواز کی یہ صفائی منسوخ کر دیتا ہے۔",
+ "Classique : plus léger, parfois plus fidèle à la voix": "کلاسک: ہلکا، کبھی کبھی آواز سے زیادہ ملتا جلتا"
 }

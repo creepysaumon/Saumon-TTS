@@ -280,9 +280,6 @@
  "Moteur de « {name} » : {engine}": "Mesin untuk “{name}”: {engine}",
  "Moteur": "Mesin",
  "Préparation de « {name} »...": "Menyiapkan “{name}”...",
- "Changer de moteur": "Ganti mesin",
- "Le moteur se choisit voix par voix et se change à tout moment avec « Changer de moteur ». Classique : plus léger, 17 langues (les autres sont lues en anglais), usage non commercial. Expressif (VoxCPM2) : joue les émotions avec le timbre de la voix, 23 langues, mais demande une carte graphique avec 8 Go de mémoire ou plus.": "Mesin dipilih per suara dan bisa diganti kapan saja dengan “Ganti mesin”. Klasik: lebih ringan, 17 bahasa (bahasa lain dibaca dalam bahasa Inggris), penggunaan nonkomersial. Ekspresif (VoxCPM2): memerankan emosi dengan warna suara tersebut, 23 bahasa, tetapi membutuhkan kartu grafis dengan memori 8 GB atau lebih.",
- "Classique : le plus fidèle à la voix": "Klasik: paling mirip dengan suaranya",
  "Expressif : intonations et émotions plus marquées": "Ekspresif: intonasi dan emosi lebih kuat",
  "Classique": "Klasik",
  "Expressif": "Ekspresif",
@@ -296,5 +293,8 @@
  "Extraits d'origine de « {name} » remis": "Klip asli \"{name}\" dikembalikan",
  "Nettoyage impossible : {error}": "Pembersihan gagal: {error}",
  "Nettoyer les extraits (retirer la musique et le bruit de fond)": "Bersihkan klip (hapus musik dan suara latar)",
- "Garde seulement la voix. Un extrait déjà propre n'est pas modifié, et l'original est toujours conservé : « Remettre les originaux » annule le nettoyage.": "Hanya menyimpan suara orangnya. Klip yang sudah bersih tidak diubah, dan klip asli selalu disimpan: \"Kembalikan klip asli\" membatalkan pembersihan."
+ "Garde seulement la voix. Un extrait déjà propre n'est pas modifié, et l'original est toujours conservé : « Remettre les originaux » annule le nettoyage.": "Hanya menyimpan suara orangnya. Klip yang sudah bersih tidak diubah, dan klip asli selalu disimpan: \"Kembalikan klip asli\" membatalkan pembersihan.",
+ "Expressif (conseillé) : émotions plus marquées, 23 langues, demande une carte graphique avec 8 Go de mémoire ou plus. Classique : plus léger, parfois plus fidèle à certaines voix, 17 langues (les autres sont lues en anglais), usage non commercial. Le moteur se change à tout moment dans la colonne « Moteur ».": "Ekspresif (disarankan): emosi lebih kuat, 23 bahasa, butuh kartu grafis dengan memori 8 GB atau lebih. Klasik: lebih ringan, kadang lebih mirip untuk suara tertentu, 17 bahasa (bahasa lain dibaca dalam bahasa Inggris), penggunaan nonkomersial. Mesin bisa diganti kapan saja di kolom \"Mesin\".",
+ "La musique et le bruit de fond des extraits sont retirés automatiquement. « Remettre les originaux » annule ce nettoyage pour la voix sélectionnée.": "Musik dan suara latar pada klip dihapus otomatis. \"Kembalikan klip asli\" membatalkan pembersihan ini untuk suara yang dipilih.",
+ "Classique : plus léger, parfois plus fidèle à la voix": "Klasik: lebih ringan, kadang lebih mirip suaranya"
 }

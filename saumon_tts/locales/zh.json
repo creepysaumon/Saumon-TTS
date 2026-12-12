@@ -280,9 +280,6 @@
  "Moteur de « {name} » : {engine}": "“{name}”的引擎：{engine}",
  "Moteur": "引擎",
  "Préparation de « {name} »...": "正在准备“{name}”...",
- "Changer de moteur": "更换引擎",
- "Le moteur se choisit voix par voix et se change à tout moment avec « Changer de moteur ». Classique : plus léger, 17 langues (les autres sont lues en anglais), usage non commercial. Expressif (VoxCPM2) : joue les émotions avec le timbre de la voix, 23 langues, mais demande une carte graphique avec 8 Go de mémoire ou plus.": "每个声音可以单独选择引擎，并随时通过“更换引擎”更改。经典：更轻量，支持 17 种语言（其他语言用英语朗读），仅限非商业用途。表现力（VoxCPM2）：用该声音的音色表演情绪，支持 23 种语言，但需要显存 8 GB 或以上的显卡。",
- "Classique : le plus fidèle à la voix": "经典：最接近原声",
  "Expressif : intonations et émotions plus marquées": "表现力：语调和情绪更明显",
  "Classique": "经典",
  "Expressif": "表现力",
@@ -296,5 +293,8 @@
  "Extraits d'origine de « {name} » remis": "已恢复“{name}”的原始片段",
  "Nettoyage impossible : {error}": "无法清理：{error}",
  "Nettoyer les extraits (retirer la musique et le bruit de fond)": "清理音频片段（去除音乐和背景噪音）",
- "Garde seulement la voix. Un extrait déjà propre n'est pas modifié, et l'original est toujours conservé : « Remettre les originaux » annule le nettoyage.": "只保留人声。已经干净的片段不会改动，原始片段始终保留：“恢复原始片段”可撤销清理。"
+ "Garde seulement la voix. Un extrait déjà propre n'est pas modifié, et l'original est toujours conservé : « Remettre les originaux » annule le nettoyage.": "只保留人声。已经干净的片段不会改动，原始片段始终保留：“恢复原始片段”可撤销清理。",
+ "Expressif (conseillé) : émotions plus marquées, 23 langues, demande une carte graphique avec 8 Go de mémoire ou plus. Classique : plus léger, parfois plus fidèle à certaines voix, 17 langues (les autres sont lues en anglais), usage non commercial. Le moteur se change à tout moment dans la colonne « Moteur ».": "富有表现力（推荐）：情感更鲜明，支持 23 种语言，需要 8 GB 或以上显存的显卡。经典：更轻量，对某些声音有时更像原声，支持 17 种语言（其他语言用英语朗读），仅限非商业用途。可随时在“引擎”列中更改。",
+ "La musique et le bruit de fond des extraits sont retirés automatiquement. « Remettre les originaux » annule ce nettoyage pour la voix sélectionnée.": "音频片段中的音乐和背景噪音会自动去除。“恢复原始片段”可撤销所选声音的清理。",
+ "Classique : plus léger, parfois plus fidèle à la voix": "经典：更轻量，有时更像原声"
 }

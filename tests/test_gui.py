@@ -182,7 +182,7 @@ def test_new_voice_dialog_validation(qapp, dialogs, audio_factory):
     assert dlg.result() == QDialog.Accepted
 
 
-def test_create_voice_from_mp3(window_factory, qapp, audio_factory, monkeypatch, fake_classic):
+def test_create_voice_from_mp3(window_factory, qapp, audio_factory, monkeypatch, fake_model):
     mp3 = str(audio_factory("macron.mp3"))
 
     def fake_exec(dlg):
@@ -198,41 +198,62 @@ def test_create_voice_from_mp3(window_factory, qapp, audio_factory, monkeypatch,
     assert "Ma Voix" in w.voice_table.item(0, 0).text()
     assert "★" in w.voice_table.item(0, 0).text()  # première voix = voix par défaut
     assert w.config["tts"]["default_voice"] == "Ma Voix"
-    assert fake_classic.latent_calls  # voix analysée tout de suite, moteur classique par défaut
-    assert w.library.get("Ma Voix").engine == "classique"
-    assert w.voice_table.item(0, 2).text() == "Classique"
+    assert fake_model.analyze_calls  # voix analysée tout de suite, moteur expressif par défaut
+    assert w.library.get("Ma Voix").engine == "expressif"
+    assert w.voice_table.cellWidget(0, 2).currentText() == "Expressif"
     assert w.test_voice.currentText() == "Ma Voix"
 
 
-def test_create_voice_with_expressive_engine(window_factory, qapp, audio_factory, monkeypatch, fake_model):
+def test_create_voice_with_classic_engine(window_factory, qapp, audio_factory, monkeypatch, fake_classic):
     mp3 = str(audio_factory("gadget.mp3"))
 
     def fake_exec(dlg):
         dlg.name.setText("Gadget")
         dlg.files.append(mp3)
         dlg.consent.setChecked(True)
-        dlg.engine.setCurrentIndex(dlg.engine.findData("expressif"))
+        dlg.engine.setCurrentIndex(dlg.engine.findData("classique"))
         return QDialog.Accepted
 
     monkeypatch.setattr(gui_mod.NewVoiceDialog, "exec", fake_exec)
     w = window_factory()
     w.new_voice()
-    assert pump(qapp, lambda: w.voice_table.rowCount() == 1 and fake_model.analyze_calls)
-    assert w.library.get("Gadget").engine == "expressif"
-
-
-def test_switch_voice_engine(window_factory, qapp, audio_factory, fake_model, fake_classic):
-    w = window_factory()
-    add_voice(w, audio_factory, "Gadget", engine="expressif")
-    w.voice_table.selectRow(0)
-    w.switch_voice_engine()
+    assert pump(qapp, lambda: w.voice_table.rowCount() == 1 and fake_classic.latent_calls)
     assert w.library.get("Gadget").engine == "classique"
+
+
+def choose_engine(w, row, engine):
+    """Comme un clic dans la liste déroulante de la colonne Moteur."""
+    combo = w.voice_table.cellWidget(row, 2)
+    combo.setCurrentIndex(combo.findData(engine))
+    combo.activated.emit(combo.currentIndex())
+
+
+def test_engine_column(window_factory, qapp, audio_factory, fake_model, fake_classic):
+    w = window_factory()
+    add_voice(w, audio_factory, "Ana", engine="classique")
+    add_voice(w, audio_factory, "Gadget", engine="expressif")
+    engines = lambda: [w.voice_table.cellWidget(r, 2).currentData() for r in range(2)]  # noqa: E731
+    assert engines() == ["classique", "expressif"]
+    choose_engine(w, 1, "classique")  # sans sélectionner la ligne
+    assert w.library.get("Gadget").engine == "classique" and w.library.get("Ana").engine == "classique"
     assert pump(qapp, lambda: fake_classic.latent_calls)
-    assert w.voice_table.item(0, 2).text() == "Classique"
-    w.voice_table.selectRow(0)
-    w.switch_voice_engine()
-    assert w.library.get("Gadget").engine == "expressif"
+    choose_engine(w, 0, "expressif")
+    assert w.library.get("Ana").engine == "expressif" and engines() == ["expressif", "classique"]
     assert pump(qapp, lambda: fake_model.analyze_calls)
+    w.remove_voice("Ana")  # les lignes remontent : chaque liste suit sa voix
+    assert w.voice_table.cellWidget(0, 2).voice == "Gadget"
+    assert w.voice_table.cellWidget(0, 2).currentData() == "classique"
+
+
+def test_no_licence_question_to_test_an_expressive_voice(window_factory, audio_factory, monkeypatch):
+    w = window_factory(license_accepted=False)
+    add_voice(w, audio_factory, "Gadget", engine="expressif")
+    asked = []
+    monkeypatch.setattr(QMessageBox, "exec", lambda self: asked.append(1) or QMessageBox.No)
+    w.test_voice.setCurrentText("Gadget")
+    w.test_text.setPlainText("salut")
+    w.test_speak()
+    assert asked == []
 
 
 def test_classic_licence_asked_once(window_factory, audio_factory, monkeypatch):
@@ -249,9 +270,9 @@ def test_classic_licence_refused_keeps_expressive(window_factory, audio_factory,
     w = window_factory(license_accepted=False)
     add_voice(w, audio_factory, "Gadget", engine="expressif")
     monkeypatch.setattr(QMessageBox, "exec", lambda self: QMessageBox.No)
-    w.voice_table.selectRow(0)
-    w.switch_voice_engine()
+    choose_engine(w, 0, "classique")
     assert w.library.get("Gadget").engine == "expressif"
+    assert w.voice_table.cellWidget(0, 2).currentData() == "expressif"  # la liste revient en arrière
 
 
 def test_create_voice_error_shown(window_factory, qapp, tmp_path, monkeypatch, dialogs):
@@ -918,15 +939,15 @@ def _old_voice(tmp_path, noisy_audio, name="Saumon"):
 
 
 def test_old_voices_cleaned_at_first_launch_only(window_factory, qapp, tmp_path, noisy_audio, dialogs,
-                                                 fake_classic, fake_separator, caplog):
+                                                 fake_model, fake_separator, caplog):
     caplog.set_level(logging.INFO)
     for name in ("Ana", "Bob"):
         _old_voice(tmp_path, noisy_audio, name)
     w = window_factory()
     assert pump(qapp, lambda: w.library.to_clean() == [] and w.voice_busy.text() == ""
-                and len(fake_classic.latent_calls) >= 2)
+                and len(fake_model.analyze_calls) >= 2)
     assert all(v.cleaned and v.has_originals() for v in w.library.list())
-    assert all(v.latents_path.exists() for v in w.library.list())  # réanalysées toutes seules
+    assert all(v.cond_path.exists() for v in w.library.list())  # réanalysées toutes seules
     assert "Extraits de « Ana » nettoyés" in w.log_view.toPlainText()
     assert not dialogs and w.cleaner._separator is None  # mémoire rendue
     fake_separator.made = []

@@ -280,9 +280,6 @@
  "Moteur de « {name} » : {engine}": "Motor de «{name}»: {engine}",
  "Moteur": "Motor",
  "Préparation de « {name} »...": "Preparando «{name}»...",
- "Changer de moteur": "Cambiar de motor",
- "Le moteur se choisit voix par voix et se change à tout moment avec « Changer de moteur ». Classique : plus léger, 17 langues (les autres sont lues en anglais), usage non commercial. Expressif (VoxCPM2) : joue les émotions avec le timbre de la voix, 23 langues, mais demande une carte graphique avec 8 Go de mémoire ou plus.": "El motor se elige voz por voz y se puede cambiar en cualquier momento con «Cambiar de motor». Clásico: más ligero, 17 idiomas (los demás se leen en inglés), uso no comercial. Expresivo (VoxCPM2): interpreta las emociones con el timbre de la voz, 23 idiomas, pero necesita una tarjeta gráfica con 8 GB de memoria o más.",
- "Classique : le plus fidèle à la voix": "Clásico: el más fiel a la voz",
  "Expressif : intonations et émotions plus marquées": "Expresivo: entonación y emociones más marcadas",
  "Classique": "Clásico",
  "Expressif": "Expresivo",
@@ -296,5 +293,8 @@
  "Extraits d'origine de « {name} » remis": "Clips originales de «{name}» restaurados",
  "Nettoyage impossible : {error}": "No se pudo limpiar: {error}",
  "Nettoyer les extraits (retirer la musique et le bruit de fond)": "Limpiar los clips (quitar la música y el ruido de fondo)",
- "Garde seulement la voix. Un extrait déjà propre n'est pas modifié, et l'original est toujours conservé : « Remettre les originaux » annule le nettoyage.": "Conserva solo la voz. Un clip que ya está limpio no se modifica, y el original siempre se guarda: «Restaurar los originales» deshace la limpieza."
+ "Garde seulement la voix. Un extrait déjà propre n'est pas modifié, et l'original est toujours conservé : « Remettre les originaux » annule le nettoyage.": "Conserva solo la voz. Un clip que ya está limpio no se modifica, y el original siempre se guarda: «Restaurar los originales» deshace la limpieza.",
+ "Expressif (conseillé) : émotions plus marquées, 23 langues, demande une carte graphique avec 8 Go de mémoire ou plus. Classique : plus léger, parfois plus fidèle à certaines voix, 17 langues (les autres sont lues en anglais), usage non commercial. Le moteur se change à tout moment dans la colonne « Moteur ».": "Expresivo (recomendado): emociones más marcadas, 23 idiomas, necesita una tarjeta gráfica con 8 GB de memoria o más. Clásico: más ligero, a veces más fiel a ciertas voces, 17 idiomas (los demás se leen en inglés), uso no comercial. El motor se cambia en cualquier momento en la columna «Motor».",
+ "La musique et le bruit de fond des extraits sont retirés automatiquement. « Remettre les originaux » annule ce nettoyage pour la voix sélectionnée.": "La música y el ruido de fondo de los clips se quitan automáticamente. «Restaurar los originales» deshace esta limpieza para la voz seleccionada.",
+ "Classique : plus léger, parfois plus fidèle à la voix": "Clásico: más ligero, a veces más fiel a la voz"
 }

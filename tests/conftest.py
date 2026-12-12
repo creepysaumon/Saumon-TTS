@@ -222,8 +222,8 @@ def voice(library, audio_factory):
 
 @pytest.fixture
 def classic_voice(library, audio_factory):
-    """Voix sur le moteur classique (celui par défaut)."""
-    return library.create("Gadget", [str(audio_factory("gadget.mp3"))], "fr", consent=True)
+    """Voix sur le moteur classique ."""
+    return library.create("Gadget", [str(audio_factory("gadget.mp3"))], "fr", consent=True, engine="classique")
 
 
 # --------------------------------------------------------------------------- séparateur simulé
