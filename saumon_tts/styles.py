@@ -387,14 +387,61 @@ def find_style(word: str) -> Style | None:
 
 NORMAL_ALIASES = ("normal", "normale", "neutre", "reset")
 _NORMAL = {_norm(a) for a in NORMAL_ALIASES}
-_ANY_TAG_RE = re.compile(r"\(([^()]{1,20})\)")
+_ANY_TAG_RE = re.compile(r"\(([^()]{1,40})\)")
 MAX_TAGS_PER_MESSAGE = 12
+
+# Changement de voix et de langue : (vox:bob), (lang:en)
+_VOICE_KEYS = {"vox", "voix", "voice", "v"}
+_LANG_KEYS = {"lang", "langue", "language", "lg"}
+LANGUAGE_ALIASES = {
+    "fr": ("francais", "french", "france"),
+    "en": ("anglais", "english", "eng", "uk", "us"),
+    "es": ("espagnol", "spanish", "espanol", "castellano"),
+    "de": ("allemand", "german", "deutsch"),
+    "it": ("italien", "italian", "italiano"),
+    "pt": ("portugais", "portuguese", "portugues", "br"),
+    "pl": ("polonais", "polish", "polski"),
+    "tr": ("turc", "turkish", "turkce"),
+    "ru": ("russe", "russian", "russkiy"),
+    "nl": ("neerlandais", "dutch", "nederlands", "hollandais"),
+    "cs": ("tcheque", "czech", "cestina", "cz"),
+    "ar": ("arabe", "arabic"),
+    "zh-cn": ("chinois", "chinese", "mandarin", "zh", "cn"),
+    "hu": ("hongrois", "hungarian", "magyar"),
+    "ko": ("coreen", "korean", "kr"),
+    "ja": ("japonais", "japanese", "jp"),
+    "hi": ("hindi", "hindou"),
+}
+_LANG_LOOKUP = {_norm(code): code for code in LANGUAGE_ALIASES}
+_LANG_LOOKUP.update({_norm(a): code for code, names in LANGUAGE_ALIASES.items() for a in names})
+
+
+def find_language(word: str) -> str | None:
+    """Code de langue XTTS (« en », « zh-cn »...) à partir d'un code ou d'un nom."""
+    return _LANG_LOOKUP.get(_norm(word))
+
+
+def _split_param(word: str) -> tuple[str, str] | None:
+    head, sep, value = word.partition(":")
+    if not sep or not value.strip():
+        return None
+    return _norm(head), value.strip()
 
 
 def classify(word: str) -> tuple[str, str] | None:
-    """(« style », clé), (« sound », nom), (« normal », « normal ») ou None si inconnu."""
+    """(« style », clé), (« sound », nom), (« normal », « normal »), (« voice », nom tapé),
+    (« lang », code) ou None si inconnu."""
     from .sounds import SOUND_ALIASES
 
+    param = _split_param(word)
+    if param:
+        key, value = param
+        if key in _VOICE_KEYS:
+            return "voice", value
+        if key in _LANG_KEYS:
+            code = find_language(value)
+            return ("lang", code) if code else None
+        return None
     w = _norm(word)
     if w in _NORMAL:
         return "normal", "normal"
@@ -426,7 +473,7 @@ def parse_styles(text: str) -> tuple[list[str], str]:
         if found is None:
             break
         kind, key = found
-        if kind == "sound":
+        if kind in ("sound", "voice", "lang"):  # restent dans le texte, à leur place
             kept += m.group(0).strip() + " "
         elif kind == "normal":
             keys = []
@@ -436,9 +483,14 @@ def parse_styles(text: str) -> tuple[list[str], str]:
     return keys, (kept + text.lstrip()).strip()
 
 
-def normalize_inline(text: str) -> str:
-    """Écrit les balises connues sous leur nom officiel (« (colère) » -> « (angry) ») et en
-    limite le nombre (bruitages : 5, toutes balises : 12). Les inconnues ne bougent pas."""
+def normalize_inline(text: str, resolve_voice=None) -> str:
+    """Écrit les balises connues sous leur nom officiel (« (colère) » -> « (angry) »,
+    « (lang:anglais) » -> « (lang:en) ») et en limite le nombre (bruitages : 5, toutes
+    balises : 12). Les inconnues ne bougent pas.
+
+    resolve_voice(nom tapé) -> nom exact de la voix, ou None : une voix inconnue est retirée
+    (sans resolve_voice, toutes les balises de voix sont retirées).
+    """
     from .sounds import MAX_SOUNDS_PER_MESSAGE
 
     counts = {"sound": 0, "all": 0}
@@ -448,6 +500,13 @@ def normalize_inline(text: str) -> str:
         if found is None:
             return m.group(0)
         kind, key = found
+        if kind == "voice":
+            name = resolve_voice(key) if resolve_voice else None
+            if not name:
+                return " "
+            key = f"vox:{name}"
+        elif kind == "lang":
+            key = f"lang:{key}"
         counts["all"] += 1
         if kind == "sound":
             counts["sound"] += 1
@@ -461,8 +520,15 @@ def normalize_inline(text: str) -> str:
 
 
 def untag(text: str) -> str:
-    """Variations désactivées : « (fart) » devient le simple mot « fart »."""
-    return _ANY_TAG_RE.sub(lambda m: f" {m.group(1)} " if classify(m.group(1)) else m.group(0), text)
+    """Variations désactivées : « (fart) » devient le simple mot « fart » ; les balises de
+    voix et de langue sont retirées."""
+    def repl(m):
+        found = classify(m.group(1))
+        if not found:
+            return m.group(0)
+        return " " if found[0] in ("voice", "lang") else f" {m.group(1)} "
+
+    return _ANY_TAG_RE.sub(repl, text)
 
 
 @dataclass(frozen=True)
@@ -470,6 +536,8 @@ class Segment:
     styles: tuple[str, ...]
     kind: str    # "text" | "sound"
     value: str   # texte à dire ou nom du bruitage
+    voice: str | None = None  # None : voix du message
+    lang: str | None = None   # None : langue de la voix
 
 
 def segments(text: str, initial=()) -> list[Segment]:
@@ -478,8 +546,12 @@ def segments(text: str, initial=()) -> list[Segment]:
     Des balises qui se suivent forment un groupe qui remplace les variations en cours :
     « (fear) j'ai peur (angry) attaque » -> peur puis colère. (normal) revient à la voix
     normale. Les bruitages se jouent là où ils sont, sans couper un groupe.
+    (vox:nom) et (lang:code) changent la voix et la langue pour la suite, sans toucher aux
+    variations ; (normal) ne les annule pas.
     """
     current: list[str] = [k for k in initial if k in STYLES][:MAX_STYLES_PER_MESSAGE]
+    voice: str | None = None
+    lang: str | None = None
     in_group = False
     out: list[Segment] = []
     pos = 0
@@ -488,7 +560,7 @@ def segments(text: str, initial=()) -> list[Segment]:
         nonlocal in_group
         chunk = chunk.strip()
         if chunk:
-            out.append(Segment(tuple(current), "text", chunk))
+            out.append(Segment(tuple(current), "text", chunk, voice, lang))
             in_group = False
 
     for m in _ANY_TAG_RE.finditer(text):
@@ -499,7 +571,13 @@ def segments(text: str, initial=()) -> list[Segment]:
         pos = m.end()
         kind, key = found
         if kind == "sound":
-            out.append(Segment(tuple(current), "sound", key))
+            out.append(Segment(tuple(current), "sound", key, voice, lang))
+            continue
+        if kind == "voice":
+            voice = key
+            continue
+        if kind == "lang":
+            lang = key
             continue
         if not in_group:
             current = []

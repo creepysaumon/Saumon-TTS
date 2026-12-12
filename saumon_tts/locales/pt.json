@@ -222,5 +222,6 @@
  "Radio": "Rádio",
  "Écho": "Eco",
  "Redémarrer Saumon-TTS maintenant pour changer la langue ?": "Reiniciar o Saumon-TTS agora para mudar o idioma?",
- "Bruitage : {sound}. Tout se place n'importe où dans le message, {normal} remet la voix normale.": "Efeito sonoro: {sound}. Tudo pode ir em qualquer lugar da mensagem, {normal} volta à voz normal."
+ "Bruitage : {sound}. Tout se place n'importe où dans le message, {normal} remet la voix normale.": "Efeito sonoro: {sound}. Tudo pode ir em qualquer lugar da mensagem, {normal} volta à voz normal.",
+ "Changer de voix ou de langue pour la suite du message : {voice} {lang}": "Mudar de voz ou de idioma para o resto da mensagem: {voice} {lang}"
 }

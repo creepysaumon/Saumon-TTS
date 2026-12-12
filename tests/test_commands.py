@@ -334,3 +334,36 @@ def test_username_read_with_normal_voice(proc, cfg):
     cfg["tts"]["read_username"] = True
     req, _ = proc.process(msg("!tts (angry) grr"))
     assert [s.styles for s in segments(req.text)] == [(), ("angry",)]
+
+
+# --------------------------------------------------------------------------- voix et langue en cours de message
+def test_vox_and_lang_tags(proc):
+    from saumon_tts.styles import segments
+
+    req, _ = proc.process(msg("!tts (vox:truite)(angry) salut (vox:BOB L'EPONGE) (lang:anglais) hello"))
+    assert req.voice == "Saumon"
+    assert req.text == "(angry) (vox:Truite) salut (vox:Bob l'Éponge) (lang:en) hello"
+    got = [(s.styles, s.value, s.voice, s.lang) for s in segments(req.text)]
+    assert got == [(("angry",), "salut", "Truite", None), (("angry",), "hello", "Bob l'Éponge", "en")]
+
+
+def test_unknown_voice_or_lang_not_read(proc):
+    req, _ = proc.process(msg("!tts (vox:inconnue) salut (lang:klingon) ça va"))
+    assert req.text == "salut (lang:klingon) ça va"  # langue inconnue : parenthèse ordinaire, lue
+    req, _ = proc.process(msg("!tts (vox:inconnue) salut"))
+    assert req.text == "salut"
+
+
+def test_old_voice_syntax_still_works(proc):
+    req, _ = proc.process(msg("!tts truite: (lang:en) hello"))
+    assert req.voice == "Truite" and req.text == "(lang:en) hello"
+
+
+def test_vox_disabled_with_voice_choice(proc, cfg):
+    cfg["tts"]["allow_voice_choice"] = False
+    req, _ = proc.process(msg("!tts (vox:truite) salut"))
+    assert req.voice == "Saumon" and req.text == "salut"
+
+
+def test_vox_tag_alone_ignored(proc):
+    assert proc.process(msg("!tts (vox:truite) (lang:en)"))[0] is None

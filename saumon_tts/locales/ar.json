@@ -222,5 +222,6 @@
  "Radio": "راديو",
  "Écho": "صدى",
  "Redémarrer Saumon-TTS maintenant pour changer la langue ?": "هل تريد إعادة تشغيل Saumon-TTS الآن لتغيير اللغة؟",
- "Bruitage : {sound}. Tout se place n'importe où dans le message, {normal} remet la voix normale.": "مؤثر صوتي: {sound}. يمكن وضع كل ذلك في أي مكان من الرسالة، و{normal} يعيد الصوت العادي."
+ "Bruitage : {sound}. Tout se place n'importe où dans le message, {normal} remet la voix normale.": "مؤثر صوتي: {sound}. يمكن وضع كل ذلك في أي مكان من الرسالة، و{normal} يعيد الصوت العادي.",
+ "Changer de voix ou de langue pour la suite du message : {voice} {lang}": "تغيير الصوت أو اللغة لبقية الرسالة: {voice} {lang}"
 }

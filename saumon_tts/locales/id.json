@@ -222,5 +222,6 @@
  "Radio": "Radio",
  "Écho": "Gema",
  "Redémarrer Saumon-TTS maintenant pour changer la langue ?": "Mulai ulang Saumon-TTS sekarang untuk mengganti bahasa?",
- "Bruitage : {sound}. Tout se place n'importe où dans le message, {normal} remet la voix normale.": "Efek suara: {sound}. Semuanya bisa ditaruh di mana saja dalam pesan, {normal} mengembalikan suara normal."
+ "Bruitage : {sound}. Tout se place n'importe où dans le message, {normal} remet la voix normale.": "Efek suara: {sound}. Semuanya bisa ditaruh di mana saja dalam pesan, {normal} mengembalikan suara normal.",
+ "Changer de voix ou de langue pour la suite du message : {voice} {lang}": "Ganti suara atau bahasa untuk sisa pesan: {voice} {lang}"
 }

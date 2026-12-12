@@ -268,3 +268,20 @@ def test_user_example_in_engine(engine, fake_model, voice):
     assert calls[0]["speed"] > 1.0 and calls[1]["temperature"] > 0.7
     assert calls[2]["speed"] == 1.0 and calls[2]["temperature"] == 0.7
     assert audio.dtype == np.float32 and np.isfinite(audio).all()
+
+
+def test_voice_and_language_switch(engine, fake_model, voice, library, audio_factory):
+    bob = library.create("Bob", [str(audio_factory("bob.wav"))], "fr", consent=True)
+    text = "(angry) salut (vox:Bob) (lang:en) hello (vox:Inconnue) toujours"
+    engine.synthesize(text, voice, get_voice=library.get)
+    calls = [(c["text"], c["language"]) for c in fake_model.inference_calls]
+    assert calls == [("salut !", "fr"), ("hello !", "en"), ("toujours !", "en")]
+    assert len(fake_model.latent_calls) == 2  # Saumon et Bob, une seule fois chacune
+    engine.synthesize("(vox:Bob) encore", voice, get_voice=library.get)
+    assert len(fake_model.latent_calls) == 2  # en cache
+    assert bob.latents_path.exists()
+
+
+def test_voice_switch_without_resolver_keeps_voice(engine, fake_model, voice):
+    engine.synthesize("(vox:Bob) salut", voice)
+    assert fake_model.inference_calls[0]["language"] == "fr"

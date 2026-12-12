@@ -755,7 +755,10 @@ class MainWindow(QMainWindow):
         if text and self.ensure_license():
             self.load_model_async()
             if self.config["tts"].get("allow_styles", True):
-                text = " ".join(styles.normalize_inline(text).split())
+                resolve = None
+                if self.config["tts"].get("allow_voice_choice", True):
+                    resolve = lambda n: (v.name if (v := self.library.get(n)) else None)  # noqa: E731
+                text = " ".join(styles.normalize_inline(text, resolve).split())
                 self.queue.add(TTSRequest("test", "Test", voice, text, styles.used_styles(text)))
             else:
                 self.queue.add(TTSRequest("test", "Test", voice, styles.untag(text)))
@@ -846,6 +849,10 @@ class MainWindow(QMainWindow):
             txt += "<br>" + tr(
                 "Bruitage : {sound}. Tout se place n'importe où dans le message, {normal} remet la voix normale.",
                 sound="(fart)", normal="(normal)",
+            )
+            txt += "<br>" + tr(
+                "Changer de voix ou de langue pour la suite du message : {voice} {lang}",
+                voice=iso(f"(vox:{example})"), lang=iso("(lang:en)"),
             )
         if names:
             txt += "<br>" + tr("Voix disponibles : {list}", list=", ".join(names))

@@ -226,17 +226,20 @@ class TTSEngine:
 
     def synthesize(
         self, text: str, voice: Voice, speed: float = 1.0, temperature: float = 0.7,
-        styles: list[str] | None = None,
+        styles: list[str] | None = None, get_voice=None,
     ) -> np.ndarray:
         """Retourne un signal float32 mono à 24 kHz.
 
-        text peut contenir des balises : « (fear) j'ai peur (fart) (normal) ouf ». styles :
-        variations appliquées dès le début du texte.
+        text peut contenir des balises : « (fear) j'ai peur (fart) (vox:bob) (lang:en) hello ».
+        styles : variations appliquées dès le début du texte. get_voice(nom) -> Voice | None
+        sert aux balises (vox:...) ; une voix introuvable laisse la voix du message.
         """
         segs = styles_mod.segments(text, styles or [])
         with self._lock:
             self.load()
-            pieces = self._with_cpu_fallback(lambda: self._synthesize(segs, voice, speed, temperature))
+            pieces = self._with_cpu_fallback(
+                lambda: self._synthesize(segs, voice, speed, temperature, get_voice)
+            )
         # Le traitement du son se fait hors du verrou : la synthèse suivante peut commencer.
         out = []
         for audio, keys, with_sample in pieces:
@@ -257,11 +260,20 @@ class TTSEngine:
         return gpt, set()
 
     def _synthesize(
-        self, segs, voice: Voice, speed: float, temperature: float
+        self, segs, voice: Voice, speed: float, temperature: float, get_voice=None
     ) -> list[tuple[np.ndarray, tuple[str, ...], set[str]]]:
         """Synthèse brute. Les morceaux consécutifs de mêmes variations sont regroupés, pour
         que les effets (écho...) s'appliquent d'un seul tenant."""
-        base_gpt, spk = self._get_latents(voice)
+        voices: dict[str | None, Voice] = {None: voice}
+
+        def voice_for(name):
+            if name not in voices:
+                found = get_voice(name) if get_voice else None
+                if found is None:
+                    log.warning("Voix introuvable : %s (voix du message utilisée)", name)
+                voices[name] = found or voice
+            return voices[name]
+
         silence = np.zeros(int(SAMPLE_RATE * 0.15), dtype=np.float32)
         groups: list[tuple[list[np.ndarray], tuple[str, ...], set[str]]] = []
         for seg in segs:
@@ -273,19 +285,22 @@ class TTSEngine:
                 continue
             if not re.search(r"\w", seg.value):  # ponctuation seule entre deux balises
                 continue
-            gpt, found = self._emotion_latent(voice, keys, base_gpt)
+            v = voice_for(seg.voice)
+            base_gpt, spk = self._get_latents(v)  # en cache après la première fois
+            gpt, found = self._emotion_latent(v, keys, base_gpt)
             with_sample |= found
             sp, temp = styles_mod.generation_params(speed, temperature, keys)
-            parts.extend(self._speak(styles_mod.apply_text(seg.value, keys), voice, gpt, spk, sp, temp))
+            text = styles_mod.apply_text(seg.value, keys)
+            parts.extend(self._speak(text, seg.lang or v.language, gpt, spk, sp, temp))
         return [(np.concatenate(p), k, w) for p, k, w in groups if p]
 
-    def _speak(self, text, voice, gpt, spk, speed, temperature) -> list[np.ndarray]:
+    def _speak(self, text, language, gpt, spk, speed, temperature) -> list[np.ndarray]:
         parts = []
         silence = np.zeros(int(SAMPLE_RATE * 0.15), dtype=np.float32)
         for chunk in split_text(text):
             out = self._model.inference(
                 chunk,
-                voice.language,
+                language,
                 gpt,
                 spk,
                 temperature=temperature,

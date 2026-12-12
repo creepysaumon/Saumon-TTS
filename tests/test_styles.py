@@ -187,3 +187,47 @@ def test_normalize_inline():
 def test_parse_styles_normal_and_sound():
     assert styles.parse_styles("(fear)(normal) a") == ([], "a")
     assert styles.parse_styles("(fart) (angry) a") == (["angry"], "(fart) a")
+
+
+# --------------------------------------------------------------------------- voix et langue
+@pytest.mark.parametrize("word,code", [
+    ("en", "en"), ("anglais", "en"), ("English", "en"), ("chinois", "zh-cn"), ("zh-cn", "zh-cn"),
+    ("mandarin", "zh-cn"), ("Español", "es"), ("japonais", "ja"), ("hindi", "hi"), ("klingon", None),
+])
+def test_find_language(word, code):
+    assert styles.find_language(word) == code
+
+
+def test_classify_voice_and_lang():
+    assert styles.classify("vox:Bob") == ("voice", "Bob")
+    assert styles.classify("voix: Bob l'Éponge") == ("voice", "Bob l'Éponge")
+    assert styles.classify("lang:anglais") == ("lang", "en")
+    assert styles.classify("langue:klingon") is None
+    assert styles.classify("lol:mdr") is None
+
+
+def test_normalize_voice_and_lang():
+    resolve = {"bob": "Bob", "truite": "Truite"}.get
+    out = styles.normalize_inline("(vox:bob) a (vox:inconnue) b (lang:Anglais) c", lambda n: resolve(n.lower()))
+    assert out.split() == ["(vox:Bob)", "a", "b", "(lang:en)", "c"]
+    assert styles.normalize_inline("(vox:bob) a").split() == ["a"]  # sans résolveur : retirée
+
+
+def test_segments_voice_and_lang():
+    got = [(s.styles, s.kind, s.value, s.voice, s.lang)
+           for s in styles.segments("(angry) a (vox:Bob) (lang:en) b (normal) c (fart) (vox:Truite) d")]
+    assert got == [
+        (("angry",), "text", "a", None, None),
+        (("angry",), "text", "b", "Bob", "en"),
+        ((), "text", "c", "Bob", "en"),
+        ((), "sound", "fart", "Bob", "en"),
+        ((), "text", "d", "Truite", "en"),
+    ]
+
+
+def test_parse_styles_keeps_voice_tags():
+    assert styles.parse_styles("(vox:Bob)(angry) salut") == (["angry"], "(vox:Bob) salut")
+
+
+def test_untag_drops_voice_and_lang():
+    assert styles.untag("(vox:bob) salut (lang:en) (fart)").split() == ["salut", "fart"]

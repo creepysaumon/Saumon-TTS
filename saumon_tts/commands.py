@@ -7,6 +7,8 @@ Syntaxe :
     !tts (fear)(echo) nomdelavoix: texte
     !tts (fear) j'ai peur (fart) (angry) attaque ! (normal) ouf
                               -> variations et bruitages n'importe où dans le message
+    !tts salut (vox:bob) (lang:en) hello
+                              -> change de voix et de langue pour la suite du message
 """
 
 from __future__ import annotations
@@ -17,7 +19,9 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 from .i18n import tr
-from .styles import is_tag, normalize_inline, parse_styles, segments, untag, used_styles
+from .styles import (
+    is_tag, normalize_inline, parse_styles, segments, untag, used_styles,
+)
 from .twitch_chat import ChatMessage
 from .voices import slugify
 
@@ -156,7 +160,8 @@ class CommandProcessor:
 
         voice_names = self.get_voice_names()
         voice = cfg.get("default_voice") or (voice_names[0] if voice_names else "")
-        if cfg.get("allow_voice_choice", True) and ":" in body:
+        allow_choice = cfg.get("allow_voice_choice", True)
+        if allow_choice and ":" in body and not body.lstrip().startswith("("):
             candidate, _, rest = body.partition(":")
             wanted = slugify(candidate.strip())
             for name in voice_names:
@@ -172,7 +177,13 @@ class CommandProcessor:
         if allow_styles:
             # Les variations du début sont remises en tête du texte : le moteur lit tout
             # le message, balises comprises, ex. « (fear) j'ai peur (fart) (normal) ouf ».
-            body = normalize_inline(" ".join(f"({k})" for k in styles) + " " + body)
+            def resolve(name: str) -> str | None:
+                wanted = slugify(name)
+                return next((n for n in voice_names if slugify(n) == wanted), None)
+
+            body = normalize_inline(
+                " ".join(f"({k})" for k in styles) + " " + body, resolve if allow_choice else None
+            )
         else:  # variations désactivées : « (fart) » est lu comme un mot
             body = untag(body)
         text = clean_text(body, cfg)

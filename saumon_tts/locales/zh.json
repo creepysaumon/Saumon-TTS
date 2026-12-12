@@ -222,5 +222,6 @@
  "Radio": "对讲机",
  "Écho": "回声",
  "Redémarrer Saumon-TTS maintenant pour changer la langue ?": "现在重启 Saumon-TTS 以切换语言吗？",
- "Bruitage : {sound}. Tout se place n'importe où dans le message, {normal} remet la voix normale.": "音效：{sound}。这些都可以放在消息的任意位置，{normal} 恢复正常声音。"
+ "Bruitage : {sound}. Tout se place n'importe où dans le message, {normal} remet la voix normale.": "音效：{sound}。这些都可以放在消息的任意位置，{normal} 恢复正常声音。",
+ "Changer de voix ou de langue pour la suite du message : {voice} {lang}": "为消息的后续部分切换声音或语言：{voice} {lang}"
 }

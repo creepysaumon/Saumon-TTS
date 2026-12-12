@@ -601,3 +601,8 @@ def test_same_language_no_restart(window_factory, dialogs, monkeypatch):
     w.s_language.setCurrentIndex(w.s_language.findData("fr"))
     w.save_settings()
     assert not [d for d in dialogs if d[0] == "question"]
+
+
+def test_syntax_help_mentions_vox_and_lang(window_factory):
+    w = window_factory()
+    assert "(vox:" in w.syntax_label.text() and "(lang:en)" in w.syntax_label.text()

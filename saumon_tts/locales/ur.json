@@ -222,5 +222,6 @@
  "Radio": "ریڈیو",
  "Écho": "گونج",
  "Redémarrer Saumon-TTS maintenant pour changer la langue ?": "زبان بدلنے کے لیے Saumon-TTS ابھی دوبارہ شروع کریں؟",
- "Bruitage : {sound}. Tout se place n'importe où dans le message, {normal} remet la voix normale.": "صوتی اثر: {sound}۔ یہ سب پیغام میں کہیں بھی لگائے جا سکتے ہیں، {normal} سے آواز معمول پر آ جاتی ہے۔"
+ "Bruitage : {sound}. Tout se place n'importe où dans le message, {normal} remet la voix normale.": "صوتی اثر: {sound}۔ یہ سب پیغام میں کہیں بھی لگائے جا سکتے ہیں، {normal} سے آواز معمول پر آ جاتی ہے۔",
+ "Changer de voix ou de langue pour la suite du message : {voice} {lang}": "پیغام کے باقی حصے کے لیے آواز یا زبان بدلیں: {voice} {lang}"
 }
