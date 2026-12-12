@@ -106,7 +106,7 @@ Des variations entre parenthèses, au début ou n'importe où dans le message. C
 
 - **Émotions** : `(angry)` énervée, `(fear)` apeurée, `(asmr)` chuchotée, `(happy)` joyeuse, `(sad)` triste, `(surprised)` surprise, `(cry)` en pleurs, `(shout)` qui crie. Les mots français marchent aussi : `(colère)`, `(peur)`, `(chuchote)`, `(joie)`, `(triste)`, `(pleure)`, `(crie)`...
 - **Effets** : `(robot)`, `(demon)` voix très grave, `(helium)` voix aiguë, `(radio)` talkie-walkie, `(echo)` cathédrale.
-- **Bruitage** : `(fart)` (ou `(pet)`, `(prout)`) joue un bruit de pet fabriqué au hasard, différent à chaque fois (durée, hauteur, mouillé, saccadé...). Il se place n'importe où : `!tts (fart)`, `!tts pardon (fart) c'était pas moi`. 5 au maximum par message.
+- **Bruitage** : `(fart)` (ou `(pet)`, `(prout)`) joue un vrai pet tiré au hasard parmi 19 enregistrements libres de droits (CC0, voir `saumon_tts/assets/sounds/fart/CREDITS.md`), transformé à chaque fois (hauteur, vitesse, longueur, parfois deux d'affilée ou superposés) : jamais deux pareils. Il se place n'importe où : `!tts (fart)`, `!tts pardon (fart) c'était pas moi`. 5 au maximum par message. Tes propres sons : dépose des fichiers audio dans `data/sounds/fart/`, ils sont tirés au sort avec les autres.
 - Une parenthèse inconnue, ex. `(lol)`, est simplement lue.
 
 XTTS-v2 ne sait pas jouer une émotion sur commande. Sans rien de plus, une émotion est donc imitée par le rythme, la ponctuation et un traitement du son : l'effet est net mais reste un peu « effet sonore ». Pour un rendu naturel, ajoute dans l'onglet *Voix* (bouton **🎭 Émotions...**) un extrait de 6 à 15 s où la même voix joue cette émotion : le modèle imite alors ce ton en gardant le timbre de la voix. Les variations se désactivent dans les *Paramètres*.
@@ -172,6 +172,7 @@ tests/               code des tests
 python/              Python portable embarqué (créé par install.bat)
 config.json          tes réglages (créé au premier lancement, modifiable à la main)
 data/voices/         tes voix (un dossier par voix : extraits wav, cache, styles/ = extraits d'émotion)
+data/sounds/fart/    tes propres bruits de pet (mp3, wav...), en plus de ceux fournis
 data/models/         modèle XTTS-v2 téléchargé
 data/saumon-tts.log  journal
 saumon_tts/          code source

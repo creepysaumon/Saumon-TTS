@@ -16,6 +16,7 @@ config.json
 *.mp3
 *.ogg
 *.flac
+!saumon_tts/assets/sounds/**/*.ogg
 
 # Raccourcis générés par l'installeur
 Saumon-TTS.lnk
