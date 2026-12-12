@@ -24,6 +24,7 @@ from .commands import PERMISSION_LEVELS, CommandProcessor, TTSRequest
 from .config import load_config, save_config
 from .engine import LICENSE_URL, TTSEngine
 from .i18n import tr
+from .manual import MAX_CHARS, build_manual
 from .paths import ASSETS_DIR, DATA_DIR
 from .player import SpeechQueue, list_output_devices
 from .twitch_chat import ChatMessage, TwitchChatClient
@@ -236,6 +237,47 @@ class EmotionSamplesDialog(QDialog):
         self.accept()
 
 
+class ManualDialog(QDialog):
+    """Manuel des commandes à copier dans le bot du streamer."""
+
+    def __init__(self, parent, text: str):
+        super().__init__(parent)
+        self.setWindowTitle(tr("Manuel des commandes"))
+        self.resize(560, 300)
+        info = QLabel(tr(
+            "Copie ce texte et colle-le dans ton bot (Nightbot, StreamElements...) comme réponse "
+            "à une commande, par exemple {command}. Tu peux le modifier ici avant de le copier.",
+            command="!ttshelp",
+        ))
+        info.setWordWrap(True)
+        self.edit = QPlainTextEdit(text)
+        self.count = QLabel()
+        self.edit.textChanged.connect(self._update_count)
+        copy_btn = QPushButton(tr("📋 Copier"))
+        copy_btn.clicked.connect(self.copy)
+        buttons = QDialogButtonBox(QDialogButtonBox.Close)
+        buttons.rejected.connect(self.reject)
+        row = QHBoxLayout()
+        row.addWidget(self.count)
+        row.addStretch()
+        row.addWidget(copy_btn)
+        row.addWidget(buttons)
+        lay = QVBoxLayout(self)
+        lay.addWidget(info)
+        lay.addWidget(self.edit, 1)
+        lay.addLayout(row)
+        self._update_count()
+
+    def _update_count(self):
+        n = len(self.edit.toPlainText())
+        self.count.setText(tr("{count} / {max} caractères", count=n, max=MAX_CHARS))
+        self.count.setStyleSheet("color:#c62828; font-weight:bold" if n > MAX_CHARS else "")
+
+    def copy(self):
+        QApplication.clipboard().setText(self.edit.toPlainText())
+        self.count.setText(tr("Copié !") + "  " + self.count.text())
+
+
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -363,6 +405,13 @@ class MainWindow(QMainWindow):
         lay.addWidget(self.auto_connect)
         lay.addWidget(self.chat_status_label)
         lay.addWidget(self.syntax_label)
+        manual_btn = QPushButton(tr("📋 Manuel des commandes pour ton bot..."))
+        manual_btn.setToolTip(tr("Un résumé des commandes de 500 caractères maximum, à copier"))
+        manual_btn.clicked.connect(self.show_manual)
+        manual_row = QHBoxLayout()
+        manual_row.addWidget(manual_btn)
+        manual_row.addStretch()
+        lay.addLayout(manual_row)
         box = QGroupBox(tr("Lecture en cours"))
         bl = QVBoxLayout(box)
         bl.addWidget(self.now_label)
@@ -828,6 +877,12 @@ class MainWindow(QMainWindow):
             log.error(text)
             self.statusBar().showMessage("❌ " + text, 15000)
         self.queue_label.setText(tr("En attente : {count}", count=self.queue.pending()))
+
+    def manual_text(self) -> str:
+        return build_manual(self.config, self.library.names())
+
+    def show_manual(self):
+        ManualDialog(self, self.manual_text()).exec()
 
     def _update_syntax_help(self):
         cmd = self.config["tts"]["command"]

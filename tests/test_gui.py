@@ -606,3 +606,20 @@ def test_same_language_no_restart(window_factory, dialogs, monkeypatch):
 def test_syntax_help_mentions_vox_and_lang(window_factory):
     w = window_factory()
     assert "(vox:" in w.syntax_label.text() and "(lang:en)" in w.syntax_label.text()
+
+
+def test_manual_dialog_copies(window_factory, qapp, audio_factory):
+    from PySide6.QtWidgets import QApplication
+
+    from saumon_tts.gui import ManualDialog
+
+    w = window_factory()
+    add_voice(w, audio_factory)
+    text = w.manual_text()
+    assert "(fart)" in text and "Saumon" in text and len(text) <= 500
+    dlg = ManualDialog(w, text)
+    assert f"{len(text)} / 500" in dlg.count.text()
+    dlg.copy()
+    assert QApplication.clipboard().text() == text
+    dlg.edit.setPlainText("x" * 501)
+    assert "501 / 500" in dlg.count.text()

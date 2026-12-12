@@ -112,6 +112,9 @@ Des variations entre parenthèses, au début ou n'importe où dans le message. C
 
 XTTS-v2 ne sait pas jouer une émotion sur commande. Sans rien de plus, une émotion est donc imitée par le rythme, la ponctuation et un traitement du son : l'effet est net mais reste un peu « effet sonore ». Pour un rendu naturel, ajoute dans l'onglet *Voix* (bouton **🎭 Émotions...**) un extrait de 6 à 15 s où la même voix joue cette émotion : le modèle imite alors ce ton en gardant le timbre de la voix. Les variations se désactivent dans les *Paramètres*.
 
+### Manuel des commandes pour ton bot
+Dans l'onglet *Twitch*, le bouton **📋 Manuel des commandes pour ton bot...** affiche un résumé de toutes les commandes en une ligne de 500 caractères maximum (la limite du chat Twitch), calculé d'après tes réglages (commande, options activées, voix). Clique sur **Copier** et colle-le dans ton bot (Nightbot, StreamElements...) comme réponse à une commande, par exemple `!ttshelp`. Le texte est dans la langue de l'interface et tu peux le retoucher avant de le copier.
+
 ### Paramètres
 - Commande TTS (`!tts`) et commande pour passer (`!ttsskip`), variations de voix activées ou non.
 - Qui peut utiliser le TTS : tout le monde, abonnés, VIP, modérateurs, ou toi seul.
