@@ -3,15 +3,18 @@
 Syntaxe :
     !tts texte                -> voix par défaut
     !tts nomdelavoix: texte   -> voix choisie (si elle existe, sinon voix par défaut)
+    !tts (angry) texte        -> variation de voix (voir styles.py), cumulables :
+    !tts (fear)(echo) nomdelavoix: texte
 """
 
 from __future__ import annotations
 
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Callable
 
+from .styles import parse_styles
 from .twitch_chat import ChatMessage
 from .voices import slugify
 
@@ -34,6 +37,7 @@ class TTSRequest:
     display_name: str
     voice: str          # nom de la voix
     text: str           # texte final à lire
+    styles: list[str] = field(default_factory=list)  # variations : "angry", "echo"...
 
 
 def has_permission(msg: ChatMessage, level: str) -> bool:
@@ -119,6 +123,11 @@ class CommandProcessor:
             stripped = strip_emotes(msg.text, msg.tags.get("emotes", ""))
             _, _, body = stripped.strip().partition(" ")
 
+        styles: list[str] = []
+        allow_styles = cfg.get("allow_styles", True)
+        if allow_styles:
+            styles, body = parse_styles(body)
+
         voice_names = self.get_voice_names()
         voice = cfg.get("default_voice") or (voice_names[0] if voice_names else "")
         if cfg.get("allow_voice_choice", True) and ":" in body:
@@ -128,6 +137,9 @@ class CommandProcessor:
                 if slugify(name) == wanted:
                     voice, body = name, rest
                     break
+        if allow_styles:
+            more, body = parse_styles(body)
+            styles += [s for s in more if s not in styles]
 
         if not voice:
             return None, "aucune voix n'est créée"
@@ -143,4 +155,4 @@ class CommandProcessor:
             text = f"{msg.display_name} dit : {text}"
 
         self._last_use[msg.user] = now
-        return TTSRequest(msg.user, msg.display_name, voice, text), ""
+        return TTSRequest(msg.user, msg.display_name, voice, text, styles[:3]), ""

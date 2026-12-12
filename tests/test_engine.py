@@ -202,3 +202,35 @@ def test_error_on_both_gpu_and_cpu_is_raised(engine, fake_model, voice):
     with pytest.raises(RuntimeError):
         engine.synthesize("boum", voice)
     assert engine.device == "cpu"
+
+
+# --------------------------------------------------------------------------- variations
+def test_synthesize_with_style_changes_params_and_text(engine, fake_model, voice):
+    engine.synthesize("Tu as perdu.", voice, speed=1.0, temperature=0.7, styles=["angry"])
+    call = fake_model.inference_calls[0]
+    assert call["text"] == "Tu as perdu !"
+    assert call["speed"] > 1.0 and call["temperature"] > 0.7
+
+
+def test_synthesize_with_effect(engine, fake_model, voice):
+    plain = engine.synthesize("Bonjour tout le monde", voice)
+    echo = engine.synthesize("Bonjour tout le monde", voice, styles=["echo"])
+    assert echo.size > plain.size and echo.dtype == np.float32
+
+
+def test_emotion_sample_used_for_tone(engine, fake_model, voice, library, audio_factory):
+    library.set_style_samples(voice.name, "angry", [str(audio_factory("colere.wav", seconds=4))])
+    voice = library.get(voice.name)
+    engine.synthesize("Grr", voice, styles=["angry"])
+    assert any("styles" in p for paths in fake_model.latent_calls for p in paths)
+    assert (voice.style_dir("angry") / "latents.pt").exists()
+    n = len(fake_model.latent_calls)
+    engine.synthesize("Encore", voice, styles=["angry"])
+    assert len(fake_model.latent_calls) == n  # en cache
+    engine.forget_voice(voice)
+    assert not engine._latents
+
+
+def test_no_emotion_sample_no_extra_latents(engine, fake_model, voice):
+    engine.synthesize("Grr", voice, styles=["angry", "robot"])
+    assert len(fake_model.latent_calls) == 1

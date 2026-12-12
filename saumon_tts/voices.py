@@ -48,6 +48,20 @@ class Voice:
     def latents_path(self) -> Path:
         return self.folder / "latents.pt"
 
+    def style_dir(self, style: str) -> Path:
+        return self.folder / "styles" / style
+
+    def style_samples(self, style: str) -> list[str]:
+        """Extraits où la voix joue une émotion (data/voices/<voix>/styles/<émotion>/)."""
+        d = self.style_dir(style)
+        return sorted(str(p) for p in d.glob("*.wav")) if d.is_dir() else []
+
+    def styles_with_samples(self) -> list[str]:
+        root = self.folder / "styles"
+        if not root.is_dir():
+            return []
+        return sorted(d.name for d in root.iterdir() if d.is_dir() and any(d.glob("*.wav")))
+
     def save(self) -> None:
         data = asdict(self)
         data.pop("folder")
@@ -123,6 +137,35 @@ class VoiceLibrary:
         v = self.get(name)
         if v and v.folder and v.folder.parent == self.root:
             shutil.rmtree(v.folder, ignore_errors=True)
+
+    def set_style_samples(self, name: str, style: str, files: list[str]) -> float:
+        """Remplace les extraits d'émotion d'une voix. Retourne la durée totale."""
+        v = self.get(name)
+        if v is None:
+            raise ValueError(f"Voix introuvable : {name}")
+        if not files:
+            raise ValueError("Ajoute au moins un fichier audio.")
+        d = v.style_dir(style)
+        tmp = d.with_name(d.name + ".tmp")
+        shutil.rmtree(tmp, ignore_errors=True)
+        tmp.mkdir(parents=True)
+        try:
+            total = 0.0
+            for i, src in enumerate(files, 1):
+                total += prepare_sample(src, str(tmp / f"sample_{i:02d}.wav"))
+            if total < 2.0:
+                raise ValueError(f"Extrait trop court ({total:.1f} s) : il faut au moins 2 s, idéalement 6 à 15 s.")
+        except Exception:
+            shutil.rmtree(tmp, ignore_errors=True)
+            raise
+        shutil.rmtree(d, ignore_errors=True)
+        tmp.rename(d)
+        return total
+
+    def remove_style_samples(self, name: str, style: str) -> None:
+        v = self.get(name)
+        if v:
+            shutil.rmtree(v.style_dir(style), ignore_errors=True)
 
     def update_language(self, name: str, language: str) -> None:
         v = self.get(name)

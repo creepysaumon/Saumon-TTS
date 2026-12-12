@@ -91,8 +91,24 @@ Un dossier cloné avec git se met à jour avec `git pull` (la mise à jour inté
 
 Le nom de voix ne tient pas compte des majuscules ni des accents.
 
+### Variations de voix
+Une ou plusieurs variations entre parenthèses, juste après la commande (ou après le nom de la voix) :
+
+| Message | Effet |
+|---|---|
+| `!tts (angry) Ce que la voix dit énervé` | voix énervée |
+| `!tts (fear) Maman j'ai peur` | voix apeurée |
+| `!tts saumon: (asmr) chut...` | voix « Saumon » qui chuchote |
+| `!tts (fear)(echo) au secours` | variations cumulées (3 au maximum) |
+
+- **Émotions** : `(angry)` énervée, `(fear)` apeurée, `(asmr)` chuchotée, `(happy)` joyeuse, `(sad)` triste, `(surprised)` surprise, `(cry)` en pleurs, `(shout)` qui crie. Les mots français marchent aussi : `(colère)`, `(peur)`, `(chuchote)`, `(joie)`, `(triste)`, `(pleure)`, `(crie)`...
+- **Effets** : `(robot)`, `(demon)` voix très grave, `(helium)` voix aiguë, `(radio)` talkie-walkie, `(echo)` cathédrale.
+- Une parenthèse inconnue, ex. `(lol)`, est simplement lue.
+
+XTTS-v2 ne sait pas jouer une émotion sur commande. Sans rien de plus, une émotion est donc imitée par le rythme, la ponctuation et un traitement du son : l'effet est net mais reste un peu « effet sonore ». Pour un rendu naturel, ajoute dans l'onglet *Voix* (bouton **🎭 Émotions...**) un extrait de 6 à 15 s où la même voix joue cette émotion : le modèle imite alors ce ton en gardant le timbre de la voix. Les variations se désactivent dans les *Paramètres*.
+
 ### Paramètres
-- Commande TTS (`!tts`) et commande pour passer (`!ttsskip`).
+- Commande TTS (`!tts`) et commande pour passer (`!ttsskip`), variations de voix activées ou non.
 - Qui peut utiliser le TTS : tout le monde, abonnés, VIP, modérateurs, ou toi seul.
 - Longueur max., délai entre deux messages d'un même viewer, taille max. de la file.
 - Lire le pseudo avant le message, ignorer emotes et liens, utilisateurs ignorés (les bots sont ignorés par défaut), mots interdits.
@@ -145,7 +161,7 @@ tests.bat / tests.sh tests automatiques
 tests/               code des tests
 python/              Python portable embarqué (créé par install.bat)
 config.json          tes réglages (créé au premier lancement, modifiable à la main)
-data/voices/         tes voix (un dossier par voix : extraits wav + cache)
+data/voices/         tes voix (un dossier par voix : extraits wav, cache, styles/ = extraits d'émotion)
 data/models/         modèle XTTS-v2 téléchargé
 data/saumon-tts.log  journal
 saumon_tts/          code source

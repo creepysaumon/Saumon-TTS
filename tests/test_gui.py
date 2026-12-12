@@ -490,3 +490,54 @@ def test_update_failure_reported(window_factory, qapp, dialogs, monkeypatch):
     w.start_update(gui_mod.updater.ReleaseInfo("9.0.0", "v9.0.0", "p", "a.zip", "u", None))
     assert pump(qapp, lambda: any("corrompu" in d[2] for d in dialogs))
     assert w.check_update_btn.isEnabled()
+
+
+# --------------------------------------------------------------------------- variations
+def test_syntax_help_lists_styles(window_factory):
+    w = window_factory()
+    text = w.syntax_label.text()
+    assert "(angry)" in text and "(asmr)" in text and "(echo)" in text
+
+
+def test_test_tab_with_style(window_factory, qapp, audio_factory, fake_sd, fake_model):
+    w = window_factory()
+    add_voice(w, audio_factory)
+    w.test_voice.setCurrentText("Saumon")
+    w.test_text.setPlainText("(angry) Tu as perdu.")
+    w.test_speak()
+    assert fake_sd.wait_played(1)
+    assert fake_model.inference_calls[-1]["text"] == "Tu as perdu !"
+    assert pump(qapp, lambda: "Test (Saumon, énervée)" in w.events_view.toPlainText())
+
+
+def test_styles_setting_saved(window_factory):
+    w = window_factory()
+    w.s_allow_styles.setChecked(False)
+    w.save_settings()
+    assert w.config["tts"]["allow_styles"] is False
+    assert "(angry)" not in w.syntax_label.text()
+
+
+def test_emotion_samples_added_and_removed(window_factory, qapp, audio_factory):
+    w = window_factory()
+    add_voice(w, audio_factory)
+    w.save_style_samples("Saumon", "fear", [str(audio_factory("peur.wav", seconds=4))])
+    assert pump(qapp, lambda: w.voice_table.item(0, 3).text() == "(fear)")
+    w.save_style_samples("Saumon", "fear", [])
+    assert pump(qapp, lambda: w.voice_table.item(0, 3).text() == "—")
+
+
+def test_emotion_dialog_lists_emotions_only(window_factory, qapp, audio_factory):
+    from saumon_tts.gui import EmotionSamplesDialog
+
+    w = window_factory()
+    v = add_voice(w, audio_factory)
+    dlg = EmotionSamplesDialog(w, v)
+    keys = [dlg.style_combo.itemData(i) for i in range(dlg.style_combo.count())]
+    assert keys == ["angry", "fear", "asmr", "happy", "sad", "surprised", "cry", "shout"]
+
+
+def test_emotions_button_needs_selection(window_factory, dialogs):
+    w = window_factory()
+    w.edit_emotions()
+    assert dialogs[-1][1] == "Émotions"

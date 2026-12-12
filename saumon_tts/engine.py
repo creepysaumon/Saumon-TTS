@@ -10,7 +10,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import accel
+from . import accel, styles as styles_mod
 from .paths import MODELS_DIR
 from .voices import Voice
 
@@ -158,13 +158,48 @@ class TTSEngine:
         self._latents[key] = (gpt, spk)
         return gpt, spk
 
+    def _get_style_latent(self, voice: Voice, style: str):
+        """Latent de ton calculé sur l'extrait d'émotion de la voix (ou None s'il n'y en a pas).
+
+        Le timbre (speaker embedding) reste celui de la voix normale : seul le ton change.
+        """
+        import torch
+
+        samples = voice.style_samples(style)
+        if not samples:
+            return None
+        names = [Path(s).name for s in samples]
+        key = f"{voice.folder}#{style}"
+        cached = self._latents.get(key)
+        if cached is not None and cached[1] == names:
+            return cached[0]
+        path = voice.style_dir(style) / "latents.pt"
+        gpt = None
+        if path.exists():
+            try:
+                data = torch.load(path, map_location=self.device)
+                if data.get("samples") == names:
+                    gpt = data["gpt"].to(self.device)
+            except Exception as exc:
+                log.warning("Cache d'émotion ignoré (%s)", exc)
+        if gpt is None:
+            log.info("Analyse de l'extrait « %s » de la voix « %s »...", style, voice.name)
+            gpt, _ = self._model.get_conditioning_latents(
+                audio_path=samples, gpt_cond_len=30, max_ref_length=60, sound_norm_refs=False
+            )
+            torch.save({"samples": names, "gpt": gpt.cpu()}, path)
+        self._latents[key] = (gpt, names)
+        return gpt
+
     def _fall_back_to_cpu(self, exc: Exception) -> None:
         """Certaines opérations de XTTS manquent sur ROCm, XPU ou Metal : on finit sur le CPU."""
         log.warning(
             "Échec sur %s (%s: %s) : passage sur le processeur.", self.device_label, type(exc).__name__, exc
         )
         self._model = self._model.to("cpu")
-        self._latents = {k: tuple(t.cpu() for t in lat) for k, lat in self._latents.items()}
+        self._latents = {
+            k: tuple(t.cpu() if hasattr(t, "cpu") else t for t in lat) for k, lat in self._latents.items()
+        }
         self.device, self.device_label = "cpu", accel.describe(None, "cpu")
         if self.on_device_change:
             self.on_device_change(self.device_label)
@@ -184,18 +219,40 @@ class TTSEngine:
             self._with_cpu_fallback(lambda: self._get_latents(voice))
 
     def forget_voice(self, voice: Voice) -> None:
-        self._latents.pop(str(voice.folder), None)
+        prefix = str(voice.folder)
+        for key in [k for k in self._latents if k == prefix or k.startswith(prefix + "#")]:
+            self._latents.pop(key, None)
 
     def synthesize(
-        self, text: str, voice: Voice, speed: float = 1.0, temperature: float = 0.7
+        self, text: str, voice: Voice, speed: float = 1.0, temperature: float = 0.7,
+        styles: list[str] | None = None,
     ) -> np.ndarray:
-        """Retourne un signal float32 mono à 24 kHz."""
+        """Retourne un signal float32 mono à 24 kHz. styles : variations ("angry", "echo"...)."""
         with self._lock:
             self.load()
-            return self._with_cpu_fallback(lambda: self._synthesize(text, voice, speed, temperature))
+            audio, with_sample = self._with_cpu_fallback(
+                lambda: self._synthesize(text, voice, speed, temperature, styles or [])
+            )
+        # Le traitement du son se fait hors du verrou : la synthèse suivante peut commencer.
+        if styles:
+            audio = styles_mod.apply_effects(audio, SAMPLE_RATE, styles, with_sample)
+        return audio
 
-    def _synthesize(self, text: str, voice: Voice, speed: float, temperature: float) -> np.ndarray:
+    def _synthesize(
+        self, text: str, voice: Voice, speed: float, temperature: float, styles: list[str]
+    ) -> tuple[np.ndarray, set[str]]:
         gpt, spk = self._get_latents(voice)
+        with_sample: set[str] = set()
+        for style in styles_mod.get_styles(styles):
+            if not style.emotion:
+                continue
+            style_gpt = self._get_style_latent(voice, style.key)
+            if style_gpt is not None:
+                gpt = style_gpt  # une seule émotion peut donner le ton : la première trouvée
+                with_sample.add(style.key)
+                break
+        text = styles_mod.apply_text(text, styles)
+        speed, temperature = styles_mod.generation_params(speed, temperature, styles)
         parts = []
         silence = np.zeros(int(SAMPLE_RATE * 0.15), dtype=np.float32)
         for chunk in split_text(text):
@@ -212,4 +269,4 @@ class TTSEngine:
             if hasattr(wav, "cpu"):
                 wav = wav.cpu().numpy()
             parts.extend([np.asarray(wav, dtype=np.float32), silence])
-        return np.concatenate(parts) if parts else silence
+        return (np.concatenate(parts) if parts else silence), with_sample

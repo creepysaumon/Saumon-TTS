@@ -24,6 +24,7 @@ DEFAULT_CONFIG: dict = {
         "skip_command": "!ttsskip",  # commande (modos/streamer) pour couper la lecture en cours
         "default_voice": "",      # nom de la voix par défaut
         "allow_voice_choice": True,  # autorise la syntaxe "!tts voix: texte"
+        "allow_styles": True,     # autorise les variations "!tts (angry) texte"
         "permission": "everyone",  # everyone | subscriber | vip | moderator | broadcaster
         "max_chars": 200,
         "user_cooldown_s": 15,

@@ -245,3 +245,38 @@ def test_skip_command(proc):
 def test_skip_command_disabled(proc, cfg):
     cfg["tts"]["skip_command"] = ""
     assert not proc.is_skip(msg("", user="machaine"))
+
+
+# --------------------------------------------------------------------------- variations
+def test_style_tag(proc):
+    req, _ = proc.process(msg("!tts (angry) Ce que la voix dit énervé"))
+    assert req.styles == ["angry"] and req.text == "Ce que la voix dit énervé"
+    assert req.voice == "Saumon"
+
+
+def test_style_with_voice_either_order(proc):
+    req, _ = proc.process(msg("!tts (fear) truite: Maman j'ai peur"))
+    assert (req.voice, req.styles, req.text) == ("Truite", ["fear"], "Maman j'ai peur")
+    req, _ = proc.process(msg("!tts truite: (asmr)(echo) chut"))
+    assert (req.voice, req.styles, req.text) == ("Truite", ["asmr", "echo"], "chut")
+
+
+def test_unknown_tag_is_read(proc):
+    req, _ = proc.process(msg("!tts (lol) salut"))
+    assert req.styles == [] and req.text == "(lol) salut"
+
+
+def test_tag_alone_is_ignored(proc):
+    req, _ = proc.process(msg("!tts (angry)"))
+    assert req is None
+
+
+def test_styles_disabled(proc, cfg):
+    cfg["tts"]["allow_styles"] = False
+    req, _ = proc.process(msg("!tts (angry) salut"))
+    assert req.styles == [] and req.text == "(angry) salut"
+
+
+def test_no_style_by_default(proc):
+    req, _ = proc.process(msg("!tts salut"))
+    assert req.styles == []

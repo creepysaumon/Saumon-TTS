@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
     QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget,
 )
 
-from . import __version__, updater
+from . import __version__, styles, updater
 from .audio_io import AUDIO_EXTENSIONS, VIDEO_EXTENSIONS
 from .commands import PERMISSION_LEVELS, CommandProcessor, TTSRequest
 from .config import load_config, save_config
@@ -48,6 +48,7 @@ class Bridge(QObject):
     update_checked = Signal(object, str, bool)  # ReleaseInfo ou None, erreur, demandé par l'utilisateur
     update_progress = Signal(str)
     update_done = Signal(object, str)  # UpdateResult ou None, erreur
+    style_saved = Signal(str, str)  # message, erreur ("" si ok)
 
 
 class QtLogHandler(logging.Handler):
@@ -172,6 +173,54 @@ COMPUTE_CHOICES = (
 )
 
 
+class EmotionSamplesDialog(QDialog):
+    """Ajoute ou retire l'extrait où une voix joue une émotion (colère, peur...)."""
+
+    def __init__(self, parent, voice):
+        super().__init__(parent)
+        self.voice = voice
+        self.setWindowTitle(f"Émotions de « {voice.name} »")
+        self.choice: tuple[str, str, list[str]] | None = None  # (action, émotion, fichiers)
+        self.style_combo = QComboBox()
+        done = set(voice.styles_with_samples())
+        for st in styles.STYLES.values():
+            if st.emotion:
+                mark = "  ✓ extrait ajouté" if st.key in done else ""
+                self.style_combo.addItem(f"({st.key}) {st.label}{mark}", st.key)
+        info = QLabel(
+            "Pour qu'une émotion sonne vraiment naturelle, ajoute un extrait de 6 à 15 s "
+            "où cette même voix la joue (crier de colère, chuchoter, trembler de peur...). "
+            "Le modèle imitera ce ton en gardant le timbre de la voix. Sans extrait, "
+            "l'émotion est imitée par des réglages et des effets sonores."
+        )
+        info.setWordWrap(True)
+        add_btn = QPushButton("🎭 Ajouter / remplacer l'extrait...")
+        add_btn.clicked.connect(self._add)
+        rm_btn = QPushButton("Retirer l'extrait")
+        rm_btn.clicked.connect(self._remove)
+        close = QDialogButtonBox(QDialogButtonBox.Close)
+        close.rejected.connect(self.reject)
+        lay = QVBoxLayout(self)
+        lay.addWidget(info)
+        lay.addWidget(self.style_combo)
+        row = QHBoxLayout()
+        row.addWidget(add_btn)
+        row.addWidget(rm_btn)
+        lay.addLayout(row)
+        lay.addWidget(close)
+
+    def _add(self):
+        exts = " ".join(f"*.{e}" for e in AUDIO_EXTENSIONS + VIDEO_EXTENSIONS)
+        files, _ = QFileDialog.getOpenFileNames(self, "Extrait de l'émotion", "", f"Audio ou vidéo ({exts})")
+        if files:
+            self.choice = ("add", self.style_combo.currentData(), files)
+            self.accept()
+
+    def _remove(self):
+        self.choice = ("remove", self.style_combo.currentData(), [])
+        self.accept()
+
+
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -230,6 +279,7 @@ class MainWindow(QMainWindow):
         self.bridge.update_checked.connect(self._on_update_checked)
         self.bridge.update_progress.connect(self._on_update_progress)
         self.bridge.update_done.connect(self._on_update_done)
+        self.bridge.style_saved.connect(self._on_style_saved)
 
         self._refresh_voices()
         if self.config["model"].get("license_accepted"):
@@ -307,8 +357,8 @@ class MainWindow(QMainWindow):
 
     def _build_voices_tab(self) -> QWidget:
         w = QWidget()
-        self.voice_table = QTableWidget(0, 3)
-        self.voice_table.setHorizontalHeaderLabels(["Nom", "Langue", "Durée des extraits"])
+        self.voice_table = QTableWidget(0, 4)
+        self.voice_table.setHorizontalHeaderLabels(["Nom", "Langue", "Durée des extraits", "Émotions"])
         self.voice_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.voice_table.setSelectionBehavior(QTableWidget.SelectRows)
         self.voice_table.setEditTriggers(QTableWidget.NoEditTriggers)
@@ -319,10 +369,13 @@ class MainWindow(QMainWindow):
         del_btn.clicked.connect(self.delete_voice)
         default_btn = QPushButton("Définir par défaut")
         default_btn.clicked.connect(self.set_default_voice)
+        emotion_btn = QPushButton("🎭 Émotions...")
+        emotion_btn.setToolTip("Ajouter un extrait où la voix est énervée, a peur, chuchote...")
+        emotion_btn.clicked.connect(self.edit_emotions)
         self.voice_busy = QLabel("")
 
         row = QHBoxLayout()
-        for b in (new_btn, default_btn, del_btn):
+        for b in (new_btn, emotion_btn, default_btn, del_btn):
             row.addWidget(b)
         row.addStretch()
         row.addWidget(self.voice_busy)
@@ -341,6 +394,7 @@ class MainWindow(QMainWindow):
         w = QWidget()
         self.test_voice = QComboBox()
         self.test_text = QPlainTextEdit("Salut le chat ! Ceci est un test de Saumon TTS.")
+        self.test_text.setPlaceholderText("Tu peux commencer par une variation, ex. (angry) ou (asmr)")
         play = QPushButton("▶ Lire")
         play.clicked.connect(self.test_speak)
         sim = QLineEdit()
@@ -364,6 +418,8 @@ class MainWindow(QMainWindow):
         self.s_default_voice = QComboBox()
         self.s_allow_choice = QCheckBox("Les viewers peuvent choisir la voix (« !tts voix: texte »)")
         self.s_allow_choice.setChecked(t.get("allow_voice_choice", True))
+        self.s_allow_styles = QCheckBox("Variations de voix (« !tts (angry) texte », (asmr), (robot)...)")
+        self.s_allow_styles.setChecked(t.get("allow_styles", True))
         self.s_permission = QComboBox()
         for key, label in PERMISSION_LEVELS.items():
             self.s_permission.addItem(label, key)
@@ -409,6 +465,7 @@ class MainWindow(QMainWindow):
         f1.addRow("Commande pour passer (modos)", self.s_skip)
         f1.addRow("Voix par défaut", self.s_default_voice)
         f1.addRow("", self.s_allow_choice)
+        f1.addRow("", self.s_allow_styles)
         f1.addRow("Qui peut l'utiliser", self.s_permission)
         f1.addRow("Longueur max. (caractères)", self.s_max_chars)
         f1.addRow("Délai par viewer", self.s_cooldown)
@@ -516,6 +573,8 @@ class MainWindow(QMainWindow):
             self.voice_table.setItem(r, 0, QTableWidgetItem(name))
             self.voice_table.setItem(r, 1, QTableWidgetItem(LANGUAGES.get(v.language, v.language)))
             self.voice_table.setItem(r, 2, QTableWidgetItem(f"{v.duration:.0f} s, {len(v.samples)} fichier(s)"))
+            emo = ", ".join(f"({k})" for k in v.styles_with_samples()) or "—"
+            self.voice_table.setItem(r, 3, QTableWidgetItem(emo))
             self.voice_table.item(r, 0).setData(Qt.UserRole, v.name)
         names = [v.name for v in voices]
         for combo, current in ((self.test_voice, self.test_voice.currentText()), (self.s_default_voice, default)):
@@ -588,6 +647,50 @@ class MainWindow(QMainWindow):
             save_config(self.config)
         self._refresh_voices()
 
+    def edit_emotions(self):
+        name = self._selected_voice()
+        voice = self.library.get(name) if name else None
+        if voice is None:
+            QMessageBox.information(self, "Émotions", "Sélectionne d'abord une voix dans la liste.")
+            return
+        dlg = EmotionSamplesDialog(self, voice)
+        if dlg.exec() != QDialog.Accepted or not dlg.choice:
+            return
+        action, style, files = dlg.choice
+        self.save_style_samples(voice.name, style, files if action == "add" else [])
+
+    def save_style_samples(self, name: str, style: str, files: list[str]):
+        """files vide = retire l'extrait. Le travail se fait dans un thread."""
+        voice = self.library.get(name)
+        if voice is None:
+            return
+        if not files:
+            self.library.remove_style_samples(name, style)
+            self.engine.forget_voice(voice)
+            self.bridge.style_saved.emit(f"Extrait ({style}) retiré de « {name} »", "")
+            return
+        self.voice_busy.setText(f"Ajout de l'extrait ({style})...")
+
+        def work():
+            try:
+                total = self.library.set_style_samples(name, style, files)
+                self.engine.forget_voice(voice)
+                self.bridge.style_saved.emit(f"Extrait ({style}) ajouté à « {name} » ({total:.0f} s)", "")
+            except Exception as exc:
+                log.exception("Ajout de l'extrait impossible")
+                self.bridge.style_saved.emit("", str(exc) or type(exc).__name__)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _on_style_saved(self, message: str, error: str):
+        self.voice_busy.setText("")
+        if error:
+            QMessageBox.warning(self, "Extrait non ajouté", error)
+        else:
+            log.info(message)
+            self.statusBar().showMessage(message, 6000)
+        self._refresh_voices()
+
     def set_default_voice(self):
         name = self._selected_voice()
         if name:
@@ -604,7 +707,9 @@ class MainWindow(QMainWindow):
             return
         if text and self.ensure_license():
             self.load_model_async()
-            self.queue.add(TTSRequest("test", "Test", voice, text))
+            found, text = styles.parse_styles(text)
+            if text:
+                self.queue.add(TTSRequest("test", "Test", voice, text, found))
 
     def _simulate_chat(self, text: str):
         channel = self.channel_edit.text().strip().lower() or "moi"
@@ -679,6 +784,11 @@ class MainWindow(QMainWindow):
         txt = f"Syntaxe dans le chat : <b>{cmd} ton message</b> (voix par défaut)"
         if self.config["tts"].get("allow_voice_choice", True):
             txt += f" ou <b>{cmd} {example}: ton message</b>"
+        if self.config["tts"].get("allow_styles", True):
+            emotions = " ".join(f"({s.key})" for s in styles.STYLES.values() if s.emotion)
+            effects = " ".join(f"({s.key})" for s in styles.STYLES.values() if not s.emotion)
+            txt += (f"<br>Variations : <b>{cmd} (angry) ton message</b>, cumulables, ex. (fear)(echo)"
+                    f"<br>Émotions : {emotions}<br>Effets : {effects}")
         if names:
             txt += "<br>Voix disponibles : " + ", ".join(names)
         self.syntax_label.setText(txt)
@@ -694,6 +804,7 @@ class MainWindow(QMainWindow):
         t["skip_command"] = self.s_skip.text().strip()
         t["default_voice"] = self.s_default_voice.currentText()
         t["allow_voice_choice"] = self.s_allow_choice.isChecked()
+        t["allow_styles"] = self.s_allow_styles.isChecked()
         t["permission"] = self.s_permission.currentData()
         t["max_chars"] = self.s_max_chars.value()
         t["user_cooldown_s"] = self.s_cooldown.value()

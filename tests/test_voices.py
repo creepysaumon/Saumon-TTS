@@ -156,3 +156,29 @@ def test_corrupted_meta_is_skipped(library, voice):
     (library.root / "cassee").mkdir()
     (library.root / "cassee" / "meta.json").write_text("{oups", encoding="utf-8")
     assert library.names() == ["Saumon"]
+
+
+# --------------------------------------------------------------------------- extraits d'émotion
+def test_style_samples_roundtrip(library, voice, audio_factory):
+    assert voice.styles_with_samples() == []
+    total = library.set_style_samples("Saumon", "fear", [str(audio_factory("peur.mp3", seconds=4))])
+    assert total > 3
+    v = library.get("Saumon")
+    assert v.styles_with_samples() == ["fear"] and len(v.style_samples("fear")) == 1
+    library.set_style_samples("Saumon", "fear", [str(audio_factory("a.wav", seconds=3)),
+                                                 str(audio_factory("b.wav", seconds=3))])
+    assert len(v.style_samples("fear")) == 2  # remplacé, pas ajouté
+    library.remove_style_samples("Saumon", "fear")
+    assert v.styles_with_samples() == []
+
+
+def test_style_sample_too_short_keeps_old(library, voice, audio_factory):
+    library.set_style_samples("Saumon", "angry", [str(audio_factory("ok.wav", seconds=4))])
+    with pytest.raises(ValueError, match="trop court"):
+        library.set_style_samples("Saumon", "angry", [str(audio_factory("court.wav", seconds=1))])
+    assert len(library.get("Saumon").style_samples("angry")) == 1
+
+
+def test_style_samples_unknown_voice(library):
+    with pytest.raises(ValueError):
+        library.set_style_samples("Inconnue", "angry", ["x.wav"])

@@ -12,6 +12,7 @@ import numpy as np
 
 from .commands import TTSRequest
 from .engine import SAMPLE_RATE, TTSEngine
+from .styles import describe
 from .voices import VoiceLibrary
 
 log = logging.getLogger(__name__)
@@ -27,6 +28,11 @@ def list_output_devices() -> list[tuple[int, str]]:
             api = hostapis[dev["hostapi"]]["name"]
             devices.append((idx, f"{dev['name']} ({api})"))
     return devices
+
+
+def _label(req: TTSRequest) -> str:
+    extra = describe(req.styles)
+    return f"{req.voice}, {extra}" if extra else req.voice
 
 
 class SpeechQueue:
@@ -59,7 +65,7 @@ class SpeechQueue:
             self.on_event("info", f"File pleine, message de {req.display_name} ignoré")
             return False
         self._requests.put(req)
-        self.on_event("info", f"En file ({req.voice}) {req.display_name} : {req.text}")
+        self.on_event("info", f"En file ({_label(req)}) {req.display_name} : {req.text}")
         return True
 
     def skip(self) -> None:
@@ -100,6 +106,7 @@ class SpeechQueue:
                     voice,
                     speed=float(audio_cfg.get("speed", 1.0)),
                     temperature=float(audio_cfg.get("temperature", 0.7)),
+                    styles=req.styles,
                 )
             except Exception as exc:
                 log.exception("Synthèse impossible")
@@ -124,7 +131,7 @@ class SpeechQueue:
             volume = max(0.0, min(1.5, float(audio_cfg.get("volume", 0.9))))
             device = audio_cfg.get("output_device")
             self._skip.clear()
-            self.on_event("speaking", f"{req.display_name} ({req.voice}) : {req.text}")
+            self.on_event("speaking", f"{req.display_name} ({_label(req)}) : {req.text}")
             try:
                 sd.play(np.clip(audio * volume, -1, 1), SAMPLE_RATE, device=device)
                 stream = sd.get_stream()
