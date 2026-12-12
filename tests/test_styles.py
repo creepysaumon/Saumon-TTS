@@ -202,7 +202,7 @@ def test_classify_voice_and_lang():
     assert styles.classify("vox:Bob") == ("voice", "Bob")
     assert styles.classify("voix: Bob l'Éponge") == ("voice", "Bob l'Éponge")
     assert styles.classify("lang:anglais") == ("lang", "en")
-    assert styles.classify("langue:klingon") is None
+    assert styles.classify("langue:klingon") == ("lang", "")  # inconnue : retirée, jamais lue
     assert styles.classify("lol:mdr") is None
 
 

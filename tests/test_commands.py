@@ -349,7 +349,7 @@ def test_vox_and_lang_tags(proc):
 
 def test_unknown_voice_or_lang_not_read(proc):
     req, _ = proc.process(msg("!tts (vox:inconnue) salut (lang:klingon) ça va"))
-    assert req.text == "salut (lang:klingon) ça va"  # langue inconnue : parenthèse ordinaire, lue
+    assert req.text == "salut ça va"
     req, _ = proc.process(msg("!tts (vox:inconnue) salut"))
     assert req.text == "salut"
 

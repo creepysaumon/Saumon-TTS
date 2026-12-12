@@ -439,8 +439,7 @@ def classify(word: str) -> tuple[str, str] | None:
         if key in _VOICE_KEYS:
             return "voice", value
         if key in _LANG_KEYS:
-            code = find_language(value)
-            return ("lang", code) if code else None
+            return "lang", find_language(value) or ""  # "" : langue inconnue, balise retirée
         return None
     w = _norm(word)
     if w in _NORMAL:
@@ -506,6 +505,8 @@ def normalize_inline(text: str, resolve_voice=None) -> str:
                 return " "
             key = f"vox:{name}"
         elif kind == "lang":
+            if not key:
+                return " "
             key = f"lang:{key}"
         counts["all"] += 1
         if kind == "sound":
@@ -577,7 +578,7 @@ def segments(text: str, initial=()) -> list[Segment]:
             voice = key
             continue
         if kind == "lang":
-            lang = key
+            lang = key or lang
             continue
         if not in_group:
             current = []
