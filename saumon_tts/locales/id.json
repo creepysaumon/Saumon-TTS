@@ -38,7 +38,6 @@
  "Rechercher une mise à jour...": "Periksa pembaruan...",
  "Quitter": "Keluar",
  "nom de ta chaîne Twitch": "nama channel Twitch-mu",
- "Se connecter au chat": "Hubungkan ke chat",
  "Déconnecté": "Terputus",
  "Se connecter au démarrage": "Hubungkan saat mulai",
  "En attente : {count}": "Menunggu: {count}",
@@ -82,7 +81,6 @@
  "Modèle : chargement (premier lancement : téléchargement)...": "Model: memuat (peluncuran pertama: mengunduh)...",
  "Création de « {name} »...": "Membuat \"{name}\"...",
  "Ajout de l'extrait ({style})...": "Menambahkan potongan ({style})...",
- "Se déconnecter": "Putuskan",
  "nomdelavoix": "namasuara",
  "Version installée : {version} — nouvelle version {new} disponible": "Versi terpasang: {version} — versi baru {new} tersedia",
  "Version {new} installée : redémarre Saumon-TTS pour l'utiliser": "Versi {new} terpasang: mulai ulang Saumon-TTS untuk memakainya",
@@ -263,5 +261,14 @@
  "Live YouTube terminé": "Live YouTube sudah selesai",
  "Sauvegarde": "Cadangan",
  "Tes réglages, tes voix et tes sons sont tous dans le dossier config. Copie-le pour tout sauvegarder, remets-le pour tout retrouver.": "Pengaturan, suara, dan efek suaramu semuanya ada di folder config. Salin folder itu untuk mencadangkan semuanya, kembalikan untuk memulihkan semuanya.",
- "Ouvrir le dossier config": "Buka folder config"
+ "Ouvrir le dossier config": "Buka folder config",
+ "Tout connecter": "Hubungkan semua",
+ "Tout déconnecter": "Putuskan semua",
+ "Connecter": "Hubungkan",
+ "Déconnecter": "Putuskan",
+ "connecté": "terhubung",
+ "connexion en cours / en attente du live": "menghubungkan / menunggu live",
+ "déconnecté": "terputus",
+ "chaîne non remplie": "kanal belum diisi",
+ "Impossible de supprimer complètement la voix « {name} » : {path} est peut-être ouvert dans un autre programme. Ferme-le puis réessaie.": "Suara \"{name}\" tidak bisa dihapus sepenuhnya: {path} mungkin sedang dibuka di program lain. Tutup lalu coba lagi."
 }

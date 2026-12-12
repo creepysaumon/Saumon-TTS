@@ -38,7 +38,6 @@
  "Rechercher une mise à jour...": "Buscar actualizaciones...",
  "Quitter": "Salir",
  "nom de ta chaîne Twitch": "nombre de tu canal de Twitch",
- "Se connecter au chat": "Conectarse al chat",
  "Déconnecté": "Desconectado",
  "Se connecter au démarrage": "Conectarse al iniciar",
  "En attente : {count}": "En espera: {count}",
@@ -82,7 +81,6 @@
  "Modèle : chargement (premier lancement : téléchargement)...": "Modelo: cargando (primer inicio: descargando)...",
  "Création de « {name} »...": "Creando «{name}»...",
  "Ajout de l'extrait ({style})...": "Añadiendo el fragmento ({style})...",
- "Se déconnecter": "Desconectarse",
  "nomdelavoix": "nombredelavoz",
  "Version installée : {version} — nouvelle version {new} disponible": "Versión instalada: {version} — nueva versión {new} disponible",
  "Version {new} installée : redémarre Saumon-TTS pour l'utiliser": "Versión {new} instalada: reinicia Saumon-TTS para usarla",
@@ -263,5 +261,14 @@
  "Live YouTube terminé": "Directo de YouTube terminado",
  "Sauvegarde": "Copia de seguridad",
  "Tes réglages, tes voix et tes sons sont tous dans le dossier config. Copie-le pour tout sauvegarder, remets-le pour tout retrouver.": "Tus ajustes, voces y sonidos están todos en la carpeta config. Cópiala para guardarlo todo y vuelve a ponerla para recuperarlo todo.",
- "Ouvrir le dossier config": "Abrir la carpeta config"
+ "Ouvrir le dossier config": "Abrir la carpeta config",
+ "Tout connecter": "Conectar todo",
+ "Tout déconnecter": "Desconectar todo",
+ "Connecter": "Conectar",
+ "Déconnecter": "Desconectar",
+ "connecté": "conectado",
+ "connexion en cours / en attente du live": "conectando / esperando el directo",
+ "déconnecté": "desconectado",
+ "chaîne non remplie": "canal sin rellenar",
+ "Impossible de supprimer complètement la voix « {name} » : {path} est peut-être ouvert dans un autre programme. Ferme-le puis réessaie.": "No se pudo borrar por completo la voz «{name}»: {path} puede estar abierto en otro programa. Ciérralo y vuelve a intentarlo."
 }

@@ -21,7 +21,7 @@ import uuid
 
 import websocket  # websocket-client
 
-from .chat_base import BROWSER_UA, ChatClientBase, http_json, make_message, ssl_context
+from .chat_base import CONNECTED, BROWSER_UA, ChatClientBase, http_json, make_message, ssl_context
 from .i18n import tr
 
 log = logging.getLogger(__name__)
@@ -191,7 +191,7 @@ class KickChatClient(ChatClientBase):
         if frame.get("id") == 1:  # connecté : abonnement au salon
             ws.send(json.dumps({"id": 2, "subscribe": {"channel": f"chatrooms.{room}.v2"}}))
         elif frame.get("id") == 2:
-            self.on_status(tr("Connecté à {channel}", channel=self.channel))
+            self._status(tr("Connecté à {channel}", channel=self.channel), CONNECTED)
         push = frame.get("push") or {}
         if "disconnect" in push:
             raise ConnectionError(f"Kick a fermé la connexion : {push['disconnect']}")

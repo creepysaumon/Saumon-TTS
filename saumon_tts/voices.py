@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
+import stat
+import sys
 import time
 import unicodedata
 from dataclasses import asdict, dataclass, field
@@ -23,6 +26,42 @@ LANGUAGES = {
 }
 
 MIN_TOTAL_SECONDS = 6.0
+
+
+def remove_tree(path: Path, attempts: int = 5) -> bool:
+    """Supprime un dossier pour de bon. Retourne True s'il n'existe plus.
+
+    Sous Windows, un fichier en lecture seule ou encore ouvert un court instant
+    (antivirus, indexation, lecture en cours) fait échouer shutil.rmtree : on
+    retire l'attribut lecture seule et on réessaie plusieurs fois.
+    """
+    path = Path(path)
+
+    def make_writable(func, p, _exc):
+        try:
+            os.chmod(p, stat.S_IWRITE | stat.S_IREAD)
+            func(p)
+        except OSError:
+            pass
+
+    for i in range(attempts):
+        if not path.exists():
+            return True
+        try:
+            if path.is_dir() and not path.is_symlink():
+                if sys.version_info >= (3, 12):
+                    shutil.rmtree(path, onexc=make_writable)
+                else:
+                    shutil.rmtree(path, onerror=make_writable)
+            else:
+                os.chmod(path, stat.S_IWRITE | stat.S_IREAD)
+                path.unlink()
+        except OSError:
+            pass
+        if not path.exists():
+            return True
+        time.sleep(0.1 * (i + 1))
+    return not path.exists()
 
 
 def slugify(name: str) -> str:
@@ -72,9 +111,14 @@ class Voice:
 
 
 class VoiceLibrary:
-    def __init__(self, root: Path = VOICES_DIR):
-        self.root = root
+    def __init__(self, root: Path = VOICES_DIR, legacy_root: Path | None = None):
+        self.root = Path(root)
         self.root.mkdir(parents=True, exist_ok=True)
+        # Ancien emplacement des voix (≤ 0.2.0) : data/voices/, à côté de config/.
+        # Une copie restée là serait remise dans config/ au lancement suivant.
+        if legacy_root is None and self.root.parent.name == "config":
+            legacy_root = self.root.parent.parent / "data" / "voices"
+        self.legacy_root = Path(legacy_root) if legacy_root else None
 
     def list(self) -> list[Voice]:
         voices = []
@@ -112,6 +156,8 @@ class VoiceLibrary:
             raise ValueError(tr("Une voix « {name} » existe déjà.", name=name))
 
         folder = self.root / slugify(name)
+        if folder.exists() and not (folder / "meta.json").exists():
+            remove_tree(folder)  # reste d'une voix supprimée : on repart de zéro
         n = 2
         while folder.exists():
             folder = self.root / f"{slugify(name)}_{n}"
@@ -134,10 +180,46 @@ class VoiceLibrary:
             raise
         return voice
 
+    def _leftovers(self, name: str, folder: Path | None) -> list[Path]:
+        """Tout ce qui appartient à cette voix : son dossier, ses dossiers temporaires,
+        un doublon de même nom et l'ancienne copie dans data/voices/."""
+        key = slugify(name)
+        found: list[Path] = []
+        for root in (self.root, self.legacy_root):
+            if root is None or not root.is_dir():
+                continue
+            for d in root.iterdir():
+                if not d.is_dir():
+                    continue
+                base = d.name[:-4] if d.name.endswith(".tmp") else d.name
+                same_folder = folder is not None and base == folder.name
+                same_name = False
+                meta = d / "meta.json"
+                if meta.is_file():
+                    try:
+                        same_name = slugify(json.loads(meta.read_text(encoding="utf-8")).get("name", "")) == key
+                    except (OSError, ValueError, AttributeError):
+                        pass
+                elif base == key or re.fullmatch(re.escape(key) + r"_\d+", base):
+                    same_name = True  # dossier sans meta.json : reste d'une suppression ratée
+                if same_folder or same_name:
+                    found.append(d)
+        return found
+
     def delete(self, name: str) -> None:
+        """Supprime la voix et absolument tout ce qui la concerne sur le disque.
+
+        Après ça, une nouvelle voix du même nom peut être créée tout de suite. Lève
+        OSError si un fichier n'a pas pu être supprimé (fichier ouvert ailleurs...).
+        """
         v = self.get(name)
-        if v and v.folder and v.folder.parent == self.root:
-            shutil.rmtree(v.folder, ignore_errors=True)
+        folder = v.folder if v else None
+        failed = [d for d in self._leftovers(v.name if v else name, folder) if not remove_tree(d)]
+        if failed:
+            raise OSError(tr(
+                "Impossible de supprimer complètement la voix « {name} » : {path} est peut-être "
+                "ouvert dans un autre programme. Ferme-le puis réessaie.",
+                name=name, path=failed[0]))
 
     def set_style_samples(self, name: str, style: str, files: list[str]) -> float:
         """Remplace les extraits d'émotion d'une voix. Retourne la durée totale."""

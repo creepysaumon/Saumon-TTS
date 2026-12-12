@@ -134,8 +134,9 @@ def test_bad_file_is_cleaned_up(library, tmp_path):
 def test_slug_collision_gets_new_folder(library, audio_factory):
     a = library.create("Ça va", [str(audio_factory())], "fr", consent=True)
     # même dossier "ca_va" mais nom différent ? impossible via get (même slug) :
-    # on simule un dossier déjà présent
+    # on simule un dossier déjà pris par une autre voix
     (library.root / "truite").mkdir()
+    (library.root / "truite" / "meta.json").write_text(json.dumps({"name": "Autre"}))
     b = library.create("Truite", [str(audio_factory())], "fr", consent=True)
     assert a.folder.name == "ca_va" and b.folder.name == "truite_2"
 
@@ -182,3 +183,79 @@ def test_style_sample_too_short_keeps_old(library, voice, audio_factory):
 def test_style_samples_unknown_voice(library):
     with pytest.raises(ValueError):
         library.set_style_samples("Inconnue", "angry", ["x.wav"])
+
+
+# --------------------------------------------------------------------------- suppression complète
+def test_delete_leaves_nothing_and_name_is_reusable(tmp_path, audio_factory, engine, fake_model):
+    """Après suppression, rien ne reste : on recrée la voix sous le même nom, sans la renommer."""
+    root = tmp_path / "home" / "config" / "voices"
+    legacy = tmp_path / "home" / "data" / "voices"
+    library = VoiceLibrary(root)
+    assert library.legacy_root == legacy
+    v = library.create("Saumon", [str(audio_factory())], "fr", consent=True)
+    engine.prepare_voice(v)
+    assert v.latents_path.exists()
+    library.set_style_samples("Saumon", "angry", [str(audio_factory("colere.wav", seconds=3.0))])
+    (root / "saumon" / "styles" / "angry" / "latents.pt").write_bytes(b"cache")
+    (root / "saumon.tmp").mkdir()                    # reste d'une opération interrompue
+    (legacy / "saumon").mkdir(parents=True)          # ancienne copie (≤ 0.2.0)
+    (legacy / "saumon" / "meta.json").write_text(json.dumps({"name": "Saumon"}))
+
+    engine.forget_voice(v)
+    library.delete("SAUMON")
+    assert sorted(p.name for p in root.iterdir()) == []
+    assert not (legacy / "saumon").exists()
+    assert library.names() == [] and engine._latents == {}
+
+    calls = len(fake_model.latent_calls)
+    v2 = library.create("Saumon", [str(audio_factory("autre.wav", seconds=7.0))], "fr", consent=True)
+    assert v2.folder == root / "saumon"              # même dossier, pas de « saumon_2 »
+    assert v2.styles_with_samples() == [] and not v2.latents_path.exists()
+    engine.prepare_voice(v2)
+    assert len(fake_model.latent_calls) == calls + 1  # nouvelle analyse, pas l'ancien cache
+
+
+def test_delete_also_removes_same_name_duplicates(library, audio_factory):
+    library.create("Saumon", [str(audio_factory())], "fr", consent=True)
+    dup = library.root / "saumon_2"
+    dup.mkdir()
+    (dup / "meta.json").write_text(json.dumps({"name": "saumon"}))
+    other = library.create("Saumon fumé", [str(audio_factory())], "fr", consent=True)
+    library.delete("Saumon")
+    assert not dup.exists() and not (library.root / "saumon").exists()
+    assert library.names() == ["Saumon fumé"] and other.folder.exists()
+
+
+def test_leftover_folder_without_meta_is_reused(library, audio_factory):
+    stale = library.root / "saumon"
+    stale.mkdir()
+    (stale / "latents.pt").write_bytes(b"vieux cache")
+    (stale / "sample_01.wav").write_bytes(b"vieux")
+    v = library.create("Saumon", [str(audio_factory())], "fr", consent=True)
+    assert v.folder == stale
+    assert sorted(p.name for p in stale.iterdir()) == ["meta.json", "sample_01.wav"]
+
+
+def test_delete_read_only_files(library, audio_factory):
+    import os
+    import stat
+
+    v = library.create("Saumon", [str(audio_factory())], "fr", consent=True)
+    for f in v.folder.iterdir():
+        os.chmod(f, stat.S_IREAD)
+    library.delete("Saumon")
+    assert not v.folder.exists()
+
+
+def test_delete_reports_what_could_not_be_removed(library, audio_factory, monkeypatch):
+    import saumon_tts.voices as voices_mod
+
+    library.create("Saumon", [str(audio_factory())], "fr", consent=True)
+    monkeypatch.setattr(voices_mod, "remove_tree", lambda path: False)
+    with pytest.raises(OSError, match="Saumon"):
+        library.delete("Saumon")
+
+
+def test_delete_unknown_voice_is_harmless(library):
+    library.delete("Inconnue")
+    assert library.names() == []

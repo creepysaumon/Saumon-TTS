@@ -38,7 +38,6 @@
  "Rechercher une mise à jour...": "检查更新...",
  "Quitter": "退出",
  "nom de ta chaîne Twitch": "你的 Twitch 频道名",
- "Se connecter au chat": "连接聊天室",
  "Déconnecté": "未连接",
  "Se connecter au démarrage": "启动时自动连接",
  "En attente : {count}": "等待中：{count}",
@@ -82,7 +81,6 @@
  "Modèle : chargement (premier lancement : téléchargement)...": "模型：加载中（首次启动：正在下载）...",
  "Création de « {name} »...": "正在创建“{name}”...",
  "Ajout de l'extrait ({style})...": "正在添加片段（{style}）...",
- "Se déconnecter": "断开连接",
  "nomdelavoix": "声音名",
  "Version installée : {version} — nouvelle version {new} disponible": "已安装版本：{version} — 新版本 {new} 可用",
  "Version {new} installée : redémarre Saumon-TTS pour l'utiliser": "版本 {new} 已安装：重启 Saumon-TTS 即可使用",
@@ -263,5 +261,14 @@
  "Live YouTube terminé": "YouTube 直播已结束",
  "Sauvegarde": "备份",
  "Tes réglages, tes voix et tes sons sont tous dans le dossier config. Copie-le pour tout sauvegarder, remets-le pour tout retrouver.": "你的设置、声音和音效都在 config 文件夹中。复制它即可备份全部内容，放回去即可全部恢复。",
- "Ouvrir le dossier config": "打开 config 文件夹"
+ "Ouvrir le dossier config": "打开 config 文件夹",
+ "Tout connecter": "全部连接",
+ "Tout déconnecter": "全部断开",
+ "Connecter": "连接",
+ "Déconnecter": "断开",
+ "connecté": "已连接",
+ "connexion en cours / en attente du live": "正在连接 / 等待直播",
+ "déconnecté": "已断开",
+ "chaîne non remplie": "未填写频道",
+ "Impossible de supprimer complètement la voix « {name} » : {path} est peut-être ouvert dans un autre programme. Ferme-le puis réessaie.": "无法完全删除语音“{name}”：{path} 可能正被其他程序打开。请关闭后重试。"
 }

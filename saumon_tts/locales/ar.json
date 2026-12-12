@@ -38,7 +38,6 @@
  "Rechercher une mise à jour...": "البحث عن تحديث...",
  "Quitter": "خروج",
  "nom de ta chaîne Twitch": "اسم قناتك على Twitch",
- "Se connecter au chat": "الاتصال بالدردشة",
  "Déconnecté": "غير متصل",
  "Se connecter au démarrage": "الاتصال عند بدء التشغيل",
  "En attente : {count}": "في الانتظار: {count}",
@@ -82,7 +81,6 @@
  "Modèle : chargement (premier lancement : téléchargement)...": "النموذج: جارٍ التحميل (التشغيل الأول: جارٍ التنزيل)...",
  "Création de « {name} »...": "جارٍ إنشاء «{name}»...",
  "Ajout de l'extrait ({style})...": "جارٍ إضافة المقطع ({style})...",
- "Se déconnecter": "قطع الاتصال",
  "nomdelavoix": "اسم_الصوت",
  "Version installée : {version} — nouvelle version {new} disponible": "الإصدار المثبّت: {version} — يتوفر إصدار جديد {new}",
  "Version {new} installée : redémarre Saumon-TTS pour l'utiliser": "تم تثبيت الإصدار {new}: أعد تشغيل Saumon-TTS لاستخدامه",
@@ -263,5 +261,14 @@
  "Live YouTube terminé": "انتهى بث YouTube",
  "Sauvegarde": "النسخ الاحتياطي",
  "Tes réglages, tes voix et tes sons sont tous dans le dossier config. Copie-le pour tout sauvegarder, remets-le pour tout retrouver.": "إعداداتك وأصواتك ومؤثراتك الصوتية كلها في مجلد config. انسخه لحفظ كل شيء، وأعده لاستعادة كل شيء.",
- "Ouvrir le dossier config": "فتح مجلد config"
+ "Ouvrir le dossier config": "فتح مجلد config",
+ "Tout connecter": "اتصال الكل",
+ "Tout déconnecter": "قطع اتصال الكل",
+ "Connecter": "اتصال",
+ "Déconnecter": "قطع الاتصال",
+ "connecté": "متصل",
+ "connexion en cours / en attente du live": "جارٍ الاتصال / في انتظار البث",
+ "déconnecté": "غير متصل",
+ "chaîne non remplie": "القناة غير محددة",
+ "Impossible de supprimer complètement la voix « {name} » : {path} est peut-être ouvert dans un autre programme. Ferme-le puis réessaie.": "تعذّر حذف الصوت «{name}» بالكامل: قد يكون {path} مفتوحًا في برنامج آخر. أغلقه ثم أعد المحاولة."
 }

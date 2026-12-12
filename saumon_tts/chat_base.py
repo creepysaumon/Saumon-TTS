@@ -17,7 +17,7 @@ import urllib.request
 from typing import Callable
 
 from .i18n import tr
-from .twitch_chat import ChatMessage
+from .twitch_chat import CONNECTED, CONNECTING, DISCONNECTED, WAITING, ChatMessage  # noqa: F401
 
 log = logging.getLogger(__name__)
 
@@ -77,6 +77,12 @@ class ChatClientBase:
         self.on_status = on_status or (lambda s: None)
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
+        self.state = DISCONNECTED
+
+    def _status(self, text: str, state: str) -> None:
+        """Change l'état (pastille de l'interface) puis prévient avec le texte."""
+        self.state = state
+        self.on_status(text)
 
     @staticmethod
     def normalize(channel: str) -> str:
@@ -97,7 +103,7 @@ class ChatClientBase:
             log.debug("interruption du chat %s", self.label, exc_info=True)
         if self._thread:
             self._thread.join(timeout=3)
-        self.on_status(tr("Déconnecté"))
+        self._status(tr("Déconnecté"), DISCONNECTED)
 
     @property
     def running(self) -> bool:
@@ -116,13 +122,13 @@ class ChatClientBase:
         while not self._stop.is_set():
             wait = None
             try:
-                self.on_status(tr("Connexion..."))
+                self._status(tr("Connexion..."), CONNECTING)
                 self._connect_and_listen()
                 backoff = 1.0
             except OfflineError as exc:
                 wait = self.offline_retry_s
-                self.on_status(tr("{reason} : nouvel essai dans {seconds} s",
-                                  reason=str(exc) or tr("Pas en live"), seconds=f"{wait:.0f}"))
+                self._status(tr("{reason} : nouvel essai dans {seconds} s",
+                                reason=str(exc) or tr("Pas en live"), seconds=f"{wait:.0f}"), WAITING)
             except Exception as exc:  # réseau, format inattendu, blocage...
                 if self._stop.is_set():
                     break
@@ -132,7 +138,7 @@ class ChatClientBase:
             if wait is None:
                 wait = backoff
                 backoff = min(backoff * 2, 60)
-                self.on_status(tr("Reconnexion dans {seconds} s...", seconds=f"{wait:.0f}"))
+                self._status(tr("Reconnexion dans {seconds} s...", seconds=f"{wait:.0f}"), WAITING)
             self._stop.wait(wait)
 
     # à implémenter -----------------------------------------------------------

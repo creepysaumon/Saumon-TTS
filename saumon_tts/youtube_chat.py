@@ -15,7 +15,7 @@ import re
 import urllib.parse
 
 from .i18n import tr
-from .chat_base import ChatClientBase, OfflineError, http_get, http_json, make_message
+from .chat_base import CONNECTED, ChatClientBase, OfflineError, http_get, http_json, make_message
 
 log = logging.getLogger(__name__)
 
@@ -160,7 +160,7 @@ class YouTubeChatClient(ChatClientBase):
             if not cont:
                 raise OfflineError(tr("Live YouTube terminé"))
             if first:
-                self.on_status(tr("Connecté à {channel}", channel=self.raw_target))
+                self._status(tr("Connecté à {channel}", channel=self.raw_target), CONNECTED)
             else:  # le premier lot contient l'historique : on ne relit pas les vieux messages
                 for action in cont.get("actions") or []:
                     item = (action.get("addChatItemAction") or {}).get("item") or {}

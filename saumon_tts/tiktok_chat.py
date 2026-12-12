@@ -12,7 +12,7 @@ import asyncio
 import logging
 
 from .i18n import tr
-from .chat_base import ChatClientBase, OfflineError, make_message
+from .chat_base import CONNECTED, ChatClientBase, OfflineError, make_message
 
 log = logging.getLogger(__name__)
 
@@ -68,7 +68,7 @@ class TikTokChatClient(ChatClientBase):
             self._client = client
 
             async def on_connect(_event):
-                self.on_status(tr("Connecté à {channel}", channel="@" + self.channel))
+                self._status(tr("Connecté à {channel}", channel="@" + self.channel), CONNECTED)
 
             async def on_comment(event):
                 msg = parse_comment(event, self.channel)

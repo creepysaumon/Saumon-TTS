@@ -94,6 +94,13 @@ def parse_privmsg(line: str) -> ChatMessage | None:
     )
 
 
+# État de la connexion d'un client de chat (lu par l'interface pour la pastille de couleur)
+DISCONNECTED = "disconnected"   # arrêté
+CONNECTING = "connecting"       # connexion en cours
+CONNECTED = "connected"         # le chat est lu
+WAITING = "waiting"             # pas en live / coupé : nouvel essai automatique bientôt
+
+
 class TwitchChatClient:
     """Thread qui reste connecté au chat et appelle on_message pour chaque message."""
 
@@ -115,6 +122,11 @@ class TwitchChatClient:
         self._stop = threading.Event()
         self._sock: socket.socket | None = None
         self._thread: threading.Thread | None = None
+        self.state = DISCONNECTED
+
+    def _status(self, text: str, state: str) -> None:
+        self.state = state
+        self.on_status(text)
 
     def start(self) -> None:
         if not self.channel:
@@ -134,7 +146,7 @@ class TwitchChatClient:
             sock.close()
         if self._thread:
             self._thread.join(timeout=3)
-        self.on_status(tr("Déconnecté"))
+        self._status(tr("Déconnecté"), DISCONNECTED)
 
     @property
     def running(self) -> bool:
@@ -148,7 +160,7 @@ class TwitchChatClient:
         backoff = 1.0
         while not self._stop.is_set():
             try:
-                self.on_status(tr("Connexion à {channel}...", channel=f"#{self.channel}"))
+                self._status(tr("Connexion à {channel}...", channel=f"#{self.channel}"), CONNECTING)
                 self._connect_and_listen()
                 backoff = 1.0
             except (OSError, ValueError) as exc:
@@ -157,7 +169,7 @@ class TwitchChatClient:
                 log.warning("Chat Twitch : %s", exc)
             if self._stop.is_set():
                 break
-            self.on_status(tr("Reconnexion dans {seconds} s...", seconds=f"{backoff:.0f}"))
+            self._status(tr("Reconnexion dans {seconds} s...", seconds=f"{backoff:.0f}"), WAITING)
             self._stop.wait(backoff)
             backoff = min(backoff * 2, 60)
 
@@ -200,7 +212,7 @@ class TwitchChatClient:
         cmd_index = 2 if line.startswith("@") else 1
         command = parts[cmd_index] if len(parts) > cmd_index else ""
         if command == "JOIN":
-            self.on_status(tr("Connecté à {channel}", channel=f"#{self.channel}"))
+            self._status(tr("Connecté à {channel}", channel=f"#{self.channel}"), CONNECTED)
         elif command == "RECONNECT":
             raise ConnectionError("Twitch demande une reconnexion")
         elif command == "NOTICE" and "Login" in line:

@@ -38,7 +38,6 @@
  "Rechercher une mise à jour...": "अपडेट खोजें...",
  "Quitter": "बाहर निकलें",
  "nom de ta chaîne Twitch": "आपके Twitch चैनल का नाम",
- "Se connecter au chat": "चैट से जुड़ें",
  "Déconnecté": "डिस्कनेक्ट",
  "Se connecter au démarrage": "शुरू होते ही जुड़ें",
  "En attente : {count}": "प्रतीक्षा में: {count}",
@@ -82,7 +81,6 @@
  "Modèle : chargement (premier lancement : téléchargement)...": "मॉडल: लोड हो रहा है (पहली बार: डाउनलोड हो रहा है)...",
  "Création de « {name} »...": "\"{name}\" बनाई जा रही है...",
  "Ajout de l'extrait ({style})...": "क्लिप ({style}) जोड़ी जा रही है...",
- "Se déconnecter": "डिस्कनेक्ट करें",
  "nomdelavoix": "आवाज़कानाम",
  "Version installée : {version} — nouvelle version {new} disponible": "इंस्टॉल किया गया संस्करण: {version} — नया संस्करण {new} उपलब्ध है",
  "Version {new} installée : redémarre Saumon-TTS pour l'utiliser": "संस्करण {new} इंस्टॉल हो गया: इसे उपयोग करने के लिए Saumon-TTS फिर से शुरू करें",
@@ -263,5 +261,14 @@
  "Live YouTube terminé": "YouTube लाइव खत्म हो गया",
  "Sauvegarde": "बैकअप",
  "Tes réglages, tes voix et tes sons sont tous dans le dossier config. Copie-le pour tout sauvegarder, remets-le pour tout retrouver.": "आपकी सेटिंग्स, आवाज़ें और ध्वनियाँ सब config फ़ोल्डर में हैं। सब कुछ सुरक्षित रखने के लिए इसे कॉपी करें, सब वापस पाने के लिए इसे वापस रखें।",
- "Ouvrir le dossier config": "config फ़ोल्डर खोलें"
+ "Ouvrir le dossier config": "config फ़ोल्डर खोलें",
+ "Tout connecter": "सभी कनेक्ट करें",
+ "Tout déconnecter": "सभी डिस्कनेक्ट करें",
+ "Connecter": "कनेक्ट करें",
+ "Déconnecter": "डिस्कनेक्ट करें",
+ "connecté": "कनेक्टेड",
+ "connexion en cours / en attente du live": "कनेक्ट हो रहा है / लाइव का इंतज़ार",
+ "déconnecté": "डिस्कनेक्टेड",
+ "chaîne non remplie": "चैनल नहीं भरा गया",
+ "Impossible de supprimer complètement la voix « {name} » : {path} est peut-être ouvert dans un autre programme. Ferme-le puis réessaie.": "आवाज़ \"{name}\" पूरी तरह नहीं हटाई जा सकी: {path} शायद किसी दूसरे प्रोग्राम में खुला है। उसे बंद करके फिर से कोशिश करें।"
 }

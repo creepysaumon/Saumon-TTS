@@ -216,6 +216,33 @@ def test_delete_and_default_voice(window_factory, audio_factory):
     assert w.config["tts"]["default_voice"] == ""
 
 
+def test_delete_voice_then_recreate_same_name(window_factory, audio_factory, fake_model):
+    """Supprimer une voix ne laisse rien : ni fichiers, ni cache du modèle, ni réglage."""
+    w = window_factory()
+    v = add_voice(w, audio_factory, "Saumon")
+    w.engine.load()
+    w.engine.prepare_voice(v)
+    w.config["tts"]["default_voice"] = "saumon"
+    assert w.engine._latents
+    assert w.remove_voice("Saumon") is True
+    assert w.engine._latents == {} and w.config["tts"]["default_voice"] == ""
+    assert list(w.library.root.iterdir()) == []
+    assert json.loads(config_mod.CONFIG_PATH.read_text())["tts"]["default_voice"] == ""
+    assert w.voice_table.rowCount() == 0 and w.test_voice.count() == 0
+    v2 = add_voice(w, audio_factory, "Saumon")
+    assert v2.folder == v.folder and w.library.names() == ["Saumon"]
+
+
+def test_delete_voice_failure_is_reported(window_factory, audio_factory, dialogs, monkeypatch):
+    import saumon_tts.voices as voices_mod
+
+    w = window_factory()
+    add_voice(w, audio_factory, "Saumon")
+    monkeypatch.setattr(voices_mod, "remove_tree", lambda path: False)
+    assert w.remove_voice("Saumon") is False
+    assert dialogs[-1][1] == "Supprimer" and "Saumon" in dialogs[-1][2]
+
+
 def test_test_tab_plays(window_factory, qapp, audio_factory, fake_sd):
     w = window_factory()
     add_voice(w, audio_factory)
@@ -315,7 +342,7 @@ def test_end_to_end_twitch_chat(window_factory, qapp, audio_factory, irc, fake_s
     w.toggle_chat()
     assert irc.expect("JOIN") == "JOIN #machaine"
     assert pump(qapp, lambda: w.chat_status_labels["twitch"].text() == "Connecté à #machaine")
-    assert w.connect_btn.text() == "Se déconnecter"
+    assert w.connect_btn.text() == "Tout déconnecter"
     assert json.loads(config_mod.CONFIG_PATH.read_text())["twitch"]["channel"] == "machaine"
 
     irc.send(":a!a@a.tmi.twitch.tv PRIVMSG #machaine :message normal sans commande")
@@ -337,7 +364,7 @@ def test_end_to_end_twitch_chat(window_factory, qapp, audio_factory, irc, fake_s
     assert pump(qapp, lambda: fake_sd.stops == 1)
 
     w.toggle_chat()
-    assert w.chat is None and w.connect_btn.text() == "Se connecter au chat"
+    assert w.chat is None and w.connect_btn.text() == "Tout connecter"
 
 
 def test_auto_connect_on_start(window_factory, qapp, irc, audio_factory):
@@ -664,7 +691,7 @@ def test_multi_live_twitch_kick_tiktok(window_factory, qapp, audio_factory, irc,
         assert pump(qapp, lambda: fake_sd.stops == 1)
 
         w.toggle_chat()
-        assert w.chats == {} and w.connect_btn.text() == "Se connecter au chat"
+        assert w.chats == {} and w.connect_btn.text() == "Tout connecter"
         assert w.channel_edits["kick"].isEnabled()
     finally:
         pusher.close()
@@ -683,3 +710,111 @@ def test_open_config_folder_button(window_factory, monkeypatch):
     win.open_config_dir()
     assert Path(opened[0]) == gui_mod.CONFIG_DIR
     assert gui_mod.CONFIG_DIR.name == "config"
+
+
+# --------------------------------------------------------------------------- statut par plateforme
+class FakeChatClient:
+    """Client de chat sans réseau : se connecte tout de suite."""
+
+    instances: list = []
+
+    def __init__(self, channel, on_message, on_status=None):
+        self.channel, self.on_status = channel, on_status
+        self.state = gui_mod.DISCONNECTED
+        FakeChatClient.instances.append(self)
+
+    def start(self):
+        self.state = gui_mod.CONNECTING
+        self.on_status("Connexion...")
+        self.state = gui_mod.CONNECTED
+        self.on_status(f"Connecté à {self.channel}")
+
+    def stop(self):
+        self.state = gui_mod.DISCONNECTED
+        self.on_status("Déconnecté")
+
+
+def _color(w, platform):
+    return w.chat_dots[platform].styleSheet()
+
+
+def test_status_dots_and_individual_buttons(window_factory, qapp, audio_factory, monkeypatch):
+    FakeChatClient.instances = []
+    for cls in ("TwitchChatClient", "KickChatClient", "YouTubeChatClient", "TikTokChatClient"):
+        monkeypatch.setattr(gui_mod, cls, FakeChatClient)
+    green, red, yellow = (gui_mod.STATE_COLORS[s] for s in (gui_mod.CONNECTED, gui_mod.DISCONNECTED, gui_mod.EMPTY))
+    w = window_factory(kick={"channel": "machaine"})
+    add_voice(w, audio_factory)
+
+    # jaune : vide (bouton grisé) ; rouge : rempli mais pas connecté
+    assert yellow in _color(w, "twitch") and not w.chat_buttons["twitch"].isEnabled()
+    assert red in _color(w, "kick") and w.chat_buttons["kick"].text() == "Connecter"
+    w.channel_edits["twitch"].setText("montwitch")
+    assert red in _color(w, "twitch") and w.chat_buttons["twitch"].isEnabled()
+
+    # Kick seul
+    w.chat_buttons["kick"].click()
+    assert set(w.chats) == {"kick"}
+    assert pump(qapp, lambda: green in _color(w, "kick"))
+    assert w.chat_status_labels["kick"].text() == "Connecté à machaine"
+    assert w.chat_buttons["kick"].text() == "Déconnecter" and not w.channel_edits["kick"].isEnabled()
+    assert red in _color(w, "twitch") and w.channel_edits["twitch"].isEnabled()
+    assert w.connect_btn.text() == "Tout déconnecter"
+
+    # puis Twitch à côté
+    w.chat_buttons["twitch"].click()
+    assert set(w.chats) == {"kick", "twitch"}
+    assert pump(qapp, lambda: green in _color(w, "twitch"))
+
+    # on coupe Kick seulement
+    old_kick = w.chats["kick"]
+    w.chat_buttons["kick"].click()
+    assert set(w.chats) == {"twitch"}
+    qapp.processEvents()
+    assert red in _color(w, "kick") and w.chat_status_labels["kick"].text() == "Déconnecté"
+    assert green in _color(w, "twitch")
+
+    # un message tardif de l'ancien client Kick ne change pas le nouveau
+    w.chat_buttons["kick"].click()
+    assert pump(qapp, lambda: green in _color(w, "kick"))
+    w.bridge.chat_status.emit("kick", "Déconnecté", gui_mod.DISCONNECTED, old_kick)
+    qapp.processEvents()
+    assert green in _color(w, "kick") and w.chat_status_labels["kick"].text() == "Connecté à machaine"
+
+    # attente / reconnexion : orange
+    w.chats["kick"].state = gui_mod.WAITING
+    w.chats["kick"].on_status("Reconnexion dans 2 s...")
+    assert pump(qapp, lambda: gui_mod.STATE_COLORS[gui_mod.WAITING] in _color(w, "kick"))
+
+    # tout déconnecter
+    w.toggle_chat()
+    assert w.chats == {} and w.connect_btn.text() == "Tout connecter"
+    qapp.processEvents()
+    assert red in _color(w, "kick") and red in _color(w, "twitch")
+    w.channel_edits["twitch"].setText("")
+    assert yellow in _color(w, "twitch") and not w.chat_buttons["twitch"].isEnabled()
+
+
+def test_real_clients_report_their_state(qapp):
+    from saumon_tts import chat_base
+    from saumon_tts.twitch_chat import TwitchChatClient
+
+    states = []
+    tw = TwitchChatClient("x", lambda m: None, lambda t: states.append(tw.state))
+    assert tw.state == gui_mod.DISCONNECTED
+    tw._handle(":tmi JOIN #x")
+    tw.stop()
+    assert states == [gui_mod.CONNECTED, gui_mod.DISCONNECTED]
+
+    class Offline(chat_base.ChatClientBase):
+        label = "Test"
+        offline_retry_s = 0.01
+
+        def _connect_and_listen(self):
+            self._stop.set()
+            raise chat_base.OfflineError("Pas en live")
+
+    seen = []
+    c = Offline("x", lambda m: None, lambda t: seen.append(c.state))
+    c._run()
+    assert seen[:2] == [gui_mod.CONNECTING, gui_mod.WAITING]

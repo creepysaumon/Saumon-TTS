@@ -38,7 +38,6 @@
  "Rechercher une mise à jour...": "اپ ڈیٹ تلاش کریں...",
  "Quitter": "باہر نکلیں",
  "nom de ta chaîne Twitch": "آپ کے Twitch چینل کا نام",
- "Se connecter au chat": "چیٹ سے جڑیں",
  "Déconnecté": "منقطع",
  "Se connecter au démarrage": "شروع ہوتے ہی جڑیں",
  "En attente : {count}": "انتظار میں: {count}",
@@ -82,7 +81,6 @@
  "Modèle : chargement (premier lancement : téléchargement)...": "ماڈل: لوڈ ہو رہا ہے (پہلی بار: ڈاؤن لوڈ ہو رہا ہے)...",
  "Création de « {name} »...": "‏«{name}» بنائی جا رہی ہے...",
  "Ajout de l'extrait ({style})...": "کلپ ({style}) شامل کیا جا رہا ہے...",
- "Se déconnecter": "منقطع کریں",
  "nomdelavoix": "آوازکانام",
  "Version installée : {version} — nouvelle version {new} disponible": "انسٹال شدہ ورژن: {version} — نیا ورژن {new} دستیاب ہے",
  "Version {new} installée : redémarre Saumon-TTS pour l'utiliser": "ورژن {new} انسٹال ہو گیا: استعمال کے لیے Saumon-TTS دوبارہ شروع کریں",
@@ -263,5 +261,14 @@
  "Live YouTube terminé": "‏YouTube لائیو ختم ہو گیا",
  "Sauvegarde": "بیک اپ",
  "Tes réglages, tes voix et tes sons sont tous dans le dossier config. Copie-le pour tout sauvegarder, remets-le pour tout retrouver.": "آپ کی سیٹنگز، آوازیں اور صوتی اثرات سب config فولڈر میں ہیں۔ سب کچھ محفوظ کرنے کے لیے اسے کاپی کریں، سب واپس پانے کے لیے اسے واپس رکھیں۔",
- "Ouvrir le dossier config": "config فولڈر کھولیں"
+ "Ouvrir le dossier config": "config فولڈر کھولیں",
+ "Tout connecter": "سب سے جڑیں",
+ "Tout déconnecter": "سب منقطع کریں",
+ "Connecter": "جڑیں",
+ "Déconnecter": "منقطع کریں",
+ "connecté": "جڑا ہوا",
+ "connexion en cours / en attente du live": "جڑ رہا ہے / لائیو کا انتظار",
+ "déconnecté": "منقطع",
+ "chaîne non remplie": "چینل درج نہیں",
+ "Impossible de supprimer complètement la voix « {name} » : {path} est peut-être ouvert dans un autre programme. Ferme-le puis réessaie.": "آواز \"{name}\" مکمل طور پر حذف نہیں ہو سکی: {path} شاید کسی دوسرے پروگرام میں کھلا ہے۔ اسے بند کر کے دوبارہ کوشش کریں۔"
 }
