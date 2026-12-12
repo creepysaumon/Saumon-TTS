@@ -17,7 +17,7 @@ Avec les moteurs Expressif et Classique, les émotions (`(angry)`, `(sad)`...) s
 
 > ⚠️ **Consentement obligatoire.** Ne clone que des voix de personnes qui ont donné leur accord (ta propre voix, un ami d'accord, un comédien sous contrat...). Imiter la voix de quelqu'un sans son accord peut être illégal (droit à l'image et à la voix, usurpation d'identité) et est interdit par les règles de Twitch. L'application demande de confirmer ce consentement à chaque création de voix.
 
-> ⚖️ **Licences.** Le moteur classique (XTTS-v2) est sous [Coqui Public Model License](https://coqui.ai/cpml) : usage **non commercial** uniquement, licence à accepter dans l'application. Le moteur expressif (VoxCPM2) est sous [licence Apache 2.0](https://github.com/OpenBMB/VoxCPM/blob/main/LICENSE). Les extraits d'acteurs qui guident les émotions du moteur classique viennent de la base française Oréau (CC BY 4.0, voir `saumon_tts/assets/emotions/CREDITS.md`).
+> ⚖️ **Licences.** Le moteur classique (XTTS-v2) est sous [Coqui Public Model License](https://coqui.ai/cpml) : usage **non commercial** uniquement, licence à accepter dans l'application. Les moteurs léger (Qwen3-TTS) et expressif (VoxCPM2) sont sous licence Apache 2.0. Le léger tourne dans [llama.cpp](https://github.com/ggml-org/llama.cpp) (licence MIT). Les extraits d'acteurs qui guident les émotions du moteur classique viennent de la base française Oréau (CC BY 4.0, voir `saumon_tts/assets/emotions/CREDITS.md`).
 
 ## Téléchargement
 
@@ -28,7 +28,7 @@ Prends la dernière version sur la page [Releases](https://github.com/creepysaum
 
 **Rien à installer avant** : Python est embarqué dans l'application. `install.bat` télécharge un Python portable officiel (python.org, 3.11, ou 3.12 pour les cartes AMD) dans le sous-dossier `python\` du logiciel. Rien n'est installé sur le système et le Python éventuellement déjà présent sur ton PC n'est pas touché. Supprimer le dossier Saumon-TTS suffit à tout désinstaller.
 
-Recommandé : une **carte graphique** et un pilote récent : 4 Go de VRAM pour le moteur classique, 8 Go ou plus pour l'expressif, moins pour le léger. Si la carte ne peut pas garder les deux moteurs en mémoire, l'application décharge celui qui ne sert pas. Les GPU Intel ne servent qu'au moteur classique : l'expressif y tourne sur le processeur. Sans GPU, ça marche sur le processeur, mais un message prend plusieurs secondes, voire dizaines de secondes, à générer. Prévois environ 8 Go d'espace disque pour Python, PyTorch et le modèle classique, et 5 Go de plus pour l'expressif.
+Recommandé : une **carte graphique** et un pilote récent : 4 Go de VRAM pour le moteur classique, 8 Go ou plus pour l'expressif, moins pour le léger. Pour streamer en jouant, prends le léger, et garde le même moteur pour toutes tes voix : chaque moteur utilisé occupe sa propre mémoire. Les GPU Intel servent aux moteurs léger et classique : l'expressif y tourne sur le processeur. Sans GPU, ça marche sur le processeur, mais un message prend plusieurs secondes, voire dizaines de secondes, à générer. Prévois environ 8 Go d'espace disque pour Python, PyTorch et le modèle léger ou classique, et 5 Go de plus pour l'expressif.
 
 `install.bat` détecte ta carte et installe la bonne version de PyTorch :
 
@@ -88,7 +88,7 @@ Ta personnalisation (dossier `config/`) et le modèle (dossier `data/`) sont con
 
 ### Créer une voix (onglet *Voix*)
 - Clique sur **Nouvelle voix depuis des mp3...**, donne un nom (ex. `Saumon`), choisis la langue parlée et le moteur (Léger conseillé), ajoute un ou plusieurs extraits, coche la case de consentement.
-- Dans la liste des voix, la colonne **Moteur** permet de changer le moteur de chaque voix, sans rien recréer : compare les deux et garde celui qui ressemble le plus. Chaque modèle se télécharge la première fois qu'une voix l'utilise (~1,1 Go pour le léger, ~1,8 Go pour le classique, ~5 Go pour l'expressif).
+- Dans la liste des voix, la colonne **Moteur** permet de changer le moteur de chaque voix, sans rien recréer : compare-les et garde celui qui te convient le mieux. Les nouvelles voix sont en Léger, tes anciennes voix gardent leur moteur. Chaque modèle se télécharge la première fois qu'une voix l'utilise (~1,1 Go pour le léger, ~1,8 Go pour le classique, ~5 Go pour l'expressif).
 - Formats acceptés : à peu près tout. Les formats audio (mp3, wav, flac, ogg, opus, m4a, aac, wma, aiff...) et la piste son des vidéos (mp4, mkv, mov, webm, avi...) sont lus grâce à un ffmpeg embarqué : rien à installer. Tu peux aussi glisser-déposer les fichiers dans la fenêtre.
 - Conseils pour une bonne ressemblance : au moins **15 s** de parole claire au total, idéalement 60 s ou plus, une seule personne. Plusieurs extraits différents aident.
 - La première voix créée devient la voix par défaut (modifiable avec **Définir par défaut**).
@@ -144,19 +144,20 @@ Des variations entre parenthèses, au début ou n'importe où dans le message. C
 - **Émotions** : `(angry)` énervée, `(fear)` apeurée, `(asmr)` chuchotée, `(happy)` joyeuse, `(sad)` triste, `(surprised)` surprise, `(cry)` en pleurs, `(shout)` qui crie. Les mots français marchent aussi : `(colère)`, `(peur)`, `(chuchote)`, `(joie)`, `(triste)`, `(pleure)`, `(crie)`...
 - **Effets** : `(robot)`, `(demon)` voix très grave, `(helium)` voix aiguë, `(radio)` talkie-walkie, `(echo)` cathédrale.
 - **Bruitage** : `(fart)` (ou `(pet)`, `(prout)`) joue un vrai pet tiré au hasard parmi 19 enregistrements libres de droits (CC0, voir `saumon_tts/assets/sounds/fart/CREDITS.md`), à peine retouché à chaque fois (hauteur, longueur, parfois deux d'affilée) pour rester naturel. Il se place n'importe où : `!tts (fart)`, `!tts pardon (fart) c'était pas moi`. 5 au maximum par message. Tes propres sons : dépose des fichiers audio dans `config/sounds/fart/`, ils sont tirés au sort avec les autres.
-- **Voix et langue** : `(vox:NOMDELAVOIX)` change de voix et `(lang:LANGUE)` change de langue pour la suite du message, ex. `!tts salut (vox:bob) (lang:en) hello everyone`. La langue s'écrit en code ou en toutes lettres (`en`, `anglais`, `english`, `zh`, `chinois`...) parmi les 23 langues du modèle. Une voix ou une langue inconnue est retirée sans être lue. `(normal)` remet la voix normale côté émotions et effets, mais garde la voix et la langue choisies. `(vox:...)` suit le réglage « Les viewers peuvent choisir la voix ».
+- **Voix et langue** : `(vox:NOMDELAVOIX)` change de voix et `(lang:LANGUE)` change de langue pour la suite du message, ex. `!tts salut (vox:bob) (lang:en) hello everyone`. La langue s'écrit en code ou en toutes lettres (`en`, `anglais`, `english`, `zh`, `chinois`...) parmi les langues du moteur de la voix (voir *Langues* plus bas). Une voix ou une langue inconnue est retirée sans être lue. `(normal)` remet la voix normale côté émotions et effets, mais garde la voix et la langue choisies. `(vox:...)` suit le réglage « Les viewers peuvent choisir la voix ».
 - Une parenthèse inconnue, ex. `(lol)`, est simplement lue.
 
 **Les émotions sont jouées par le modèle lui-même**, pas ajoutées par-dessus.
+- *Moteur léger* : il joue une émotion seulement si la voix a un extrait de cette émotion, sinon il garde la voix normale.
 - *Moteur classique* : le rendu est plus discret. Sans extrait d'émotion de ta voix, il s'inspire du ton d'un acteur.
 - *Moteur expressif* : l'émotion est plus marquée, avec le timbre de la voix.
 
-Pour un rendu plus personnel, avec les deux moteurs, ajoute dans l'onglet *Voix* (bouton **🎭 Émotions...**) un extrait de 6 à 15 s où **la même voix** joue cette émotion.
+Pour un rendu plus personnel, avec les trois moteurs, ajoute dans l'onglet *Voix* (bouton **🎭 Émotions...**) un extrait de 6 à 15 s où **la même voix** joue cette émotion.
 
 Seuls les **effets** (`(robot)`, `(demon)`, `(helium)`, `(radio)`, `(echo)`) transforment le son. Les variations se désactivent dans les *Paramètres*.
 
 ### Bien choisir ses extraits
-Les deux moteurs écoutent jusqu'à 60 s de tes extraits. Avec le moteur expressif, l'application écoute **tous** les extraits et choisit le passage de 60 s où la personne parle le plus, avec le plus d'intonation. Si ce passage est très expressif (crié, rieur, chuchoté...), la voix clonée le sera aussi. Conseil : donne 1 à 3 min d'extraits variés.
+Les moteurs expressif et classique écoutent jusqu'à 60 s de tes extraits. Le léger imite un seul passage de 15 s, le plus posé, pour que la voix ne parte pas dans les aigus. Avec le moteur expressif, l'application écoute **tous** les extraits et choisit le passage de 60 s où la personne parle le plus, avec le plus d'intonation. Si ce passage est très expressif (crié, rieur, chuchoté...), la voix clonée le sera aussi. Conseil : donne 1 à 3 min d'extraits variés.
 
 ### Manuel des commandes pour ton bot
 Dans l'onglet *Chat*, le bouton **📋 Manuel des commandes pour ton bot...** affiche un résumé de toutes les commandes en une ligne de 500 caractères maximum (la limite du chat Twitch), calculé d'après tes réglages (commande, options activées, voix). Clique sur **Copier** et colle-le dans ton bot (Nightbot, StreamElements...) comme réponse à une commande, par exemple `!ttshelp`. Le texte est dans la langue de l'interface et tu peux le retoucher avant de le copier.
@@ -173,12 +174,12 @@ Dans l'onglet *Chat*, le bouton **📋 Manuel des commandes pour ton bot...** af
 
 ### Langues
 - **Langue de l'interface** (Paramètres) : *Automatique* prend la langue de l'ordinateur si elle est disponible, sinon l'anglais. Le changement s'applique au redémarrage (l'application propose de redémarrer). L'arabe et l'ourdou s'affichent de droite à gauche.
-- **Langue parlée par une voix** : elle se choisit à la création de la voix (« Langue parlée »). Le moteur expressif parle 23 langues : français, anglais, espagnol, allemand, italien, portugais, polonais, turc, russe, néerlandais, arabe, chinois, coréen, japonais, hindi, danois, grec, finnois, hébreu, malais, norvégien, suédois et swahili. Il **ne parle pas** le bengali, l'indonésien ni l'ourdou : l'interface existe dans ces langues, mais la voix ne peut pas les lire correctement (le malais est très proche de l'indonésien ; pour l'ourdou parlé, le hindi est le plus proche, mais il faut écrire en devanagari). Le moteur classique en parle 17 (pas le danois, le grec, le finnois, l'hébreu, le malais, le norvégien, le suédois ni le swahili, qu'il lit en anglais).
+- **Langue parlée par une voix** : elle se choisit à la création de la voix (« Langue parlée »). Le moteur léger parle 10 langues : français, anglais, espagnol, allemand, italien, portugais, russe, chinois, japonais et coréen ; il lit les autres en anglais. Le moteur expressif parle 23 langues : français, anglais, espagnol, allemand, italien, portugais, polonais, turc, russe, néerlandais, arabe, chinois, coréen, japonais, hindi, danois, grec, finnois, hébreu, malais, norvégien, suédois et swahili. Il **ne parle pas** le bengali, l'indonésien ni l'ourdou : l'interface existe dans ces langues, mais la voix ne peut pas les lire correctement (le malais est très proche de l'indonésien ; pour l'ourdou parlé, le hindi est le plus proche, mais il faut écrire en devanagari). Le moteur classique en parle 17 (pas le danois, le grec, le finnois, l'hébreu, le malais, le norvégien, le suédois ni le swahili, qu'il lit en anglais).
 - Avec « Lire le pseudo avant le message », la phrase « pseudo dit : ... » est dite dans la langue de la voix.
 
 ## Antivirus
 
-Saumon-TTS ne contient aucun programme compilé : seulement du code Python lisible et des scripts `.bat` / `.sh` que tu peux ouvrir dans un éditeur de texte. Les téléchargements se font uniquement depuis des sites officiels (python.org, pypi.org, pytorch.org, repo.radeon.com pour AMD, GitHub et Hugging Face pour le modèle), avec `curl.exe` et `tar.exe` fournis par Windows.
+L'archive de Saumon-TTS ne contient aucun programme compilé : seulement du code Python lisible et des scripts `.bat` / `.sh` que tu peux ouvrir dans un éditeur de texte. Les téléchargements se font uniquement depuis des sites officiels (python.org, pypi.org, pytorch.org, repo.radeon.com pour AMD, GitHub et Hugging Face pour les modèles). Le moteur léger télécharge aussi `llama-server`, un programme compilé publié par llama.cpp sur GitHub : son empreinte SHA-256 est vérifiée avant de l'utiliser.
 
 Certains antivirus se méfient quand même des scripts qui téléchargent des fichiers. Si le tien bloque un fichier :
 
@@ -192,7 +193,7 @@ Certains antivirus se méfient quand même des scripts qui téléchargent des fi
 - **Fichier audio illisible** : vérifie qu'il se lit dans un lecteur multimédia ; sinon convertis-le en wav (Audacity, par exemple).
 - **Rien ne se passe dans le chat** : vérifie l'orthographe de la chaîne, le statut affiché à côté du champ (YouTube et TikTok ne se connectent que pendant un live), la case *TTS activé*, la permission choisie et l'onglet *Journal*.
 - **L'application ne s'ouvre pas** : lance `lancer-debug.bat` pour voir le message d'erreur.
-- Les détails des erreurs sont dans `data/saumon-tts.log`.
+- Les détails des erreurs sont dans `data/saumon-tts.log` (et `data/moteur-leger.log` pour le moteur léger).
 
 ---
 
