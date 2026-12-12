@@ -541,3 +541,63 @@ def test_emotions_button_needs_selection(window_factory, dialogs):
     w = window_factory()
     w.edit_emotions()
     assert dialogs[-1][1] == "Émotions"
+
+
+# --------------------------------------------------------------------------- langues
+@pytest.mark.parametrize("code", ["fr", "en", "zh", "hi", "es", "ar", "bn", "pt", "id", "ur"])
+def test_window_in_every_language(window_factory, qapp, code):
+    from saumon_tts import i18n
+
+    try:
+        i18n.set_language(code)
+        w = window_factory()
+        w.show()
+        tabs = w.centralWidget()
+        names = [tabs.tabText(i) for i in range(tabs.count())]
+        assert names[1] == i18n.tr("Voix")
+        if code != "fr":
+            assert names[1] != "Voix" and names[3] != "Paramètres"
+        assert "!tts" in w.syntax_label.text()
+        dlg = gui_mod.NewVoiceDialog(w)
+        assert dlg.language.currentData() == i18n.SPEECH_LANGUAGE_FOR_UI[code]
+    finally:
+        i18n.set_language("fr")
+
+
+@pytest.mark.parametrize("code, rtl", [("ar", True), ("ur", True), ("hi", False), ("fr", False)])
+def test_setup_language_direction(qapp, monkeypatch, code, rtl):
+    from PySide6.QtCore import Qt
+
+    from saumon_tts import i18n
+
+    monkeypatch.delenv("SAUMON_TTS_LANG", raising=False)
+    try:
+        assert gui_mod.setup_language(qapp, {"ui": {"language": code}}) == code
+        assert qapp.layoutDirection() == (Qt.RightToLeft if rtl else Qt.LeftToRight)
+    finally:
+        i18n.set_language("fr")
+        qapp.setLayoutDirection(Qt.LeftToRight)
+
+
+def test_language_setting_saved_and_restart_offered(window_factory, dialogs, monkeypatch):
+    monkeypatch.delenv("SAUMON_TTS_LANG", raising=False)
+    w = window_factory()
+    restarts = []
+    monkeypatch.setattr(w, "_run_after_exit", restarts.append)
+    w.s_language.setCurrentIndex(w.s_language.findData("ur"))
+    w.save_settings()
+    assert json.loads(config_mod.CONFIG_PATH.read_text(encoding="utf-8"))["ui"]["language"] == "ur"
+    assert w.config["ui"]["language"] == "ur"
+    # Proposé dans la langue choisie (ici l'ourdou), puis redémarrage.
+    assert any(kind == "question" and "Saumon-TTS" in text and "Redémarrer" not in text
+               for kind, _, text in dialogs)
+    assert restarts == ["restart"]
+
+
+def test_same_language_no_restart(window_factory, dialogs, monkeypatch):
+    monkeypatch.delenv("SAUMON_TTS_LANG", raising=False)
+    w = window_factory()
+    monkeypatch.setattr(w, "_run_after_exit", lambda what: pytest.fail("pas de redémarrage"))
+    w.s_language.setCurrentIndex(w.s_language.findData("fr"))
+    w.save_settings()
+    assert not [d for d in dialogs if d[0] == "question"]

@@ -11,6 +11,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from .audio_io import prepare_sample
+from .i18n import tr
 from .paths import VOICES_DIR
 
 LANGUAGES = {
@@ -98,17 +99,17 @@ class VoiceLibrary:
     def create(self, name: str, files: list[str], language: str, consent: bool) -> Voice:
         name = name.strip()
         if not name:
-            raise ValueError("Donne un nom à la voix.")
+            raise ValueError(tr("Donne un nom à la voix."))
         if ":" in name:
-            raise ValueError("Le nom ne doit pas contenir « : ».")
+            raise ValueError(tr("Le nom ne doit pas contenir « : »."))
         if not consent:
             raise ValueError(
-                "Tu dois confirmer que la personne dont c'est la voix a donné son accord."
+                tr("Tu dois confirmer que la personne dont c'est la voix a donné son accord.")
             )
         if not files:
-            raise ValueError("Ajoute au moins un fichier audio (mp3, wav...).")
+            raise ValueError(tr("Ajoute au moins un fichier audio (mp3, wav...)."))
         if self.get(name):
-            raise ValueError(f"Une voix « {name} » existe déjà.")
+            raise ValueError(tr("Une voix « {name} » existe déjà.", name=name))
 
         folder = self.root / slugify(name)
         n = 2
@@ -142,9 +143,9 @@ class VoiceLibrary:
         """Remplace les extraits d'émotion d'une voix. Retourne la durée totale."""
         v = self.get(name)
         if v is None:
-            raise ValueError(f"Voix introuvable : {name}")
+            raise ValueError(tr("Voix introuvable : {name}", name=name))
         if not files:
-            raise ValueError("Ajoute au moins un fichier audio.")
+            raise ValueError(tr("Ajoute au moins un fichier audio."))
         d = v.style_dir(style)
         tmp = d.with_name(d.name + ".tmp")
         shutil.rmtree(tmp, ignore_errors=True)
@@ -154,7 +155,10 @@ class VoiceLibrary:
             for i, src in enumerate(files, 1):
                 total += prepare_sample(src, str(tmp / f"sample_{i:02d}.wav"))
             if total < 2.0:
-                raise ValueError(f"Extrait trop court ({total:.1f} s) : il faut au moins 2 s, idéalement 6 à 15 s.")
+                raise ValueError(tr(
+                    "Extrait trop court ({seconds} s) : il faut au moins 2 s, idéalement 6 à 15 s.",
+                    seconds=f"{total:.1f}",
+                ))
         except Exception:
             shutil.rmtree(tmp, ignore_errors=True)
             raise

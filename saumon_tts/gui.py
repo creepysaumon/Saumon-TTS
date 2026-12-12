@@ -18,11 +18,12 @@ from PySide6.QtWidgets import (
     QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget,
 )
 
-from . import __version__, styles, updater
+from . import __version__, i18n, styles, updater
 from .audio_io import AUDIO_EXTENSIONS, VIDEO_EXTENSIONS
 from .commands import PERMISSION_LEVELS, CommandProcessor, TTSRequest
 from .config import load_config, save_config
 from .engine import LICENSE_URL, TTSEngine
+from .i18n import tr
 from .paths import ASSETS_DIR, DATA_DIR
 from .player import SpeechQueue, list_output_devices
 from .twitch_chat import ChatMessage, TwitchChatClient
@@ -68,32 +69,40 @@ class QtLogHandler(logging.Handler):
 class NewVoiceDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Nouvelle voix")
+        self.setWindowTitle(tr("Nouvelle voix"))
         self.setMinimumWidth(520)
         self.files: list[str] = []
 
         self.name = QLineEdit()
-        self.name.setPlaceholderText("ex. Saumon (sera utilisé dans « !tts saumon: ... »)")
+        self.name.setPlaceholderText(tr("ex. Saumon (sera utilisé dans « !tts saumon: ... »)"))
         self.language = QComboBox()
         for code, label in LANGUAGES.items():
-            self.language.addItem(f"{label} ({code})", code)
+            self.language.addItem(f"{tr(label)} ({code})", code)
+        self.language.setCurrentIndex(max(0, self.language.findData(
+            i18n.SPEECH_LANGUAGE_FOR_UI.get(i18n.current_language(), "fr"))))
+        speech_note = QLabel(tr(
+            "Le modèle XTTS-v2 sait parler ces 17 langues. Il ne parle pas le bengali, "
+            "l'indonésien ni l'ourdou (pour l'ourdou parlé, le hindi est le plus proche)."
+        ))
+        speech_note.setWordWrap(True)
+        speech_note.setStyleSheet("color:#666")
         self.file_list = QListWidget()
         self.file_list.setMinimumHeight(90)
-        add_btn = QPushButton("Ajouter des fichiers audio ou vidéo...")
+        add_btn = QPushButton(tr("Ajouter des fichiers audio ou vidéo..."))
         add_btn.clicked.connect(self._add_files)
-        clear_btn = QPushButton("Vider")
+        clear_btn = QPushButton(tr("Vider"))
         clear_btn.clicked.connect(self._clear_files)
-        self.consent = QCheckBox(
+        self.consent = QCheckBox(tr(
             "Je confirme que la personne dont c'est la voix a donné son accord\n"
             "pour être clonée et utilisée en TTS sur mon stream."
-        )
-        warn = QLabel(CONSENT_TEXT)
+        ))
+        warn = QLabel(tr(CONSENT_TEXT))
         warn.setWordWrap(True)
         warn.setStyleSheet("color:#b35c00")
-        tips = QLabel(
+        tips = QLabel(tr(
             "Conseil : 15 à 60 s de parole claire, sans musique ni bruit de fond, "
             "une seule personne. Plusieurs extraits améliorent la ressemblance."
-        )
+        ))
         tips.setWordWrap(True)
 
         btn_row = QHBoxLayout()
@@ -102,20 +111,22 @@ class NewVoiceDialog(QDialog):
         btn_row.addStretch()
 
         form = QFormLayout()
-        form.addRow("Nom", self.name)
-        form.addRow("Langue parlée", self.language)
+        form.addRow(tr("Nom"), self.name)
+        form.addRow(tr("Langue parlée"), self.language)
+        form.addRow("", speech_note)
 
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
-        buttons.button(QDialogButtonBox.Ok).setText("Créer la voix")
+        buttons.button(QDialogButtonBox.Ok).setText(tr("Créer la voix"))
+        buttons.button(QDialogButtonBox.Cancel).setText(tr("Annuler"))
         buttons.accepted.connect(self._accept)
         buttons.rejected.connect(self.reject)
 
         lay = QVBoxLayout(self)
         lay.addLayout(form)
-        lay.addWidget(QLabel(
+        lay.addWidget(QLabel(tr(
             "Extraits audio ou vidéo (mp3, wav, flac, ogg, opus, m4a, aac, wma, mp4, mkv, "
             "webm...). Tu peux aussi glisser-déposer les fichiers ici."
-        ))
+        )))
         lay.addWidget(self.file_list)
         lay.addLayout(btn_row)
         lay.addWidget(tips)
@@ -129,8 +140,9 @@ class NewVoiceDialog(QDialog):
         audio = " ".join(f"*.{e}" for e in AUDIO_EXTENSIONS)
         video = " ".join(f"*.{e}" for e in VIDEO_EXTENSIONS)
         files, _ = QFileDialog.getOpenFileNames(
-            self, "Extraits audio ou vidéo", "",
-            f"Audio et vidéo ({audio} {video});;Audio ({audio});;Vidéo ({video});;Tous les fichiers (*)",
+            self, tr("Extraits audio ou vidéo"), "",
+            f"{tr('Audio et vidéo')} ({audio} {video});;Audio ({audio});;{tr('Vidéo')} ({video});;"
+            f"{tr('Tous les fichiers')} (*)",
         )
         self.add_paths(files)
 
@@ -154,11 +166,11 @@ class NewVoiceDialog(QDialog):
 
     def _accept(self):
         if not self.name.text().strip():
-            QMessageBox.warning(self, "Nom manquant", "Donne un nom à la voix.")
+            QMessageBox.warning(self, tr("Nom manquant"), tr("Donne un nom à la voix."))
         elif not self.files:
-            QMessageBox.warning(self, "Audio manquant", "Ajoute au moins un fichier audio.")
+            QMessageBox.warning(self, tr("Audio manquant"), tr("Ajoute au moins un fichier audio."))
         elif not self.consent.isChecked():
-            QMessageBox.warning(self, "Accord requis", CONSENT_TEXT)
+            QMessageBox.warning(self, tr("Accord requis"), tr(CONSENT_TEXT))
         else:
             self.accept()
 
@@ -179,26 +191,27 @@ class EmotionSamplesDialog(QDialog):
     def __init__(self, parent, voice):
         super().__init__(parent)
         self.voice = voice
-        self.setWindowTitle(f"Émotions de « {voice.name} »")
+        self.setWindowTitle(tr("Émotions de « {name} »", name=voice.name))
         self.choice: tuple[str, str, list[str]] | None = None  # (action, émotion, fichiers)
         self.style_combo = QComboBox()
         done = set(voice.styles_with_samples())
         for st in styles.STYLES.values():
             if st.emotion:
-                mark = "  ✓ extrait ajouté" if st.key in done else ""
-                self.style_combo.addItem(f"({st.key}) {st.label}{mark}", st.key)
-        info = QLabel(
+                mark = "  ✓ " + tr("extrait ajouté") if st.key in done else ""
+                self.style_combo.addItem(f"({st.key}) {tr(st.label)}{mark}", st.key)
+        info = QLabel(tr(
             "Pour qu'une émotion sonne vraiment naturelle, ajoute un extrait de 6 à 15 s "
             "où cette même voix la joue (crier de colère, chuchoter, trembler de peur...). "
             "Le modèle imitera ce ton en gardant le timbre de la voix. Sans extrait, "
             "l'émotion est imitée par des réglages et des effets sonores."
-        )
+        ))
         info.setWordWrap(True)
-        add_btn = QPushButton("🎭 Ajouter / remplacer l'extrait...")
+        add_btn = QPushButton("🎭 " + tr("Ajouter / remplacer l'extrait..."))
         add_btn.clicked.connect(self._add)
-        rm_btn = QPushButton("Retirer l'extrait")
+        rm_btn = QPushButton(tr("Retirer l'extrait"))
         rm_btn.clicked.connect(self._remove)
         close = QDialogButtonBox(QDialogButtonBox.Close)
+        close.button(QDialogButtonBox.Close).setText(tr("Fermer"))
         close.rejected.connect(self.reject)
         lay = QVBoxLayout(self)
         lay.addWidget(info)
@@ -211,7 +224,9 @@ class EmotionSamplesDialog(QDialog):
 
     def _add(self):
         exts = " ".join(f"*.{e}" for e in AUDIO_EXTENSIONS + VIDEO_EXTENSIONS)
-        files, _ = QFileDialog.getOpenFileNames(self, "Extrait de l'émotion", "", f"Audio ou vidéo ({exts})")
+        files, _ = QFileDialog.getOpenFileNames(
+            self, tr("Extrait de l'émotion"), "", f"{tr('Audio ou vidéo')} ({exts})"
+        )
         if files:
             self.choice = ("add", self.style_combo.currentData(), files)
             self.accept()
@@ -232,10 +247,10 @@ class MainWindow(QMainWindow):
         self.library = VoiceLibrary()
         self.engine = TTSEngine(self.config["model"].get("device", "auto"))
         self.engine.on_device_change = lambda label: self.bridge.model_status.emit(
-            f"Modèle : le GPU a échoué, passage sur {label}"
+            tr("Modèle : le GPU a échoué, passage sur {device}", device=label)
         )
         self.queue = SpeechQueue(self.engine, self.library, lambda: self.config, self.bridge.event.emit)
-        self.processor = CommandProcessor(lambda: self.config, self.library.names)
+        self.processor = CommandProcessor(lambda: self.config, self.library.names, self._voice_language)
         self.chat: TwitchChatClient | None = None
         self._model_loading = False
 
@@ -244,13 +259,13 @@ class MainWindow(QMainWindow):
 
         tabs = QTabWidget()
         tabs.addTab(self._build_twitch_tab(), "Twitch")
-        tabs.addTab(self._build_voices_tab(), "Voix")
-        tabs.addTab(self._build_test_tab(), "Tester")
-        tabs.addTab(self._build_settings_tab(), "Paramètres")
-        tabs.addTab(self._build_log_tab(), "Journal")
+        tabs.addTab(self._build_voices_tab(), tr("Voix"))
+        tabs.addTab(self._build_test_tab(), tr("Tester"))
+        tabs.addTab(self._build_settings_tab(), tr("Paramètres"))
+        tabs.addTab(self._build_log_tab(), tr("Journal"))
         self.setCentralWidget(tabs)
 
-        self.model_label = QLabel("Modèle : non chargé")
+        self.model_label = QLabel(tr("Modèle : non chargé"))
         self.statusBar().addPermanentWidget(self.model_label)
 
         self.update_btn = QPushButton()
@@ -262,12 +277,12 @@ class MainWindow(QMainWindow):
         self._update_info: updater.ReleaseInfo | None = None
         self._update_busy = False
 
-        file_menu = self.menuBar().addMenu("Fichier")
-        update_action = QAction("Rechercher une mise à jour...", self)
+        file_menu = self.menuBar().addMenu(tr("Fichier"))
+        update_action = QAction(tr("Rechercher une mise à jour..."), self)
         update_action.triggered.connect(lambda: self.check_update_async(manual=True))
         file_menu.addAction(update_action)
         file_menu.addSeparator()
-        quit_action = QAction("Quitter", self)
+        quit_action = QAction(tr("Quitter"), self)
         quit_action.triggered.connect(self.close)
         file_menu.addAction(quit_action)
 
@@ -295,17 +310,18 @@ class MainWindow(QMainWindow):
     def _build_twitch_tab(self) -> QWidget:
         w = QWidget()
         self.channel_edit = QLineEdit(self.config["twitch"].get("channel", ""))
-        self.channel_edit.setPlaceholderText("nom de ta chaîne Twitch")
+        self.channel_edit.setPlaceholderText(tr("nom de ta chaîne Twitch"))
         self.channel_edit.editingFinished.connect(self._save_twitch_fields)
-        self.connect_btn = QPushButton("Se connecter au chat")
+        self.channel_edit.setLayoutDirection(Qt.LeftToRight)
+        self.connect_btn = QPushButton(tr("Se connecter au chat"))
         self.connect_btn.clicked.connect(self.toggle_chat)
-        self.chat_status_label = QLabel("Déconnecté")
-        self.auto_connect = QCheckBox("Se connecter au démarrage")
+        self.chat_status_label = QLabel(tr("Déconnecté"))
+        self.auto_connect = QCheckBox(tr("Se connecter au démarrage"))
         self.auto_connect.setChecked(bool(self.config["twitch"].get("auto_connect")))
         self.auto_connect.toggled.connect(self._save_twitch_fields)
 
         top = QHBoxLayout()
-        top.addWidget(QLabel("Chaîne :"))
+        top.addWidget(QLabel(tr("Chaîne :")))
         top.addWidget(self.channel_edit, 1)
         top.addWidget(self.connect_btn)
 
@@ -314,16 +330,16 @@ class MainWindow(QMainWindow):
         f = QFont()
         f.setPointSize(11)
         self.now_label.setFont(f)
-        self.queue_label = QLabel("En attente : 0")
+        self.queue_label = QLabel(tr("En attente : {count}", count=0))
 
-        skip_btn = QPushButton("⏭ Passer")
+        skip_btn = QPushButton("⏭ " + tr("Passer"))
         skip_btn.clicked.connect(self.queue.skip)
-        clear_btn = QPushButton("🗑 Vider la file")
+        clear_btn = QPushButton("🗑 " + tr("Vider la file"))
         clear_btn.clicked.connect(self.queue.clear)
-        self.pause_btn = QPushButton("⏸ Pause")
+        self.pause_btn = QPushButton("⏸ " + tr("Pause"))
         self.pause_btn.setCheckable(True)
         self.pause_btn.toggled.connect(self._toggle_pause)
-        self.enabled_box = QCheckBox("TTS activé")
+        self.enabled_box = QCheckBox(tr("TTS activé"))
         self.enabled_box.setChecked(True)
         self._tts_enabled = True
         self.enabled_box.toggled.connect(lambda on: setattr(self, "_tts_enabled", on))
@@ -347,7 +363,7 @@ class MainWindow(QMainWindow):
         lay.addWidget(self.auto_connect)
         lay.addWidget(self.chat_status_label)
         lay.addWidget(self.syntax_label)
-        box = QGroupBox("Lecture en cours")
+        box = QGroupBox(tr("Lecture en cours"))
         bl = QVBoxLayout(box)
         bl.addWidget(self.now_label)
         lay.addWidget(box)
@@ -358,19 +374,21 @@ class MainWindow(QMainWindow):
     def _build_voices_tab(self) -> QWidget:
         w = QWidget()
         self.voice_table = QTableWidget(0, 4)
-        self.voice_table.setHorizontalHeaderLabels(["Nom", "Langue", "Durée des extraits", "Émotions"])
+        self.voice_table.setHorizontalHeaderLabels(
+            [tr("Nom"), tr("Langue"), tr("Durée des extraits"), tr("Émotions")]
+        )
         self.voice_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.voice_table.setSelectionBehavior(QTableWidget.SelectRows)
         self.voice_table.setEditTriggers(QTableWidget.NoEditTriggers)
 
-        new_btn = QPushButton("➕ Nouvelle voix depuis des mp3...")
+        new_btn = QPushButton("➕ " + tr("Nouvelle voix depuis des mp3..."))
         new_btn.clicked.connect(self.new_voice)
-        del_btn = QPushButton("Supprimer")
+        del_btn = QPushButton(tr("Supprimer"))
         del_btn.clicked.connect(self.delete_voice)
-        default_btn = QPushButton("Définir par défaut")
+        default_btn = QPushButton(tr("Définir par défaut"))
         default_btn.clicked.connect(self.set_default_voice)
-        emotion_btn = QPushButton("🎭 Émotions...")
-        emotion_btn.setToolTip("Ajouter un extrait où la voix est énervée, a peur, chuchote...")
+        emotion_btn = QPushButton("🎭 " + tr("Émotions..."))
+        emotion_btn.setToolTip(tr("Ajouter un extrait où la voix est énervée, a peur, chuchote..."))
         emotion_btn.clicked.connect(self.edit_emotions)
         self.voice_busy = QLabel("")
 
@@ -380,7 +398,7 @@ class MainWindow(QMainWindow):
         row.addStretch()
         row.addWidget(self.voice_busy)
 
-        warn = QLabel(CONSENT_TEXT)
+        warn = QLabel(tr(CONSENT_TEXT))
         warn.setWordWrap(True)
         warn.setStyleSheet("color:#b35c00")
 
@@ -393,20 +411,20 @@ class MainWindow(QMainWindow):
     def _build_test_tab(self) -> QWidget:
         w = QWidget()
         self.test_voice = QComboBox()
-        self.test_text = QPlainTextEdit("Salut le chat ! Ceci est un test de Saumon TTS.")
-        self.test_text.setPlaceholderText("Tu peux commencer par une variation, ex. (angry) ou (asmr)")
-        play = QPushButton("▶ Lire")
+        self.test_text = QPlainTextEdit(tr("Salut le chat ! Ceci est un test de Saumon TTS."))
+        self.test_text.setPlaceholderText(tr("Tu peux commencer par une variation, ex. (angry) ou (asmr)"))
+        play = QPushButton("▶ " + tr("Lire"))
         play.clicked.connect(self.test_speak)
         sim = QLineEdit()
-        sim.setPlaceholderText("Simuler un message du chat, ex. !tts saumon: bonjour")
+        sim.setPlaceholderText(tr("Simuler un message du chat, ex. !tts saumon: bonjour"))
         sim.returnPressed.connect(lambda: self._simulate_chat(sim.text()))
         lay = QVBoxLayout(w)
         form = QFormLayout()
-        form.addRow("Voix", self.test_voice)
+        form.addRow(tr("Voix"), self.test_voice)
         lay.addLayout(form)
         lay.addWidget(self.test_text, 1)
         lay.addWidget(play)
-        lay.addWidget(QLabel("Simulation du chat (comme si tu écrivais en tant que streamer) :"))
+        lay.addWidget(QLabel(tr("Simulation du chat (comme si tu écrivais en tant que streamer) :")))
         lay.addWidget(sim)
         return w
 
@@ -416,13 +434,13 @@ class MainWindow(QMainWindow):
         self.s_command = QLineEdit(t["command"])
         self.s_skip = QLineEdit(t.get("skip_command", ""))
         self.s_default_voice = QComboBox()
-        self.s_allow_choice = QCheckBox("Les viewers peuvent choisir la voix (« !tts voix: texte »)")
+        self.s_allow_choice = QCheckBox(tr("Les viewers peuvent choisir la voix (« !tts voix: texte »)"))
         self.s_allow_choice.setChecked(t.get("allow_voice_choice", True))
-        self.s_allow_styles = QCheckBox("Variations de voix (« !tts (angry) texte », (asmr), (robot)...)")
+        self.s_allow_styles = QCheckBox(tr("Variations de voix (« !tts (angry) texte », (asmr), (robot)...)"))
         self.s_allow_styles.setChecked(t.get("allow_styles", True))
         self.s_permission = QComboBox()
         for key, label in PERMISSION_LEVELS.items():
-            self.s_permission.addItem(label, key)
+            self.s_permission.addItem(tr(label), key)
         self.s_permission.setCurrentIndex(list(PERMISSION_LEVELS).index(t.get("permission", "everyone")))
         self.s_max_chars = QSpinBox(maximum=1000)
         self.s_max_chars.setValue(int(t.get("max_chars", 200)))
@@ -430,17 +448,21 @@ class MainWindow(QMainWindow):
         self.s_cooldown.setValue(int(t.get("user_cooldown_s", 15)))
         self.s_max_queue = QSpinBox(maximum=200)
         self.s_max_queue.setValue(int(t.get("max_queue", 10)))
-        self.s_read_user = QCheckBox("Lire le pseudo avant le message")
+        self.s_read_user = QCheckBox(tr("Lire le pseudo avant le message"))
         self.s_read_user.setChecked(t.get("read_username", False))
-        self.s_strip_emotes = QCheckBox("Ignorer les emotes")
+        self.s_strip_emotes = QCheckBox(tr("Ignorer les emotes"))
         self.s_strip_emotes.setChecked(t.get("strip_emotes", True))
-        self.s_strip_links = QCheckBox("Ignorer les liens")
+        self.s_strip_links = QCheckBox(tr("Ignorer les liens"))
         self.s_strip_links.setChecked(t.get("strip_links", True))
         self.s_ignored = QLineEdit(", ".join(t.get("ignored_users", [])))
         self.s_banned = QLineEdit(", ".join(t.get("banned_words", [])))
+        # Commandes et pseudos s'écrivent de gauche à droite, même en arabe ou en ourdou.
+        for edit in (self.s_command, self.s_skip, self.s_ignored):
+            edit.setLayoutDirection(Qt.LeftToRight)
+            edit.setAlignment(Qt.AlignLeft)
 
         self.s_device = QComboBox()
-        self.s_device.addItem("Périphérique par défaut du système", None)
+        self.s_device.addItem(tr("Périphérique par défaut du système"), None)
         try:
             for idx, name in list_output_devices():
                 self.s_device.addItem(name, idx)
@@ -456,52 +478,64 @@ class MainWindow(QMainWindow):
         self.s_temp.setValue(float(a.get("temperature", 0.7)))
         self.s_compute = QComboBox()
         for label, key in COMPUTE_CHOICES:
-            self.s_compute.addItem(label, key)
+            self.s_compute.addItem(tr(label), key)
         self.s_compute.setCurrentIndex(max(0, self.s_compute.findData(m.get("device", "auto"))))
 
-        g1 = QGroupBox("Commande du chat")
+        g1 = QGroupBox(tr("Commande du chat"))
         f1 = QFormLayout(g1)
-        f1.addRow("Commande TTS", self.s_command)
-        f1.addRow("Commande pour passer (modos)", self.s_skip)
-        f1.addRow("Voix par défaut", self.s_default_voice)
+        f1.addRow(tr("Commande TTS"), self.s_command)
+        f1.addRow(tr("Commande pour passer (modos)"), self.s_skip)
+        f1.addRow(tr("Voix par défaut"), self.s_default_voice)
         f1.addRow("", self.s_allow_choice)
         f1.addRow("", self.s_allow_styles)
-        f1.addRow("Qui peut l'utiliser", self.s_permission)
-        f1.addRow("Longueur max. (caractères)", self.s_max_chars)
-        f1.addRow("Délai par viewer", self.s_cooldown)
-        f1.addRow("Taille max. de la file", self.s_max_queue)
+        f1.addRow(tr("Qui peut l'utiliser"), self.s_permission)
+        f1.addRow(tr("Longueur max. (caractères)"), self.s_max_chars)
+        f1.addRow(tr("Délai par viewer"), self.s_cooldown)
+        f1.addRow(tr("Taille max. de la file"), self.s_max_queue)
         f1.addRow("", self.s_read_user)
         f1.addRow("", self.s_strip_emotes)
         f1.addRow("", self.s_strip_links)
-        f1.addRow("Utilisateurs ignorés", self.s_ignored)
-        f1.addRow("Mots interdits", self.s_banned)
+        f1.addRow(tr("Utilisateurs ignorés"), self.s_ignored)
+        f1.addRow(tr("Mots interdits"), self.s_banned)
 
-        g2 = QGroupBox("Audio et modèle")
+        g0 = QGroupBox(tr("Langue de l'interface"))
+        f0 = QFormLayout(g0)
+        self.s_language = QComboBox()
+        self.s_language.addItem(tr("Automatique (langue du système)"), "auto")
+        for code, label in i18n.UI_LANGUAGES.items():
+            self.s_language.addItem(label, code)
+        self.s_language.setCurrentIndex(
+            max(0, self.s_language.findData(self.config["ui"].get("language", "auto")))
+        )
+        f0.addRow("🌐", self.s_language)
+
+        g2 = QGroupBox(tr("Audio et modèle"))
         f2 = QFormLayout(g2)
-        f2.addRow("Sortie audio", self.s_device)
-        f2.addRow("Volume", self.s_volume)
-        f2.addRow("Vitesse", self.s_speed)
-        f2.addRow("Expressivité (température)", self.s_temp)
-        f2.addRow("Calcul", self.s_compute)
+        f2.addRow(tr("Sortie audio"), self.s_device)
+        f2.addRow(tr("Volume"), self.s_volume)
+        f2.addRow(tr("Vitesse"), self.s_speed)
+        f2.addRow(tr("Expressivité (température)"), self.s_temp)
+        f2.addRow(tr("Calcul"), self.s_compute)
 
-        g3 = QGroupBox("Mise à jour")
+        g3 = QGroupBox(tr("Mise à jour"))
         v3 = QVBoxLayout(g3)
-        self.version_label = QLabel(f"Version installée : {__version__}")
-        self.s_check_updates = QCheckBox("Vérifier au démarrage s'il existe une nouvelle version")
+        self.version_label = QLabel(tr("Version installée : {version}", version=__version__))
+        self.s_check_updates = QCheckBox(tr("Vérifier au démarrage s'il existe une nouvelle version"))
         self.s_check_updates.setChecked(self.config["updates"].get("check_on_start", True))
-        self.check_update_btn = QPushButton("🔄 Rechercher une mise à jour")
+        self.check_update_btn = QPushButton("🔄 " + tr("Rechercher une mise à jour"))
         self.check_update_btn.clicked.connect(lambda: self.check_update_async(manual=True))
         v3.addWidget(self.version_label)
         v3.addWidget(self.s_check_updates)
         v3.addWidget(self.check_update_btn)
-        v3.addWidget(QLabel("Tes réglages, tes voix et le modèle sont conservés."))
+        v3.addWidget(QLabel(tr("Tes réglages, tes voix et le modèle sont conservés.")))
 
-        save = QPushButton("💾 Enregistrer")
+        save = QPushButton("💾 " + tr("Enregistrer"))
         save.clicked.connect(self.save_settings)
 
         cols = QHBoxLayout()
         cols.addWidget(g1, 3)
         right = QVBoxLayout()
+        right.addWidget(g0)
         right.addWidget(g2)
         right.addWidget(g3)
         right.addStretch()
@@ -525,14 +559,15 @@ class MainWindow(QMainWindow):
         if self.config["model"].get("license_accepted"):
             return True
         box = QMessageBox(self)
-        box.setWindowTitle("Licence du modèle XTTS-v2")
+        box.setWindowTitle(tr("Licence du modèle XTTS-v2"))
         box.setTextFormat(Qt.RichText)
-        box.setText(
+        box.setText(tr(
             "Saumon-TTS utilise le modèle <b>XTTS-v2</b> de Coqui (environ 1,8 Go, "
             "téléchargé une seule fois).<br><br>Ce modèle est distribué sous la "
-            f"<a href='{LICENSE_URL}'>Coqui Public Model License</a>, qui autorise "
-            "uniquement un usage <b>non commercial</b>.<br><br>Acceptes-tu cette licence ?"
-        )
+            "<a href='{url}'>Coqui Public Model License</a>, qui autorise "
+            "uniquement un usage <b>non commercial</b>.<br><br>Acceptes-tu cette licence ?",
+            url=LICENSE_URL,
+        ))
         box.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
         if box.exec() != QMessageBox.Yes:
             return False
@@ -546,18 +581,19 @@ class MainWindow(QMainWindow):
         if not self.ensure_license():
             return
         self._model_loading = True
-        self.bridge.model_status.emit("Modèle : chargement (premier lancement : téléchargement)...")
+        self.bridge.model_status.emit(tr("Modèle : chargement (premier lancement : téléchargement)..."))
 
         def work():
             try:
                 t0 = time.time()
                 self.engine.load()
                 self.bridge.model_status.emit(
-                    f"Modèle : prêt sur {self.engine.device_label} ({time.time() - t0:.0f} s)"
+                    tr("Modèle : prêt sur {device} ({seconds} s)",
+                       device=self.engine.device_label, seconds=f"{time.time() - t0:.0f}")
                 )
             except Exception as exc:
                 log.exception("Chargement du modèle impossible")
-                self.bridge.model_status.emit(f"Modèle : erreur ({exc})")
+                self.bridge.model_status.emit(tr("Modèle : erreur ({error})", error=exc))
             finally:
                 self._model_loading = False
 
@@ -569,10 +605,12 @@ class MainWindow(QMainWindow):
         default = self.config["tts"].get("default_voice", "")
         self.voice_table.setRowCount(len(voices))
         for r, v in enumerate(voices):
-            name = v.name + ("  ★ (par défaut)" if v.name == default else "")
+            name = v.name + ("  ★ " + tr("(par défaut)") if v.name == default else "")
             self.voice_table.setItem(r, 0, QTableWidgetItem(name))
-            self.voice_table.setItem(r, 1, QTableWidgetItem(LANGUAGES.get(v.language, v.language)))
-            self.voice_table.setItem(r, 2, QTableWidgetItem(f"{v.duration:.0f} s, {len(v.samples)} fichier(s)"))
+            self.voice_table.setItem(r, 1, QTableWidgetItem(tr(LANGUAGES.get(v.language, v.language))))
+            self.voice_table.setItem(r, 2, QTableWidgetItem(tr(
+                "{seconds} s, {count} fichier(s)", seconds=f"{v.duration:.0f}", count=len(v.samples)
+            )))
             emo = ", ".join(f"({k})" for k in v.styles_with_samples()) or "—"
             self.voice_table.setItem(r, 3, QTableWidgetItem(emo))
             self.voice_table.item(r, 0).setData(Qt.UserRole, v.name)
@@ -585,6 +623,10 @@ class MainWindow(QMainWindow):
                 combo.setCurrentText(current)
             combo.blockSignals(False)
         self._update_syntax_help()
+
+    def _voice_language(self, name: str) -> str:
+        voice = self.library.get(name)
+        return voice.language if voice else "fr"
 
     def _selected_voice(self) -> str | None:
         row = self.voice_table.currentRow()
@@ -600,7 +642,7 @@ class MainWindow(QMainWindow):
             return
         name, files = dlg.name.text().strip(), list(dlg.files)
         language = dlg.language.currentData()
-        self.voice_busy.setText(f"Création de « {name} »...")
+        self.voice_busy.setText(tr("Création de « {name} »...", name=name))
 
         def work():
             try:
@@ -617,26 +659,28 @@ class MainWindow(QMainWindow):
 
     def load_model_blocking(self):
         if not self.engine.loaded:
-            self.bridge.model_status.emit("Modèle : chargement...")
+            self.bridge.model_status.emit(tr("Modèle : chargement..."))
             self.engine.load()
-            self.bridge.model_status.emit(f"Modèle : prêt sur {self.engine.device_label}")
+            self.bridge.model_status.emit(tr("Modèle : prêt sur {device}", device=self.engine.device_label))
 
     def _on_voice_created(self, name: str, error: str):
         self.voice_busy.setText("")
         if error:
-            QMessageBox.warning(self, "Voix non créée", error)
+            QMessageBox.warning(self, tr("Voix non créée"), error)
         else:
             if not self.config["tts"].get("default_voice"):
                 self.config["tts"]["default_voice"] = name
                 save_config(self.config)
-            self.statusBar().showMessage(f"Voix « {name} » prête", 5000)
+            self.statusBar().showMessage(tr("Voix « {name} » prête", name=name), 5000)
         self._refresh_voices()
 
     def delete_voice(self):
         name = self._selected_voice()
         if not name:
             return
-        if QMessageBox.question(self, "Supprimer", f"Supprimer la voix « {name} » ?") != QMessageBox.Yes:
+        if QMessageBox.question(
+            self, tr("Supprimer"), tr("Supprimer la voix « {name} » ?", name=name)
+        ) != QMessageBox.Yes:
             return
         voice = self.library.get(name)
         if voice:
@@ -651,7 +695,7 @@ class MainWindow(QMainWindow):
         name = self._selected_voice()
         voice = self.library.get(name) if name else None
         if voice is None:
-            QMessageBox.information(self, "Émotions", "Sélectionne d'abord une voix dans la liste.")
+            QMessageBox.information(self, tr("Émotions"), tr("Sélectionne d'abord une voix dans la liste."))
             return
         dlg = EmotionSamplesDialog(self, voice)
         if dlg.exec() != QDialog.Accepted or not dlg.choice:
@@ -667,15 +711,18 @@ class MainWindow(QMainWindow):
         if not files:
             self.library.remove_style_samples(name, style)
             self.engine.forget_voice(voice)
-            self.bridge.style_saved.emit(f"Extrait ({style}) retiré de « {name} »", "")
+            self.bridge.style_saved.emit(tr("Extrait ({style}) retiré de « {name} »", style=style, name=name), "")
             return
-        self.voice_busy.setText(f"Ajout de l'extrait ({style})...")
+        self.voice_busy.setText(tr("Ajout de l'extrait ({style})...", style=style))
 
         def work():
             try:
                 total = self.library.set_style_samples(name, style, files)
                 self.engine.forget_voice(voice)
-                self.bridge.style_saved.emit(f"Extrait ({style}) ajouté à « {name} » ({total:.0f} s)", "")
+                self.bridge.style_saved.emit(tr(
+                    "Extrait ({style}) ajouté à « {name} » ({seconds} s)",
+                    style=style, name=name, seconds=f"{total:.0f}",
+                ), "")
             except Exception as exc:
                 log.exception("Ajout de l'extrait impossible")
                 self.bridge.style_saved.emit("", str(exc) or type(exc).__name__)
@@ -685,7 +732,7 @@ class MainWindow(QMainWindow):
     def _on_style_saved(self, message: str, error: str):
         self.voice_busy.setText("")
         if error:
-            QMessageBox.warning(self, "Extrait non ajouté", error)
+            QMessageBox.warning(self, tr("Extrait non ajouté"), error)
         else:
             log.info(message)
             self.statusBar().showMessage(message, 6000)
@@ -703,7 +750,7 @@ class MainWindow(QMainWindow):
         voice = self.test_voice.currentText()
         text = self.test_text.toPlainText().strip()
         if not voice:
-            QMessageBox.information(self, "Aucune voix", "Crée d'abord une voix dans l'onglet Voix.")
+            QMessageBox.information(self, tr("Aucune voix"), tr("Crée d'abord une voix dans l'onglet Voix."))
             return
         if text and self.ensure_license():
             self.load_model_async()
@@ -728,20 +775,20 @@ class MainWindow(QMainWindow):
         if self.chat and self.chat.running:
             self.chat.stop()
             self.chat = None
-            self.connect_btn.setText("Se connecter au chat")
+            self.connect_btn.setText(tr("Se connecter au chat"))
             self.channel_edit.setEnabled(True)
             return
         self._save_twitch_fields()
         channel = self.config["twitch"]["channel"]
         if not channel:
-            QMessageBox.information(self, "Chaîne", "Indique le nom de ta chaîne Twitch.")
+            QMessageBox.information(self, tr("Chaîne"), tr("Indique le nom de ta chaîne Twitch."))
             return
         if not self.library.names():
-            QMessageBox.information(self, "Aucune voix", "Crée d'abord une voix dans l'onglet Voix.")
+            QMessageBox.information(self, tr("Aucune voix"), tr("Crée d'abord une voix dans l'onglet Voix."))
         self.load_model_async()
         self.chat = TwitchChatClient(channel, self._handle_chat, self.bridge.chat_status.emit)
         self.chat.start()
-        self.connect_btn.setText("Se déconnecter")
+        self.connect_btn.setText(tr("Se déconnecter"))
         self.channel_edit.setEnabled(False)
 
     def _handle_chat(self, msg: ChatMessage):
@@ -750,13 +797,13 @@ class MainWindow(QMainWindow):
             return
         if self.processor.is_skip(msg):
             self.queue.skip()
-            self.bridge.event.emit("info", f"{msg.display_name} a passé le message en cours")
+            self.bridge.event.emit("info", tr("{user} a passé le message en cours", user=msg.display_name))
             return
         req, reason = self.processor.process(msg)
         if req:
             self.queue.add(req)
         elif reason:
-            self.bridge.event.emit("info", f"Ignoré : {reason}")
+            self.bridge.event.emit("info", tr("Ignoré : {reason}", reason=reason))
 
     def _on_chat_status(self, text: str):
         self.chat_status_label.setText(text)
@@ -764,7 +811,7 @@ class MainWindow(QMainWindow):
 
     def _toggle_pause(self, paused: bool):
         self.queue.set_paused(paused)
-        self.pause_btn.setText("▶ Reprendre" if paused else "⏸ Pause")
+        self.pause_btn.setText("▶ " + tr("Reprendre") if paused else "⏸ " + tr("Pause"))
 
     def _on_event(self, kind: str, text: str):
         if kind == "speaking":
@@ -777,24 +824,31 @@ class MainWindow(QMainWindow):
         if kind == "error":
             log.error(text)
             self.statusBar().showMessage("❌ " + text, 15000)
-        self.queue_label.setText(f"En attente : {self.queue.pending()}")
+        self.queue_label.setText(tr("En attente : {count}", count=self.queue.pending()))
 
     def _update_syntax_help(self):
         cmd = self.config["tts"]["command"]
         names = self.library.names()
-        example = names[0].lower() if names else "nomdelavoix"
-        txt = f"Syntaxe dans le chat : <b>{cmd} ton message</b> (voix par défaut)"
+        example = names[0].lower() if names else tr("nomdelavoix")
+        msg = tr("ton message")
+        # \u200e (marque gauche-à-droite) : la commande reste lisible au milieu d'un texte arabe ou ourdou.
+        iso = lambda s: f"\u200e{s}\u200e"
+        txt = tr("Syntaxe dans le chat : {example} (voix par défaut)", example=f"<b>{iso(cmd + ' ' + msg)}</b>")
         if self.config["tts"].get("allow_voice_choice", True):
-            txt += f" ou <b>{cmd} {example}: ton message</b>"
+            txt += " " + tr("ou {example}", example=f"<b>{iso(f'{cmd} {example}: {msg}')}</b>")
         if self.config["tts"].get("allow_styles", True):
             emotions = " ".join(f"({s.key})" for s in styles.STYLES.values() if s.emotion)
             effects = " ".join(f"({s.key})" for s in styles.STYLES.values() if not s.emotion)
-            txt += (f"<br>Variations : <b>{cmd} (angry) ton message</b>, cumulables, ex. (fear)(echo)"
-                    f"<br>Émotions : {emotions}<br>Effets : {effects}"
-                    f"<br>Bruitage : (fart). Tout se place n'importe où dans le message, "
-                    f"(normal) remet la voix normale.")
+            txt += "<br>" + tr("Variations : {example}, cumulables, ex. {combo}",
+                               example=f"<b>{iso(cmd + ' (angry) ' + msg)}</b>", combo=iso("(fear)(echo)"))
+            txt += "<br>" + tr("Émotions : {list}", list=emotions)
+            txt += "<br>" + tr("Effets : {list}", list=effects)
+            txt += "<br>" + tr(
+                "Bruitage : {sound}. Tout se place n'importe où dans le message, {normal} remet la voix normale.",
+                sound="(fart)", normal="(normal)",
+            )
         if names:
-            txt += "<br>Voix disponibles : " + ", ".join(names)
+            txt += "<br>" + tr("Voix disponibles : {list}", list=", ".join(names))
         self.syntax_label.setText(txt)
 
     # ---------------------------------------------------------------- settings
@@ -802,7 +856,7 @@ class MainWindow(QMainWindow):
         t, a, m = self.config["tts"], self.config["audio"], self.config["model"]
         command = self.s_command.text().strip()
         if not command or " " in command:
-            QMessageBox.warning(self, "Commande", "La commande doit être un seul mot, ex. !tts")
+            QMessageBox.warning(self, tr("Commande"), tr("La commande doit être un seul mot, ex. !tts"))
             return
         t["command"] = command
         t["skip_command"] = self.s_skip.text().strip()
@@ -826,12 +880,25 @@ class MainWindow(QMainWindow):
         restart = new_dev != m.get("device", "auto") and self.engine.loaded
         m["device"] = new_dev
         self.config["updates"]["check_on_start"] = self.s_check_updates.isChecked()
+        new_lang = self.s_language.currentData()
+        lang_changed = i18n.resolve(new_lang) != i18n.current_language()
+        self.config["ui"]["language"] = new_lang
         save_config(self.config)
         self._refresh_voices()
-        msg = "Paramètres enregistrés."
+        msg = tr("Paramètres enregistrés.")
         if restart:
-            msg += " Le changement de calcul (GPU/processeur) sera pris en compte au prochain lancement."
+            msg += " " + tr("Le changement de calcul (GPU/processeur) sera pris en compte au prochain lancement.")
         self.statusBar().showMessage(msg, 6000)
+        if lang_changed:
+            self._offer_language_restart(i18n.resolve(new_lang))
+
+    def _offer_language_restart(self, code: str):
+        """La langue s'applique au redémarrage : on le propose, dans la nouvelle langue."""
+        catalog = i18n.load_catalog(code)
+        text = "Redémarrer Saumon-TTS maintenant pour changer la langue ?"
+        ask = QMessageBox.question(self, "Saumon-TTS", catalog.get(text, text))
+        if ask == QMessageBox.Yes:
+            self._run_after_exit("restart")
 
     # ---------------------------------------------------------------- mise à jour
     def check_update_async(self, manual: bool = False):
@@ -839,14 +906,14 @@ class MainWindow(QMainWindow):
             return
         if manual and updater.is_dev_checkout():
             QMessageBox.information(
-                self, "Mise à jour",
-                "Ce dossier est un clone git : mets-le à jour avec « git pull ».",
+                self, tr("Mise à jour"),
+                tr("Ce dossier est un clone git : mets-le à jour avec « git pull »."),
             )
             return
         self._update_busy = True
         self.check_update_btn.setEnabled(False)
         if manual:
-            self.statusBar().showMessage("Recherche d'une mise à jour...")
+            self.statusBar().showMessage(tr("Recherche d'une mise à jour..."))
 
         def work():
             try:
@@ -864,22 +931,23 @@ class MainWindow(QMainWindow):
         self.statusBar().clearMessage()
         if error:
             if manual:
-                QMessageBox.warning(self, "Mise à jour", f"Vérification impossible : {error}")
+                QMessageBox.warning(self, tr("Mise à jour"), tr("Vérification impossible : {error}", error=error))
             return
         self._update_info = info
         if info is None:
             self.update_btn.hide()
-            self.version_label.setText(f"Version installée : {__version__} (la plus récente)")
+            self.version_label.setText(tr("Version installée : {version} (la plus récente)", version=__version__))
             if manual:
                 QMessageBox.information(
-                    self, "Mise à jour", f"Tu as déjà la dernière version ({__version__})."
+                    self, tr("Mise à jour"), tr("Tu as déjà la dernière version ({version}).", version=__version__)
                 )
             return
         log.info("Nouvelle version disponible : %s", info.version)
         self.version_label.setText(
-            f"Version installée : {__version__} — nouvelle version {info.version} disponible"
+            tr("Version installée : {version} — nouvelle version {new} disponible",
+               version=__version__, new=info.version)
         )
-        self.update_btn.setText(f"⬆ Version {info.version} disponible")
+        self.update_btn.setText("⬆ " + tr("Version {new} disponible", new=info.version))
         self.update_btn.show()
         if manual:
             self._offer_update()
@@ -889,12 +957,14 @@ class MainWindow(QMainWindow):
         if info is None or self._update_busy:
             return
         box = QMessageBox(self)
-        box.setWindowTitle("Mise à jour")
+        box.setWindowTitle(tr("Mise à jour"))
         box.setTextFormat(Qt.RichText)
         box.setText(
-            f"La version <b>{info.version}</b> est disponible (tu as la {__version__}).<br><br>"
-            "Tes réglages, tes voix et le modèle sont conservés.<br>"
-            f"<a href='{info.page_url}'>Voir les nouveautés</a><br><br>Mettre à jour maintenant ?"
+            tr("La version {new} est disponible (tu as la {version}).",
+               new=f"<b>{info.version}</b>", version=__version__) + "<br><br>"
+            + tr("Tes réglages, tes voix et le modèle sont conservés.") + "<br>"
+            + f"<a href='{info.page_url}'>{tr('Voir les nouveautés')}</a><br><br>"
+            + tr("Mettre à jour maintenant ?")
         )
         box.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
         if box.exec() == QMessageBox.Yes:
@@ -907,7 +977,7 @@ class MainWindow(QMainWindow):
 
         def progress(done, total):
             pct = f" {done * 100 // total} %" if total else ""
-            self.bridge.update_progress.emit(f"Téléchargement de la version {info.version}...{pct}")
+            self.bridge.update_progress.emit(tr("Téléchargement de la version {new}...", new=info.version) + pct)
 
         def work():
             try:
@@ -928,34 +998,36 @@ class MainWindow(QMainWindow):
         self.update_btn.setEnabled(True)
         self.statusBar().clearMessage()
         if error:
-            QMessageBox.warning(self, "Mise à jour impossible", error)
+            QMessageBox.warning(self, tr("Mise à jour impossible"), error)
             return
         self.update_btn.hide()
         self._update_info = None
         log.info("Mise à jour installée : %s -> %s", result.old_version, result.new_version)
         self.version_label.setText(
-            f"Version {result.new_version} installée : redémarre Saumon-TTS pour l'utiliser"
+            tr("Version {new} installée : redémarre Saumon-TTS pour l'utiliser", new=result.new_version)
         )
         if result.needs_install:
             if sys.platform == "win32":
                 ask = QMessageBox.question(
-                    self, "Mise à jour installée",
-                    f"La version {result.new_version} est installée, mais ses dépendances ont changé.\n\n"
-                    "Saumon-TTS va se fermer et lancer install.bat. Relance ensuite l'application. "
-                    "Continuer ?",
+                    self, tr("Mise à jour installée"),
+                    tr("La version {new} est installée, mais ses dépendances ont changé.",
+                       new=result.new_version) + "\n\n"
+                    + tr("Saumon-TTS va se fermer et lancer install.bat. Relance ensuite l'application. "
+                         "Continuer ?"),
                 )
                 if ask == QMessageBox.Yes:
                     self._run_after_exit("install")
             else:
                 QMessageBox.information(
-                    self, "Mise à jour installée",
-                    f"La version {result.new_version} est installée, mais ses dépendances ont changé.\n\n"
-                    "Ferme Saumon-TTS, puis lance « bash install.sh » dans le dossier de l'application.",
+                    self, tr("Mise à jour installée"),
+                    tr("La version {new} est installée, mais ses dépendances ont changé.",
+                       new=result.new_version) + "\n\n"
+                    + tr("Ferme Saumon-TTS, puis lance « bash install.sh » dans le dossier de l'application."),
                 )
             return
         ask = QMessageBox.question(
-            self, "Mise à jour installée",
-            f"La version {result.new_version} est installée. Redémarrer Saumon-TTS maintenant ?",
+            self, tr("Mise à jour installée"),
+            tr("La version {new} est installée. Redémarrer Saumon-TTS maintenant ?", new=result.new_version),
         )
         if ask == QMessageBox.Yes:
             self._run_after_exit("restart")
@@ -979,7 +1051,9 @@ class MainWindow(QMainWindow):
                 subprocess.Popen([sys.executable, os.path.join(root, "main.py")], **kwargs)
         except Exception as exc:
             log.exception("Relance impossible")
-            QMessageBox.warning(self, "Relance impossible", f"{exc}\n\nRelance Saumon-TTS à la main.")
+            QMessageBox.warning(
+                self, tr("Relance impossible"), f"{exc}\n\n" + tr("Relance Saumon-TTS à la main.")
+            )
             return
         self.close()
         QApplication.quit()
@@ -988,6 +1062,22 @@ class MainWindow(QMainWindow):
         if self.chat:
             self.chat.stop()
         super().closeEvent(event)
+
+
+def setup_language(app: QApplication, config: dict) -> str:
+    """Choisit la langue de l'interface ; droite à gauche pour l'arabe et l'ourdou."""
+    code = i18n.set_language(i18n.resolve(config["ui"].get("language", "auto")))
+    app.setLayoutDirection(Qt.RightToLeft if i18n.is_rtl(code) else Qt.LeftToRight)
+    # Boutons standard de Qt (Oui, Non, Annuler...) dans la langue choisie.
+    from PySide6.QtCore import QLibraryInfo, QTranslator
+
+    translator = QTranslator(app)
+    qt_dir = QLibraryInfo.path(QLibraryInfo.TranslationsPath)
+    qt_code = {"zh": "zh_CN", "pt": "pt_BR"}.get(code, code)
+    if translator.load(f"qtbase_{qt_code}", qt_dir):
+        app.installTranslator(translator)
+    log.info("Langue de l'interface : %s", code)
+    return code
 
 
 def run() -> int:
@@ -1009,6 +1099,7 @@ def run() -> int:
             pass
     app = QApplication([])
     app.setApplicationName("Saumon-TTS")
+    setup_language(app, load_config())
     app.setWindowIcon(QIcon(str(ASSETS_DIR / "icon.png")))
     win = MainWindow()
     win.show()

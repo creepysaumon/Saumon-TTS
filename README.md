@@ -8,6 +8,8 @@ Logiciel de TTS (synthèse vocale) IA pour Twitch, qui tourne **entièrement sur
 
 Le clonage utilise le modèle open-source **XTTS-v2** (Coqui, maintenu par [idiap/coqui-ai-TTS](https://github.com/idiap/coqui-ai-TTS)), qui parle français et 16 autres langues, et n'a besoin que de quelques secondes d'audio.
 
+🌐 **Interface en 10 langues** : français, English, 中文（简体）, हिन्दी, Español, العربية, বাংলা, Português, Bahasa Indonesia, اردو (voir *Langues* plus bas).
+
 > ⚠️ **Consentement obligatoire.** Ne clone que des voix de personnes qui ont donné leur accord (ta propre voix, un ami d'accord, un comédien sous contrat...). Imiter la voix de quelqu'un sans son accord peut être illégal (droit à l'image et à la voix, usurpation d'identité) et est interdit par les règles de Twitch. L'application demande de confirmer ce consentement à chaque création de voix.
 
 > ⚖️ **Licence du modèle.** XTTS-v2 est sous [Coqui Public Model License](https://coqui.ai/cpml) : usage **non commercial** uniquement. L'application te demande de l'accepter avant le premier téléchargement.
@@ -118,6 +120,12 @@ XTTS-v2 ne sait pas jouer une émotion sur commande. Sans rien de plus, une émo
 - Volume, vitesse, expressivité (température : plus bas = plus stable, plus haut = plus vivant).
 - Mise à jour : version installée, recherche d'une nouvelle version, vérification au démarrage (voir *Mise à jour* plus haut).
 - Calcul : automatique (le meilleur GPU disponible : NVIDIA, AMD, Intel ou Apple), un GPU précis, ou le processeur. La barre d'état indique l'accélérateur utilisé (ex. « Modèle : prêt sur GPU AMD (ROCm) : Radeon RX 7900 XTX »). Si une opération échoue sur le GPU, la synthèse repasse automatiquement sur le processeur et la barre d'état le signale.
+
+### Langues
+- **Langue de l'interface** (Paramètres) : *Automatique* prend la langue de l'ordinateur si elle est disponible, sinon l'anglais. Le changement s'applique au redémarrage (l'application propose de redémarrer). L'arabe et l'ourdou s'affichent de droite à gauche.
+- **Langue parlée par une voix** : elle se choisit à la création de la voix (« Langue parlée »). Le modèle XTTS-v2 parle 17 langues : français, anglais, espagnol, allemand, italien, portugais, polonais, turc, russe, néerlandais, tchèque, arabe, chinois, hongrois, coréen, japonais et hindi. Il **ne parle pas** le bengali, l'indonésien ni l'ourdou : l'interface existe dans ces langues, mais la voix ne peut pas les lire correctement (pour l'ourdou parlé, le hindi est le plus proche, mais il faut écrire en devanagari).
+- Avec « Lire le pseudo avant le message », la phrase « pseudo dit : ... » est dite dans la langue de la voix.
+- Pour vérifier les traductions : `python scripts/i18n_strings.py` liste les textes manquants. Les traductions sont dans `saumon_tts/locales/<langue>.json` (texte français → traduction).
 
 ## Tests automatiques
 

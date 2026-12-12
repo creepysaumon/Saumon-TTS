@@ -14,6 +14,8 @@ from pathlib import Path
 
 import numpy as np
 
+from .i18n import tr
+
 # Extensions proposées dans la fenêtre de choix de fichiers.
 AUDIO_EXTENSIONS = (
     "mp3", "wav", "flac", "ogg", "oga", "opus", "m4a", "aac", "wma", "aiff", "aif",
@@ -45,11 +47,11 @@ def _decode_with_ffmpeg(path: str, sr: int) -> np.ndarray:
     if proc.returncode != 0:
         err = proc.stderr.decode("utf-8", "replace").strip()
         if "matches no streams" in err:
-            raise ValueError(f"Aucune piste audio dans : {Path(path).name}")
+            raise ValueError(tr("Aucune piste audio dans : {file}", file=Path(path).name))
         raise RuntimeError(err or f"ffmpeg a échoué (code {proc.returncode})")
     audio = np.frombuffer(proc.stdout, dtype=np.float32)
     if audio.size == 0:
-        raise ValueError(f"Aucun son dans : {Path(path).name}")
+        raise ValueError(tr("Aucun son dans : {file}", file=Path(path).name))
     return audio.copy()
 
 
@@ -76,7 +78,7 @@ def load_mono(path: str, target_sr: int) -> np.ndarray:
             audio, sr = librosa.load(str(path), sr=None, mono=True)
         except Exception as exc:
             # Sous Windows, le repli audioread peut lever un EOFError sans message.
-            raise ValueError(f"Fichier audio illisible : {Path(path).name}") from exc
+            raise ValueError(tr("Fichier audio illisible : {file}", file=Path(path).name)) from exc
         audio = audio.astype(np.float32)
     if sr != target_sr:
         audio = librosa.resample(audio, orig_sr=sr, target_sr=target_sr)

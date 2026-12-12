@@ -17,6 +17,7 @@ from pathlib import Path
 _TEST_HOME = tempfile.mkdtemp(prefix="saumon-tts-tests-")
 os.environ["SAUMON_TTS_HOME"] = _TEST_HOME
 os.environ["SAUMON_TTS_NO_UPDATE_CHECK"] = "1"  # aucune requête vers GitHub au lancement de la fenêtre
+os.environ["SAUMON_TTS_LANG"] = "fr"  # textes attendus en français, quelle que soit la langue du PC
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 

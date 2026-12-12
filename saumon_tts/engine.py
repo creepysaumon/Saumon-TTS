@@ -11,6 +11,7 @@ from pathlib import Path
 import numpy as np
 
 from . import accel, sounds, styles as styles_mod
+from .i18n import tr
 from .paths import MODELS_DIR
 from .voices import Voice
 
@@ -73,7 +74,7 @@ def ensure_model_downloaded() -> Path:
         except Exception as exc:
             log.warning("Échec du téléchargement depuis %s : %s", repo, exc)
             errors.append(f"{repo} : {exc}")
-    raise RuntimeError("Téléchargement du modèle impossible.\n" + "\n".join(errors))
+    raise RuntimeError(tr("Téléchargement du modèle impossible.") + "\n" + "\n".join(errors))
 
 
 class TTSEngine:

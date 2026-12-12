@@ -11,6 +11,8 @@ import time
 from dataclasses import dataclass, field
 from typing import Callable
 
+from .i18n import tr
+
 log = logging.getLogger(__name__)
 
 HOST = "irc.chat.twitch.tv"
@@ -113,7 +115,7 @@ class TwitchChatClient:
 
     def start(self) -> None:
         if not self.channel:
-            raise ValueError("Indique le nom de ta chaîne Twitch.")
+            raise ValueError(tr("Indique le nom de ta chaîne Twitch."))
         self._stop.clear()
         self._thread = threading.Thread(target=self._run, name="twitch-chat", daemon=True)
         self._thread.start()
@@ -129,7 +131,7 @@ class TwitchChatClient:
             sock.close()
         if self._thread:
             self._thread.join(timeout=3)
-        self.on_status("Déconnecté")
+        self.on_status(tr("Déconnecté"))
 
     @property
     def running(self) -> bool:
@@ -143,7 +145,7 @@ class TwitchChatClient:
         backoff = 1.0
         while not self._stop.is_set():
             try:
-                self.on_status(f"Connexion à #{self.channel}...")
+                self.on_status(tr("Connexion à {channel}...", channel=f"#{self.channel}"))
                 self._connect_and_listen()
                 backoff = 1.0
             except (OSError, ValueError) as exc:
@@ -152,7 +154,7 @@ class TwitchChatClient:
                 log.warning("Chat Twitch : %s", exc)
             if self._stop.is_set():
                 break
-            self.on_status(f"Reconnexion dans {backoff:.0f} s...")
+            self.on_status(tr("Reconnexion dans {seconds} s...", seconds=f"{backoff:.0f}"))
             self._stop.wait(backoff)
             backoff = min(backoff * 2, 60)
 
@@ -195,7 +197,7 @@ class TwitchChatClient:
         cmd_index = 2 if line.startswith("@") else 1
         command = parts[cmd_index] if len(parts) > cmd_index else ""
         if command == "JOIN":
-            self.on_status(f"Connecté à #{self.channel}")
+            self.on_status(tr("Connecté à {channel}", channel=f"#{self.channel}"))
         elif command == "RECONNECT":
             raise ConnectionError("Twitch demande une reconnexion")
         elif command == "NOTICE" and "Login" in line:

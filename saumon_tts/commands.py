@@ -16,6 +16,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Callable
 
+from .i18n import tr
 from .styles import is_tag, normalize_inline, parse_styles, segments, untag, used_styles
 from .twitch_chat import ChatMessage
 from .voices import slugify
@@ -26,6 +27,16 @@ PERMISSION_LEVELS = {
     "vip": "VIP et modos",
     "moderator": "Modérateurs",
     "broadcaster": "Moi uniquement",
+}
+
+# « pseudo dit : message », dans la langue parlée par la voix (pas celle de l'interface).
+SAYS = {
+    "fr": "{user} dit : {text}", "en": "{user} says: {text}", "es": "{user} dice: {text}",
+    "de": "{user} sagt: {text}", "it": "{user} dice: {text}", "pt": "{user} diz: {text}",
+    "pl": "{user} mówi: {text}", "tr": "{user} diyor ki: {text}", "ru": "{user} говорит: {text}",
+    "nl": "{user} zegt: {text}", "cs": "{user} říká: {text}", "ar": "{user} يقول: {text}",
+    "zh-cn": "{user}说：{text}", "hu": "{user} azt mondja: {text}", "ko": "{user}님의 말: {text}",
+    "ja": "{user}さん：{text}", "hi": "{user} कहते हैं: {text}",
 }
 
 _URL_RE = re.compile(r"(https?://\S+|www\.\S+|\b\S+\.(com|fr|net|org|tv|gg|io|be|ly)\b\S*)", re.I)
@@ -95,9 +106,15 @@ def _speakable(text: str) -> bool:
 
 
 class CommandProcessor:
-    def __init__(self, get_config: Callable[[], dict], get_voice_names: Callable[[], list[str]]):
+    def __init__(
+        self,
+        get_config: Callable[[], dict],
+        get_voice_names: Callable[[], list[str]],
+        get_voice_language: Callable[[str], str] | None = None,
+    ):
         self.get_config = get_config
         self.get_voice_names = get_voice_names
+        self.get_voice_language = get_voice_language or (lambda name: "fr")
         self._last_use: dict[str, float] = {}
 
     def is_skip(self, msg: ChatMessage) -> bool:
@@ -115,16 +132,16 @@ class CommandProcessor:
         if head.lower() != command:
             return None, ""
         if msg.user in {u.strip().lower() for u in cfg.get("ignored_users", [])}:
-            return None, f"{msg.display_name} est ignoré"
+            return None, tr("{user} est ignoré", user=msg.display_name)
         if not has_permission(msg, cfg.get("permission", "everyone")):
-            return None, f"{msg.display_name} n'a pas la permission"
+            return None, tr("{user} n'a pas la permission", user=msg.display_name)
 
         cooldown = float(cfg.get("user_cooldown_s", 0))
         now = time.monotonic()
         if cooldown > 0 and not msg.is_moderator:
             last = self._last_use.get(msg.user)
             if last is not None and now - last < cooldown:
-                return None, f"{msg.display_name} est en cooldown"
+                return None, tr("{user} est en cooldown", user=msg.display_name)
 
         # Le tag "emotes" est calculé sur le message complet : on retire les emotes
         # avant de couper la commande.
@@ -151,7 +168,7 @@ class CommandProcessor:
             styles += [s for s in more if s not in styles]
 
         if not voice:
-            return None, "aucune voix n'est créée"
+            return None, tr("aucune voix n'est créée")
         if allow_styles:
             # Les variations du début sont remises en tête du texte : le moteur lit tout
             # le message, balises comprises, ex. « (fear) j'ai peur (fart) (normal) ouf ».
@@ -162,7 +179,7 @@ class CommandProcessor:
         if not text or (allow_styles and not _speakable(text)):
             return None, ""
         if contains_banned(text, cfg.get("banned_words", [])):
-            return None, f"message de {msg.display_name} filtré (mot interdit)"
+            return None, tr("message de {user} filtré (mot interdit)", user=msg.display_name)
         max_chars = int(cfg.get("max_chars", 200))
         if max_chars > 0 and len(text) > max_chars:
             # Les bruitages ne comptent pas dans la longueur et ne sont jamais coupés en deux.
@@ -175,7 +192,8 @@ class CommandProcessor:
                 count += size
             text = " ".join(kept)
         if cfg.get("read_username"):
-            text = f"{msg.display_name} dit : {text}"
+            says = SAYS.get(self.get_voice_language(voice), SAYS["en"])
+            text = says.format(user=msg.display_name, text=text)
 
         self._last_use[msg.user] = now
         shown = used_styles(text) if allow_styles else []

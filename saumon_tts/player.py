@@ -12,6 +12,7 @@ import numpy as np
 
 from .commands import TTSRequest
 from .engine import SAMPLE_RATE, TTSEngine
+from .i18n import tr
 from .styles import describe
 from .voices import VoiceLibrary
 
@@ -62,10 +63,10 @@ class SpeechQueue:
     def add(self, req: TTSRequest) -> bool:
         max_queue = int(self.get_config()["tts"].get("max_queue", 10))
         if max_queue > 0 and self.pending() >= max_queue:
-            self.on_event("info", f"File pleine, message de {req.display_name} ignoré")
+            self.on_event("info", tr("File pleine, message de {user} ignoré", user=req.display_name))
             return False
         self._requests.put(req)
-        self.on_event("info", f"En file ({_label(req)}) {req.display_name} : {req.text}")
+        self.on_event("info", tr("En file ({voice}) {user} : {text}", voice=_label(req), user=req.display_name, text=req.text))
         return True
 
     def skip(self) -> None:
@@ -80,7 +81,7 @@ class SpeechQueue:
                 except queue.Empty:
                     break
         self.skip()
-        self.on_event("info", "File vidée")
+        self.on_event("info", tr("File vidée"))
 
     def set_paused(self, paused: bool) -> None:
         if paused:
@@ -97,7 +98,7 @@ class SpeechQueue:
             gen = self._generation
             voice = self.library.get(req.voice)
             if voice is None:
-                self.on_event("error", f"Voix introuvable : {req.voice}")
+                self.on_event("error", tr("Voix introuvable : {name}", name=req.voice))
                 continue
             audio_cfg = self.get_config()["audio"]
             try:
@@ -109,7 +110,7 @@ class SpeechQueue:
                 )
             except Exception as exc:
                 log.exception("Synthèse impossible")
-                self.on_event("error", f"Synthèse impossible : {exc}")
+                self.on_event("error", tr("Synthèse impossible : {error}", error=exc))
                 continue
             if gen == self._generation:
                 self._audio.put((gen, req, audio))
@@ -140,5 +141,5 @@ class SpeechQueue:
                         break
             except Exception as exc:
                 log.exception("Lecture impossible")
-                self.on_event("error", f"Lecture audio impossible : {exc}")
+                self.on_event("error", tr("Lecture audio impossible : {error}", error=exc))
             self.on_event("idle", "")

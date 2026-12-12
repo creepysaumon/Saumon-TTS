@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import Callable
 
 from . import __version__
+from .i18n import tr
 
 log = logging.getLogger(__name__)
 
@@ -126,7 +127,7 @@ def release_from_json(data: dict, platform: str = sys.platform) -> ReleaseInfo:
     suffix = asset_suffix(platform)
     name = next((n for n in assets if n.endswith(suffix)), None)
     if not name:
-        raise UpdateError(f"La version {tag} n'a pas de paquet pour ce système ({suffix}).")
+        raise UpdateError(tr("La version {tag} n'a pas de paquet pour ce système ({suffix}).", tag=tag, suffix=suffix))
     return ReleaseInfo(
         version=version, tag=tag, page_url=data.get("html_url") or RELEASES_PAGE,
         asset_name=name, asset_url=assets[name], sums_url=assets.get("SHA256SUMS.txt"),
@@ -139,7 +140,7 @@ def fetch_latest_release(platform: str = sys.platform) -> ReleaseInfo:
         with _open(API_LATEST) as resp:
             data = json.loads(resp.read().decode("utf-8"))
     except Exception as exc:
-        raise UpdateError(f"Impossible de joindre GitHub ({exc}).") from exc
+        raise UpdateError(tr("Impossible de joindre GitHub ({error}).", error=exc)) from exc
     return release_from_json(data, platform)
 
 
@@ -160,7 +161,7 @@ def download(url: str, dest: Path, progress: Callable[[int, int], None] | None =
                 if progress:
                     progress(done, total)
     except Exception as exc:
-        raise UpdateError(f"Téléchargement impossible ({exc}).") from exc
+        raise UpdateError(tr("Téléchargement impossible ({error}).", error=exc)) from exc
     return dest
 
 
@@ -188,7 +189,7 @@ def _safe_extract(archive: Path, dest: Path) -> None:
             for member in z.namelist():
                 target = (dest / member).resolve()
                 if dest not in target.parents and target != dest:
-                    raise UpdateError(f"Archive invalide (chemin suspect : {member}).")
+                    raise UpdateError(tr("Archive invalide (chemin suspect : {path}).", path=member))
             z.extractall(dest)
     else:
         with tarfile.open(archive) as t:
@@ -198,7 +199,7 @@ def _safe_extract(archive: Path, dest: Path) -> None:
                 for m in t.getmembers():
                     target = (dest / m.name).resolve()
                     if (dest not in target.parents and target != dest) or m.issym() or m.islnk():
-                        raise UpdateError(f"Archive invalide (chemin suspect : {m.name}).")
+                        raise UpdateError(tr("Archive invalide (chemin suspect : {path}).", path=m.name))
                 t.extractall(dest)
 
 
@@ -206,14 +207,14 @@ def _find_app_dir(extracted: Path) -> Path:
     for candidate in [extracted, *sorted(p for p in extracted.iterdir() if p.is_dir())]:
         if (candidate / "main.py").is_file() and (candidate / "saumon_tts" / "__init__.py").is_file():
             return candidate
-    raise UpdateError("Archive invalide : Saumon-TTS introuvable dedans.")
+    raise UpdateError(tr("Archive invalide : Saumon-TTS introuvable dedans."))
 
 
 def read_version(app_dir: Path) -> str:
     text = (app_dir / "saumon_tts" / "__init__.py").read_text(encoding="utf-8")
     m = re.search(r'^__version__ = "([^"]+)"', text, re.M)
     if not m:
-        raise UpdateError("Archive invalide : version introuvable.")
+        raise UpdateError(tr("Archive invalide : version introuvable."))
     return m.group(1)
 
 
@@ -270,14 +271,14 @@ def apply_update(archive: Path, root: Path = APP_ROOT, platform: str = sys.platf
 def download_and_apply(info: ReleaseInfo, root: Path = APP_ROOT,
                        progress: Callable[[int, int], None] | None = None) -> UpdateResult:
     if is_dev_checkout(root):
-        raise UpdateError("Ce dossier est un clone git : mets-le à jour avec « git pull ».")
+        raise UpdateError(tr("Ce dossier est un clone git : mets-le à jour avec « git pull »."))
     with tempfile.TemporaryDirectory(prefix="saumon-dl-") as tmp:
         archive = download(info.asset_url, Path(tmp) / info.asset_name, progress)
         if info.sums_url:
             sums = download(info.sums_url, Path(tmp) / "SHA256SUMS.txt").read_text(encoding="utf-8")
             want = expected_hash(sums, info.asset_name)
             if want and want != sha256(archive):
-                raise UpdateError("Le fichier téléchargé est corrompu (empreinte SHA-256 différente).")
+                raise UpdateError(tr("Le fichier téléchargé est corrompu (empreinte SHA-256 différente)."))
         return apply_update(archive, root)
 
 

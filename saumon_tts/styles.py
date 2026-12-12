@@ -18,6 +18,8 @@ from typing import Callable
 
 import numpy as np
 
+from .i18n import tr
+
 Effect = Callable[[np.ndarray, int], np.ndarray]
 
 
@@ -549,4 +551,4 @@ def generation_params(speed: float, temperature: float, keys) -> tuple[float, fl
 
 
 def describe(keys) -> str:
-    return ", ".join(s.label.lower() for s in get_styles(keys))
+    return ", ".join(tr(s.label).lower() for s in get_styles(keys))
