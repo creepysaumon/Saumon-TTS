@@ -37,6 +37,7 @@ saumon_tts/          code source
 
 - **Classique** (`saumon_tts/classic.py`) : XTTS-v2. Le timbre et le ton sont calculés sur 60 s d'extraits au plus, puis gardés dans `latents.pt`, dans le dossier de la voix. Pour une émotion, il prend le ton de l'extrait d'émotion de la voix. S'il n'y en a pas, il ajoute l'écart entre un acteur ému et le même acteur neutre (`saumon_tts/assets/emotions/`).
 - **Expressif** (`saumon_tts/expressive.py`) : VoxCPM2. La référence est le passage de 60 s le plus parlé et le plus vivant des extraits, gardée dans `voix.pt`. L'émotion est une courte consigne écrite entre parenthèses devant le texte (« en colère, crie »). Les parenthèses tapées dans le chat sont donc retirées avant la synthèse.
+- **Léger** (`saumon_tts/light.py`) : Qwen3-TTS 0.6B Base, fichiers GGUF publiés par mradermacher (Q5_K_M, et Q8_0 pour l'analyse de la voix et la fabrication du son). Il tourne dans `llama-server`, le programme officiel de llama.cpp (version figée, variante Vulkan ou Metal), téléchargé avec le modèle dans `data/models/qwen3tts/` ; toutes les empreintes SHA-256 sont vérifiées. Le serveur écoute sur 127.0.0.1 avec une clé tirée au hasard et s'arrête avec l'appli ; son journal est `data/moteur-leger.log`. La référence est le meilleur passage de 15 s des extraits, ou l'extrait de l'émotion demandée s'il existe. En cas de panne sur la carte, il redémarre sur le processeur sans toucher aux autres moteurs.
 - `saumon_tts/engine.py` choisit le moteur de chaque voix, charge les modèles à la demande et repasse sur le processeur si le GPU échoue. Toute l'application sort du son à 48 kHz.
 - `voxcpm` est installé avec `--no-deps` (`requirements-modele.txt`) : ses dépendances utiles sont dans `requirements.txt`.
 
@@ -68,6 +69,7 @@ Ce qui est couvert :
 - **Multi-live** : Twitch + Kick en même temps vers la même file, sans superposition, et plusieurs chats qui ajoutent des messages au même instant.
 - **Voix** : lecture de nombreux formats audio et vidéo (m4a, opus, wma, mp4, mkv, webm...), nettoyage des silences, refus sans consentement, audio trop court, suppression.
 - **Nettoyage** (séparateur simulé) : décision, originaux, retour en arrière, voix existantes nettoyées une seule fois, échec sans conséquence, voix supprimée pendant le nettoyage.
+- **Moteur léger** (faux serveur) : repli sur le processeur, redémarrage, extrait imité, empreintes des téléchargements.
 - **Moteur** : fin des phrases jouée en entier, découpage du texte, cache des voix, téléchargement du modèle sans jeton Hugging Face.
 - **File de lecture** : ordre, volume, sortie audio, passer, vider, pause, erreurs.
 - **Mise à jour** : choix de la bonne archive, vérification SHA-256, remplacement du code sans toucher à config/, data/ ni python/, détection des dépendances modifiées.

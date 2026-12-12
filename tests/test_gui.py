@@ -61,7 +61,9 @@ def window_factory(qapp, tmp_path, monkeypatch, fake_model, fake_classic, dialog
 
     def fake_load(self, engines=("expressif",)):
         for e in engines:
-            if e == "classique":
+            if e == "leger":
+                self.load_light()
+            elif e == "classique":
                 self._classic = fake_classic
             else:
                 self._model = fake_model
@@ -182,7 +184,7 @@ def test_new_voice_dialog_validation(qapp, dialogs, audio_factory):
     assert dlg.result() == QDialog.Accepted
 
 
-def test_create_voice_from_mp3(window_factory, qapp, audio_factory, monkeypatch, fake_model):
+def test_create_voice_from_mp3(window_factory, qapp, audio_factory, monkeypatch, fake_light):
     mp3 = str(audio_factory("macron.mp3"))
 
     def fake_exec(dlg):
@@ -198,9 +200,11 @@ def test_create_voice_from_mp3(window_factory, qapp, audio_factory, monkeypatch,
     assert "Ma Voix" in w.voice_table.item(0, 0).text()
     assert "★" in w.voice_table.item(0, 0).text()  # première voix = voix par défaut
     assert w.config["tts"]["default_voice"] == "Ma Voix"
-    assert fake_model.analyze_calls  # voix analysée tout de suite, moteur expressif par défaut
-    assert w.library.get("Ma Voix").engine == "expressif"
-    assert w.voice_table.cellWidget(0, 2).currentText() == "Expressif"
+    assert w.library.get("Ma Voix").engine == "leger"  # moteur par défaut
+    assert w.engine.is_loaded("leger") and w.engine._light_refs
+    assert w.voice_table.cellWidget(0, 2).currentText() == "Léger"
+    w.close()
+    assert fake_light.closed
     assert w.test_voice.currentText() == "Ma Voix"
 
 
@@ -931,7 +935,7 @@ def test_real_clients_report_their_state(qapp):
 # --------------------------------------------------------------------------- nettoyage des extraits
 def _old_voice(tmp_path, noisy_audio, name="Saumon"):
     """Voix créée par une version d'avant la 0.3.2."""
-    v = VoiceLibrary(tmp_path / "voices").create(name, [str(noisy_audio(f"{name}.wav"))], "fr", consent=True)
+    v = VoiceLibrary(tmp_path / "voices").create(name, [str(noisy_audio(f"{name}.wav"))], "fr", consent=True, engine="expressif")
     data = json.loads((v.folder / "meta.json").read_text(encoding="utf-8"))
     del data["cleaned"]
     (v.folder / "meta.json").write_text(json.dumps(data), encoding="utf-8")

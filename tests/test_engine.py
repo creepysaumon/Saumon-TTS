@@ -432,9 +432,9 @@ def test_classic_lazy_load(fake_model, fake_classic, classic_voice, monkeypatch)
     assert created == ["cpu"] and eng.is_loaded("classique")
 
 
-def test_default_engine_is_expressive(library, audio_factory):
+def test_default_engine_is_light(library, audio_factory):
     v = library.create("Neuve", [str(audio_factory())], "fr", consent=True)
-    assert v.engine == "expressif" and not library.get("Neuve").is_classic
+    assert v.engine == "leger" and library.get("Neuve").is_light
 
 
 def test_old_voice_without_engine_stays_classic(library, voice):

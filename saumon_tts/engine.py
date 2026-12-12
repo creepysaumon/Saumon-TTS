@@ -1,5 +1,6 @@
-"""Moteur TTS : clonage de voix en local, avec deux moteurs au choix voix par voix.
+"""Moteur TTS : clonage de voix en local, avec trois moteurs au choix voix par voix.
 
+- « léger » : Qwen3-TTS 0.6B compressé (licence Apache 2.0), dans un programme à part ;
 - « expressif » : VoxCPM2 (licence Apache 2.0), émotions jouées à la demande ;
 - « classique » : XTTS-v2 (Coqui), le moteur des versions 0.1 à 0.2, parfois plus fidèle
   au timbre (voix de dessin animé...). Chargé seulement si une voix l'utilise.
@@ -20,14 +21,14 @@ from pathlib import Path
 
 import numpy as np
 
-from . import accel, sounds, styles as styles_mod
+from . import accel, light, sounds, styles as styles_mod
 from .classic import COND_SECONDS
 from .classic import SR as CLASSIC_SR
 from .expressive import DEVICES as EXPRESSIVE_DEVICES
 from .expressive import MODEL_FILES, OUTPUT_SR, REPO_ID, REQUIRED_FILES, SR, model_language
 from .i18n import tr
 from .paths import ASSETS_DIR, MODELS_DIR
-from .voices import ENGINE_CLASSIC, ENGINE_EXPRESSIVE, Voice, remove_tree
+from .voices import ENGINE_CLASSIC, ENGINE_EXPRESSIVE, ENGINE_LIGHT, Voice, remove_tree
 
 log = logging.getLogger(__name__)
 
@@ -138,6 +139,8 @@ class TTSEngine:
         self._classic = None  # moteur classique (XTTS), chargé à la demande
         self._classic_latents: dict[str, tuple[object, list[str]]] = {}
         self._pitches: dict[str, tuple[float, list[str]]] = {}
+        self._light = None  # moteur léger (Qwen3-TTS), chargé à la demande
+        self._light_refs: dict[str, tuple[bytes, list[str]]] = {}
         self._device_ready = False
         # Licence du moteur classique (non commerciale) acceptée : sinon, voix en expressif.
         self.classic_allowed = True
@@ -152,10 +155,10 @@ class TTSEngine:
     @property
     def loaded(self) -> bool:
         """Au moins un moteur est chargé."""
-        return self._model is not None or self._classic is not None
+        return any(m is not None for m in (self._model, self._classic, self._light))
 
     def is_loaded(self, engine: str = ENGINE_EXPRESSIVE) -> bool:
-        return (self._classic if engine == ENGINE_CLASSIC else self._model) is not None
+        return {ENGINE_CLASSIC: self._classic, ENGINE_LIGHT: self._light}.get(engine, self._model) is not None
 
     def uses_classic(self, voice: Voice) -> bool:
         """Moteur classique pour cette voix (si sa licence a été acceptée)."""
@@ -175,11 +178,18 @@ class TTSEngine:
         self.device_label = accel.describe(torch, self.device)
         self._device_ready = True
 
+    def close(self) -> None:
+        """À la fermeture de l'appli : arrête le programme du moteur léger."""
+        if self._light is not None:
+            self._light.close()
+
     def load(self, engines=(ENGINE_EXPRESSIVE,)) -> str:
         """Charge les moteurs demandés (téléchargés la première fois). Retourne le périphérique."""
         with self._lock:
             for engine in engines:
-                if engine == ENGINE_CLASSIC:
+                if engine == ENGINE_LIGHT:
+                    self.load_light()
+                elif engine == ENGINE_CLASSIC:
                     self.load_classic()
                 else:
                     self._load_expressive()
@@ -285,6 +295,32 @@ class TTSEngine:
                 self._guides[key] = cached
             return cached[0]
         return cond
+
+    # ------------------------------------------------------------------ moteur léger
+    def load_light(self):
+        """Démarre Qwen3-TTS (télécharge ~870 Mo la première fois) pour les voix « léger »."""
+        with self._lock:
+            if self._light is None:
+                self._prepare_device()
+                server, model_dir = light.ensure_runtime_downloaded(), light.ensure_model_downloaded()
+                log.info("Chargement du moteur léger...")
+                self._light = light.LightModel(server, model_dir, cpu=self.requested_device == "cpu")
+                log.info("Moteur léger chargé (%s).", "processeur" if self._light.cpu else "carte graphique")
+            return self._light
+
+    def _light_ref(self, voice: Voice, keys=()) -> bytes:
+        """Extrait que le modèle imite : celui de l'émotion demandée si la voix en a un, sinon la voix."""
+        key, paths = str(voice.folder), voice.sample_paths
+        for style in styles_mod.get_styles(keys):
+            own = voice.style_samples(style.key) if style.emotion else []
+            if own:
+                key, paths = f"{voice.folder}#{style.key}", own
+                break
+        cached = self._light_refs.get(key)
+        if cached is None or cached[1] != paths:
+            cached = (light.reference(self._load_samples(paths)), list(paths))
+            self._light_refs[key] = cached
+        return cached[0]
 
     # ------------------------------------------------------------------ moteur classique
     def load_classic(self):
@@ -398,6 +434,8 @@ class TTSEngine:
     def _with_cpu_fallback(self, fn):
         try:
             return fn()
+        except light.LightError:
+            raise  # il a déjà essayé le processeur ; les autres moteurs restent sur la carte
         except Exception as exc:
             if self.device == "cpu":
                 raise
@@ -406,6 +444,10 @@ class TTSEngine:
 
     def prepare_voice(self, voice: Voice) -> None:
         with self._lock:
+            if voice.is_light:
+                self.load_light()
+                self._light_ref(voice)
+                return
             if self.uses_classic(voice):
                 self._with_cpu_fallback(lambda: self._classic_voice(voice))
                 return
@@ -417,7 +459,8 @@ class TTSEngine:
         self._voices.pop(prefix, None)
         self._classic_latents.pop(prefix, None)
         self._pitches.pop(prefix, None)
-        for cache in (self._guides, self._classic_latents):
+        self._light_refs.pop(prefix, None)
+        for cache in (self._guides, self._classic_latents, self._light_refs):
             for key in [k for k in cache if k.startswith(prefix + "#")]:
                 cache.pop(key, None)
 
@@ -483,6 +526,11 @@ class TTSEngine:
             v = voice_for(seg.voice)
             text = styles_mod.apply_text(seg.value, keys)
             lang = seg.lang or v.language
+            if v.is_light:
+                model, ref = self.load_light(), self._light_ref(v, keys)
+                for chunk in split_text(text):
+                    parts.extend([upsample(model.speak(chunk, lang, ref)), silence])
+                continue
             if self.uses_classic(v):
                 gpt, spk = self._classic_voice(v)  # en cache après la première fois
                 gpt = self._classic_emotion(v, keys, gpt, self._classic_pitch(v))

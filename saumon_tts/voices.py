@@ -84,7 +84,8 @@ def slugify(name: str) -> str:
 
 ENGINE_EXPRESSIVE = "expressif"
 ENGINE_CLASSIC = "classique"
-ENGINES = (ENGINE_EXPRESSIVE, ENGINE_CLASSIC)  # le premier : choix par défaut des nouvelles voix
+ENGINE_LIGHT = "leger"
+ENGINES = (ENGINE_LIGHT, ENGINE_EXPRESSIVE, ENGINE_CLASSIC)  # le premier : choix par défaut des nouvelles voix
 
 
 @dataclass
@@ -96,9 +97,9 @@ class Voice:
     samples: list[str] = field(default_factory=list)
     duration: float = 0.0
     folder: Path | None = None
-    # Moteur de cette voix : "expressif" (VoxCPM2, joue mieux les émotions, par défaut)
-    # ou "classique" (XTTS, plus léger, parfois plus fidèle au timbre).
-    engine: str = ENGINE_EXPRESSIVE
+    # Moteur de cette voix : "leger" (Qwen3-TTS compressé, par défaut), "expressif" (VoxCPM2, joue
+    # mieux les émotions) ou "classique" (XTTS, parfois plus fidèle au timbre).
+    engine: str = ENGINE_LIGHT
     # Extraits nettoyés (musique et bruit retirés) : None = jamais fait (voix d'avant la 0.3.2,
     # l'application s'en charge toute seule), False = l'utilisateur n'en veut pas.
     cleaned: bool | None = None
@@ -106,6 +107,10 @@ class Voice:
     @property
     def is_classic(self) -> bool:
         return self.engine == ENGINE_CLASSIC
+
+    @property
+    def is_light(self) -> bool:
+        return self.engine == ENGINE_LIGHT
 
     @property
     def sample_paths(self) -> list[str]:
@@ -201,7 +206,7 @@ class VoiceLibrary:
         return None
 
     def create(self, name: str, files: list[str], language: str, consent: bool,
-               engine: str = ENGINE_EXPRESSIVE, cleaner=None) -> Voice:
+               engine: str = ENGINE_LIGHT, cleaner=None) -> Voice:
         """cleaner (cleanup.Cleaner) : retire la musique et le bruit de fond des extraits."""
         name = name.strip()
         if not name:
@@ -226,7 +231,7 @@ class VoiceLibrary:
             n += 1
         folder.mkdir(parents=True)
         if engine not in ENGINES:
-            engine = ENGINE_EXPRESSIVE
+            engine = ENGINE_LIGHT
         voice = Voice(name=name, language=language, consent=True, folder=folder, engine=engine,
                       cleaned=None if cleaner else False)
         try:

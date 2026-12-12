@@ -26,6 +26,7 @@ from .commands import PERMISSION_LEVELS, CommandProcessor, TTSRequest
 from .config import load_config, save_config
 from . import classic as classic_mod
 from . import engine as engine_mod
+from . import light as light_mod
 from .engine import TTSEngine
 from .i18n import tr
 from .manual import MAX_CHARS, build_manual
@@ -36,7 +37,9 @@ from .kick_chat import KickChatClient
 from .tiktok_chat import TikTokChatClient
 from .twitch_chat import CONNECTED, CONNECTING, DISCONNECTED, WAITING, ChatMessage, TwitchChatClient
 from .youtube_chat import YouTubeChatClient
-from .voices import ENGINE_CLASSIC, ENGINE_EXPRESSIVE, ENGINES, LANGUAGES, VoiceLibrary, slugify
+from .voices import (
+    ENGINE_CLASSIC, ENGINE_EXPRESSIVE, ENGINE_LIGHT, ENGINES, LANGUAGES, VoiceLibrary, slugify,
+)
 
 log = logging.getLogger(__name__)
 
@@ -65,14 +68,17 @@ CONSENT_TEXT = (
 )
 
 ENGINE_LABELS = {
-    ENGINE_CLASSIC: "Classique : plus léger, parfois plus fidèle à la voix",
+    ENGINE_LIGHT: "Léger : le moins gourmand en mémoire graphique",
+    ENGINE_CLASSIC: "Classique : parfois plus fidèle à la voix",
     ENGINE_EXPRESSIVE: "Expressif : intonations et émotions plus marquées",
 }
-ENGINE_SHORT = {ENGINE_CLASSIC: "Classique", ENGINE_EXPRESSIVE: "Expressif"}
+ENGINE_SHORT = {ENGINE_LIGHT: "Léger", ENGINE_CLASSIC: "Classique", ENGINE_EXPRESSIVE: "Expressif"}
 ENGINE_HELP = (
-    "Expressif (conseillé) : émotions plus marquées, 23 langues, demande une carte graphique avec "
-    "8 Go de mémoire ou plus. Classique : plus léger, parfois plus fidèle à certaines voix, 17 langues "
-    "(les autres sont lues en anglais), usage non commercial. Le moteur se change à tout moment dans la "
+    "Léger (conseillé) : le moins gourmand en mémoire graphique, 10 langues (les autres sont lues en "
+    "anglais). Il ne joue une émotion que si la voix a un extrait de cette émotion, sinon il garde la"
+    " voix normale. Expressif : émotions plus marquées, 23 langues, demande une carte graphique avec "
+    "8 Go de mémoire ou plus. Classique : parfois plus fidèle à certaines voix, 17 langues (les "
+    "autres sont lues en anglais), usage non commercial. Le moteur se change à tout moment dans la "
     "colonne « Moteur »."
 )
 CLEAN_NOTE = (
@@ -435,7 +441,8 @@ class MainWindow(QMainWindow):
         if any(v.is_classic for v in self.library.list()) and not self.engine.classic_allowed:
             self.ensure_license(ENGINE_CLASSIC)  # voix classiques (créées avant la 0.3)
         if (self.config["model"].get("license_accepted") or engine_mod.MODEL_DIR.exists()
-                or engine_mod.OLD_MODEL_DIR.exists() or classic_mod.MODEL_DIR.exists()):
+                or engine_mod.OLD_MODEL_DIR.exists() or classic_mod.MODEL_DIR.exists()
+                or light_mod.MODEL_DIR.exists()):
             self.load_model_async()
         self.clean_old_voices_async()
         if self.config["chat"].get("auto_connect"):
@@ -810,12 +817,12 @@ class MainWindow(QMainWindow):
         return True
 
     def _engines_in_use(self) -> list[str]:
-        """Moteurs à charger au lancement : ceux des voix (expressif s'il n'y a aucune voix)."""
-        used = {v.engine for v in self.library.list()} or {ENGINE_EXPRESSIVE}
+        """Moteurs à charger au lancement : ceux des voix (léger s'il n'y a aucune voix)."""
+        used = {v.engine for v in self.library.list()} or {ENGINE_LIGHT}
         if ENGINE_CLASSIC in used and not self.engine.classic_allowed:
             used.discard(ENGINE_CLASSIC)
             used.add(ENGINE_EXPRESSIVE)
-        return [e for e in (ENGINE_CLASSIC, ENGINE_EXPRESSIVE) if e in used]
+        return [e for e in (ENGINE_LIGHT, ENGINE_CLASSIC, ENGINE_EXPRESSIVE) if e in used]
 
     def load_model_async(self):
         engines = [e for e in self._engines_in_use() if not self.engine.is_loaded(e)]
@@ -893,7 +900,7 @@ class MainWindow(QMainWindow):
         engine = dlg.engine.currentData()
         cleaner = self.cleaner if dlg.clean.isChecked() else None
         if not self.ensure_license(engine):
-            engine = ENGINE_EXPRESSIVE
+            engine = ENGINE_LIGHT
         self.voice_busy.setText(tr("Création de « {name} »...", name=name))
 
         def work():
@@ -1608,6 +1615,7 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event):
         self._stop_chats()
+        self.engine.close()
         super().closeEvent(event)
 
 

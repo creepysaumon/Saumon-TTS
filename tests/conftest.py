@@ -161,6 +161,34 @@ class FakeClassic:
         return np.full(n, 0.25, dtype=np.float32)
 
 
+class FakeLight:
+    """Imite light.LightModel (Qwen3-TTS dans llama-server)."""
+
+    def __init__(self):
+        self.calls: list[dict] = []
+        self.cpu = self.closed = False
+
+    def speak(self, text, language, ref):
+        self.calls.append({"text": text, "language": language, "ref": ref})
+        return np.full(int(24000 * 0.1 * max(1, len(text) // 10)), 0.4, dtype=np.float32)
+
+    def close(self):
+        self.closed = True
+
+
+@pytest.fixture(autouse=True)
+def fake_light(monkeypatch):
+    """Aucun test ne télécharge ni ne lance le vrai moteur léger."""
+    from saumon_tts import light
+
+    fake = FakeLight()
+    monkeypatch.setattr(light, "ensure_runtime_downloaded", lambda: Path("llama-server"))
+    monkeypatch.setattr(light, "ensure_model_downloaded", lambda: Path("modele"))
+    fake.real = light.LightModel
+    monkeypatch.setattr(light, "LightModel", lambda *a, **k: fake)
+    return fake
+
+
 @pytest.fixture
 def fake_model():
     return FakeExpressive()
@@ -218,6 +246,12 @@ def library(tmp_path):
 def voice(library, audio_factory):
     """Voix sur le moteur expressif."""
     return library.create("Saumon", [str(audio_factory())], "fr", consent=True, engine="expressif")
+
+
+@pytest.fixture
+def light_voice(library, audio_factory):
+    """Voix sur le moteur léger."""
+    return library.create("Plume", [str(audio_factory("plume.mp3"))], "fr", consent=True, engine="leger")
 
 
 @pytest.fixture

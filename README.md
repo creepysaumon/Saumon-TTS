@@ -6,11 +6,12 @@ Logiciel de TTS (synthèse vocale) IA pour Twitch, Kick, YouTube et TikTok, qui 
 2. **Utilise ces voix en TTS** (onglet *Tester*).
 3. **Surveille ton chat Twitch, Kick, YouTube et/ou TikTok** (plusieurs à la fois pour un multi-live) et lit à voix haute les messages qui commencent par la commande choisie (`!tts` par défaut).
 
-Deux moteurs de clonage open-source, **au choix pour chaque voix** (colonne **Moteur** de l'onglet *Voix*) :
-- **Expressif** (par défaut) : **VoxCPM2** ([OpenBMB](https://github.com/OpenBMB/VoxCPM), licence Apache 2.0), 23 langues. Il joue les émotions à la demande en gardant le timbre de la voix, mais il lui faut une carte graphique avec 8 Go de mémoire ou plus.
-- **Classique** : **XTTS-v2** de Coqui, le moteur des versions 0.1 à 0.2. Plus léger, 17 langues, parfois plus fidèle à certaines voix.
+Trois moteurs de clonage open-source, **au choix pour chaque voix** (colonne **Moteur** de l'onglet *Voix*) :
+- **Léger** (par défaut) : **Qwen3-TTS 0.6B** ([Qwen](https://github.com/QwenLM/Qwen3-TTS), licence Apache 2.0), en version compressée, 10 langues. C'est le moins gourmand en mémoire graphique, pour en laisser au jeu et au stream. Il ne joue une émotion que si la voix a un extrait de cette émotion.
+- **Expressif** : **VoxCPM2** ([OpenBMB](https://github.com/OpenBMB/VoxCPM), licence Apache 2.0), 23 langues. Il joue les émotions à la demande en gardant le timbre de la voix, mais il lui faut une carte graphique avec 8 Go de mémoire ou plus.
+- **Classique** : **XTTS-v2** de Coqui, le moteur des versions 0.1 à 0.2. 17 langues, parfois plus fidèle à certaines voix.
 
-Avec les deux moteurs, les émotions (`(angry)`, `(sad)`...) sont jouées par le modèle avec la voix clonée, sans effet sonore plaqué dessus.
+Avec les moteurs Expressif et Classique, les émotions (`(angry)`, `(sad)`...) sont jouées par le modèle avec la voix clonée, sans effet sonore plaqué dessus.
 
 🌐 **Interface en 10 langues** : français, English, 中文（简体）, हिन्दी, Español, العربية, বাংলা, Português, Bahasa Indonesia, اردو (voir *Langues* plus bas).
 
@@ -27,7 +28,7 @@ Prends la dernière version sur la page [Releases](https://github.com/creepysaum
 
 **Rien à installer avant** : Python est embarqué dans l'application. `install.bat` télécharge un Python portable officiel (python.org, 3.11, ou 3.12 pour les cartes AMD) dans le sous-dossier `python\` du logiciel. Rien n'est installé sur le système et le Python éventuellement déjà présent sur ton PC n'est pas touché. Supprimer le dossier Saumon-TTS suffit à tout désinstaller.
 
-Recommandé : une **carte graphique** et un pilote récent : 4 Go de VRAM pour le moteur classique, 8 Go ou plus pour l'expressif. Si la carte ne peut pas garder les deux moteurs en mémoire, l'application décharge celui qui ne sert pas. Les GPU Intel ne servent qu'au moteur classique : l'expressif y tourne sur le processeur. Sans GPU, ça marche sur le processeur, mais un message prend plusieurs secondes, voire dizaines de secondes, à générer. Prévois environ 8 Go d'espace disque pour Python, PyTorch et le modèle classique, et 5 Go de plus pour l'expressif.
+Recommandé : une **carte graphique** et un pilote récent : 4 Go de VRAM pour le moteur classique, 8 Go ou plus pour l'expressif, moins pour le léger. Si la carte ne peut pas garder les deux moteurs en mémoire, l'application décharge celui qui ne sert pas. Les GPU Intel ne servent qu'au moteur classique : l'expressif y tourne sur le processeur. Sans GPU, ça marche sur le processeur, mais un message prend plusieurs secondes, voire dizaines de secondes, à générer. Prévois environ 8 Go d'espace disque pour Python, PyTorch et le modèle classique, et 5 Go de plus pour l'expressif.
 
 `install.bat` détecte ta carte et installe la bonne version de PyTorch :
 
@@ -42,7 +43,7 @@ Pour forcer un choix, lance dans une invite de commandes `set SAUMON_TORCH=cpu` 
 
 1. Double-clique sur **`install.bat`** (une seule fois). Il télécharge Python portable, puis PyTorch (version adaptée à ta carte graphique), puis les dépendances.
 2. Double-clique sur **`lancer.bat`** pour ouvrir l'application (sans fenêtre de console). `lancer-debug.bat` fait la même chose avec une console visible, pratique pour voir une erreur.
-3. Au premier lancement, le modèle du moteur utilisé est téléchargé dans `data/models/` (~1,8 Go pour le classique, ~5 Go pour l'expressif).
+3. Au premier lancement, le modèle du moteur utilisé est téléchargé dans `data/models/` (~0,9 Go pour le léger, ~1,8 Go pour le classique, ~5 Go pour l'expressif).
 
 ## Installation (macOS et Linux)
 
@@ -86,8 +87,8 @@ Ta personnalisation (dossier `config/`) et le modèle (dossier `data/`) sont con
 ## Utilisation
 
 ### Créer une voix (onglet *Voix*)
-- Clique sur **Nouvelle voix depuis des mp3...**, donne un nom (ex. `Saumon`), choisis la langue parlée et le moteur (Expressif conseillé, ou Classique si ta carte graphique a moins de 8 Go), ajoute un ou plusieurs extraits, coche la case de consentement.
-- Dans la liste des voix, la colonne **Moteur** permet de changer le moteur de chaque voix, sans rien recréer : compare les deux et garde celui qui ressemble le plus. Chaque modèle se télécharge la première fois qu'une voix l'utilise (~1,8 Go pour le classique, ~5 Go pour l'expressif).
+- Clique sur **Nouvelle voix depuis des mp3...**, donne un nom (ex. `Saumon`), choisis la langue parlée et le moteur (Léger conseillé), ajoute un ou plusieurs extraits, coche la case de consentement.
+- Dans la liste des voix, la colonne **Moteur** permet de changer le moteur de chaque voix, sans rien recréer : compare les deux et garde celui qui ressemble le plus. Chaque modèle se télécharge la première fois qu'une voix l'utilise (~0,9 Go pour le léger, ~1,8 Go pour le classique, ~5 Go pour l'expressif).
 - Formats acceptés : à peu près tout. Les formats audio (mp3, wav, flac, ogg, opus, m4a, aac, wma, aiff...) et la piste son des vidéos (mp4, mkv, mov, webm, avi...) sont lus grâce à un ffmpeg embarqué : rien à installer. Tu peux aussi glisser-déposer les fichiers dans la fenêtre.
 - Conseils pour une bonne ressemblance : au moins **15 s** de parole claire au total, idéalement 60 s ou plus, une seule personne. Plusieurs extraits différents aident.
 - La première voix créée devient la voix par défaut (modifiable avec **Définir par défaut**).

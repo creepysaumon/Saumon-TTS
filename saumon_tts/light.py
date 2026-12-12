@@ -1,0 +1,299 @@
+"""Moteur « Léger » : Qwen3-TTS 0.6B (Alibaba, licence Apache 2.0), version compressée Q5_K_M.
+
+Il tourne dans un programme à part, llama-server (projet llama.cpp, licence MIT), fourni tout
+compilé par ses auteurs : rien à installer, et il marche avec les cartes NVIDIA, AMD et Intel
+(Vulkan), Apple (Metal) ou sur le processeur. L'appli lui parle en local, sur 127.0.0.1.
+
+Le modèle n'a pas de consigne d'émotion : pour une émotion, il imite l'extrait où la voix la
+joue elle-même, s'il y en a un ; sinon il garde la voix normale.
+"""
+
+from __future__ import annotations
+
+import atexit
+import base64
+import hashlib
+import io
+import json
+import logging
+import os
+import platform
+import re
+import secrets
+import socket
+import ssl
+import subprocess
+import sys
+import tarfile
+import time
+import urllib.error
+import urllib.request
+import zipfile
+from pathlib import Path
+
+import numpy as np
+
+from .i18n import tr
+from .paths import DATA_DIR, MODELS_DIR
+
+log = logging.getLogger(__name__)
+
+SR = 24000          # extraits des voix et son produit
+REF_SECONDS = 15    # passage imité
+FRAMES_PER_SECOND = 12.5
+CONTEXT = 4096      # largement assez pour une phrase (la valeur du modèle réserverait 3,5 Go)
+START_TIMEOUT = 120
+SPEAK_TIMEOUT = 300
+
+MODEL_DIR = MODELS_DIR / "qwen3tts"
+MODEL_URL = ("https://huggingface.co/mradermacher/Qwen3-TTS-12Hz-0.6B-Base-GGUF/resolve/"
+             "0762b31e9cd99274d49dca4e895bd81863134f08/")
+MODEL_FILE = "Qwen3-TTS-12Hz-0.6B-Base.Q5_K_M.gguf"
+CODEC_FILE = "Qwen3-TTS-12Hz-0.6B-Base.mmproj-Q8_0.gguf"  # analyse de la voix et fabrication du son
+MODEL_FILES = {
+    MODEL_FILE: "89fcb6110dfe5977bf60858d30335d0f8c5672392b0c16e1a28d1129836a5538",
+    CODEC_FILE: "202c1fbf3a0f00b7586ca45b8328d696cc6cd980c3798979eaa4fefe8efd8320",
+}
+
+RUNTIME_VERSION = "b13171"
+RUNTIME_URL = f"https://github.com/ggml-org/llama.cpp/releases/download/{RUNTIME_VERSION}/"
+# (système, processeur) -> (archive officielle, empreinte SHA-256)
+RUNTIMES = {
+    ("win32", "x64"): (f"llama-{RUNTIME_VERSION}-bin-win-vulkan-x64.zip",
+                       "71436f810fce3195ce5f90603184cc14da31f5401c60d1624ef8c723ff74a0cd"),
+    ("linux", "x64"): (f"llama-{RUNTIME_VERSION}-bin-ubuntu-vulkan-x64.tar.gz",
+                       "40233e459624654c2d05cc4e43df51c3072be4ac255e3d83e69380fe1a2708b0"),
+    ("linux", "arm64"): (f"llama-{RUNTIME_VERSION}-bin-ubuntu-vulkan-arm64.tar.gz",
+                         "ca976ee4314b0555021d4592864b46f0529731bb13defbcd88d3b035d03c139f"),
+    ("darwin", "arm64"): (f"llama-{RUNTIME_VERSION}-bin-macos-arm64.tar.gz",
+                          "2aabc6be47f7287c30c734c6af2118a765b8e1db17bde84af3a34c134561d84b"),
+    ("darwin", "x64"): (f"llama-{RUNTIME_VERSION}-bin-macos-x64.tar.gz",
+                        "bae9cd399cb4d676a85c736edbc7c0ef4e186a5be615efd0b8d17bdaaff04b86"),
+}
+
+LANGUAGES = ("fr", "en", "es", "de", "it", "pt", "ru", "zh", "ja", "ko")
+
+
+class LightError(RuntimeError):
+    """Panne du moteur léger, processeur compris : les autres moteurs ne sont pas concernés."""
+
+
+def light_language(code: str | None) -> str:
+    """Code de langue du modèle ; une langue qu'il ne parle pas passe en anglais."""
+    code = (code or "fr").lower().split("-")[0]
+    return code if code in LANGUAGES else "en"
+
+
+def clean_text(text: str) -> str:
+    """Retire les balises internes du modèle (« <|im_end|> »...) tapées dans le chat."""
+    return re.sub(r"\s+", " ", re.sub(r"<\|.*?\|>", " ", text)).strip()
+
+
+# --------------------------------------------------------------------------- téléchargements
+def _download(url: str, dest: Path, sha256: str) -> None:
+    """Télécharge un fichier et n'en garde rien si son empreinte n'est pas la bonne."""
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    part = dest.with_name(dest.name + ".part")
+    digest = hashlib.sha256()
+    try:
+        try:
+            import certifi
+
+            context = ssl.create_default_context(cafile=certifi.where())
+        except ImportError:
+            context = ssl.create_default_context()
+        with urllib.request.urlopen(url, timeout=60, context=context) as src, open(part, "wb") as dst:
+            while block := src.read(1 << 20):
+                digest.update(block)
+                dst.write(block)
+        if digest.hexdigest() != sha256:
+            raise ValueError("fichier incomplet ou modifié")
+        part.replace(dest)
+    except Exception as exc:
+        part.unlink(missing_ok=True)
+        raise RuntimeError(tr("Téléchargement du modèle impossible.") + f"\n{dest.name} : {exc}") from exc
+
+
+def _server_name() -> str:
+    return "llama-server.exe" if sys.platform == "win32" else "llama-server"
+
+
+def _find_server(folder: Path) -> Path | None:
+    return next(iter(sorted(folder.rglob(_server_name()))), None) if folder.is_dir() else None
+
+
+def ensure_runtime_downloaded() -> Path:
+    """Le programme llama-server (~40 Mo), pris sur la page officielle de llama.cpp."""
+    folder = MODEL_DIR / f"llama-{RUNTIME_VERSION}"
+    found = _find_server(folder)
+    if found:
+        return found
+    machine = "arm64" if platform.machine().lower() in ("arm64", "aarch64") else "x64"
+    if (sys.platform, machine) not in RUNTIMES:
+        raise RuntimeError(f"llama.cpp : {sys.platform} {machine} ?")
+    name, sha256 = RUNTIMES[sys.platform, machine]
+    archive = MODEL_DIR / name
+    log.info("Téléchargement de llama.cpp %s...", RUNTIME_VERSION)
+    _download(RUNTIME_URL + name, archive, sha256)
+    tmp = folder.with_name(folder.name + ".tmp")
+    if name.endswith(".zip"):
+        with zipfile.ZipFile(archive) as z:
+            z.extractall(tmp)
+    else:
+        with tarfile.open(archive) as t:
+            t.extractall(tmp, filter="data")
+    tmp.replace(folder)  # en dernier : un dossier présent est un dossier complet
+    archive.unlink(missing_ok=True)
+    found = _find_server(folder)
+    if found is None:
+        raise RuntimeError(f"{_server_name()} absent de {name}")
+    return found
+
+
+def ensure_model_downloaded() -> Path:
+    """Télécharge le modèle (~830 Mo) dans data/models/qwen3tts s'il n'y est pas déjà."""
+    for name, sha256 in MODEL_FILES.items():
+        if not (MODEL_DIR / name).exists():
+            log.info("Téléchargement du moteur léger : %s...", name)
+            _download(MODEL_URL + name, MODEL_DIR / name, sha256)
+    return MODEL_DIR
+
+
+# --------------------------------------------------------------------------- voix
+def reference(samples24: list[np.ndarray]) -> bytes:
+    """Extrait imité (wav) : les 15 s où la personne parle le plus et avec le plus d'intonation."""
+    import soundfile as sf
+
+    from .expressive import pick_windows
+
+    samples24 = [s.astype(np.float32) for s in samples24 if s.size]
+    if not samples24:
+        raise ValueError("aucun extrait")
+    whole = np.concatenate(samples24)
+    start = pick_windows(whole, SR, REF_SECONDS, 1)[0]
+    out = io.BytesIO()
+    sf.write(out, whole[start: start + REF_SECONDS * SR], SR, format="WAV", subtype="PCM_16")
+    return out.getvalue()
+
+
+def _die_with_us(process: subprocess.Popen):
+    """Windows : le serveur s'arrête avec l'appli, même si elle plante. Retourne un objet à garder."""
+    if sys.platform != "win32":
+        return None
+    import ctypes
+    from ctypes import wintypes
+
+    class Basic(ctypes.Structure):
+        _fields_ = [("a", ctypes.c_int64), ("b", ctypes.c_int64), ("LimitFlags", wintypes.DWORD),
+                    ("c", ctypes.c_size_t), ("d", ctypes.c_size_t), ("e", wintypes.DWORD),
+                    ("f", ctypes.c_size_t), ("g", wintypes.DWORD), ("h", wintypes.DWORD)]
+
+    class Extended(ctypes.Structure):
+        _fields_ = [("Basic", Basic), ("io", ctypes.c_uint64 * 6), ("m", ctypes.c_size_t * 4)]
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateJobObjectW.restype = wintypes.HANDLE
+    kernel32.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+    kernel32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+    job = kernel32.CreateJobObjectW(None, None)
+    info = Extended()
+    info.Basic.LimitFlags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    kernel32.SetInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info))
+    kernel32.AssignProcessToJobObject(job, int(process._handle))
+    return job
+
+
+# --------------------------------------------------------------------------- modèle
+class LightModel:
+    """Démarre llama-server et lui demande les phrases. Repasse sur le processeur si la carte échoue."""
+
+    def __init__(self, server: Path, model_dir: Path, cpu: bool = False):
+        self.server, self.model_dir, self.cpu = Path(server), Path(model_dir), cpu
+        self._process: subprocess.Popen | None = None
+        self._job = None
+        atexit.register(self.close)
+        try:
+            self._start()
+        except Exception as exc:
+            self._use_cpu(exc)
+
+    def command(self, port: int) -> list[str]:
+        cmd = [str(self.server), "-m", str(self.model_dir / MODEL_FILE), "-mm", str(self.model_dir / CODEC_FILE),
+               "--host", "127.0.0.1", "--port", str(port), "-c", str(CONTEXT), "-np", "1", "--fit", "off",
+               "--cache-ram", "0", "--no-ui"]
+        return cmd + (["--device", "none", "-ngl", "0", "--no-mmproj-offload"] if self.cpu else ["-ngl", "all"])
+
+    def _start(self) -> None:
+        self.close()
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+        self._key = secrets.token_hex(16)  # seule l'appli peut parler au serveur
+        self._url = f"http://127.0.0.1:{port}"
+        flags = {"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {}
+        with open(DATA_DIR / "moteur-leger.log", "wb") as out:
+            self._process = subprocess.Popen(
+                self.command(port), stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
+                cwd=str(self.server.parent), env={**os.environ, "LLAMA_API_KEY": self._key}, **flags)
+        self._job = _die_with_us(self._process)
+        end = time.monotonic() + START_TIMEOUT
+        while time.monotonic() < end:
+            if self._process.poll() is not None:
+                raise LightError(f"llama-server : code {self._process.returncode}, voir data/moteur-leger.log")
+            try:
+                with urllib.request.urlopen(self._url + "/health", timeout=2):
+                    return
+            except (OSError, urllib.error.URLError):
+                time.sleep(0.1)
+        raise LightError("llama-server ne répond pas, voir data/moteur-leger.log")
+
+    def _use_cpu(self, exc: Exception) -> None:
+        self.close()
+        if self.cpu:
+            raise LightError(str(exc)) from exc
+        log.warning("Moteur léger : échec sur la carte graphique (%s), passage sur le processeur.", exc)
+        self.cpu = True
+        try:
+            self._start()
+        except Exception as again:
+            self.close()
+            raise LightError(str(again)) from again
+
+    def close(self) -> None:
+        process, self._process = self._process, None
+        if process is not None and process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+
+    def _request(self, body: dict) -> np.ndarray:
+        request = urllib.request.Request(
+            self._url + "/tts", data=json.dumps(body).encode(),
+            headers={"Content-Type": "application/json", "Authorization": f"Bearer {self._key}"})
+        try:
+            with urllib.request.urlopen(request, timeout=SPEAK_TIMEOUT) as answer:
+                return np.frombuffer(answer.read(), dtype="<f4").astype(np.float32)
+        except urllib.error.HTTPError as exc:
+            raise LightError(f"{exc} {exc.read()[:300].decode('utf-8', 'replace')}") from exc
+
+    def speak(self, text: str, language: str | None, ref: bytes) -> np.ndarray:
+        """Une phrase -> signal float32 à 24 kHz, avec la voix de l'extrait `ref` (wav)."""
+        text = clean_text(text)
+        if not text:
+            return np.zeros(0, dtype=np.float32)
+        body = {"input": text, "lang": light_language(language), "response_format": "pcm",
+                "speaker_ref_b64": base64.b64encode(ref).decode(),
+                # Garde-fou : 5 s + 4 fois le débit normal, si le modèle ne s'arrête pas tout seul.
+                "n_predict": int(FRAMES_PER_SECOND * (5 + len(text) * 4 / 15))}
+        try:
+            if self._process is None or self._process.poll() is not None:
+                self._start()  # le serveur s'est arrêté entre deux messages
+            return self._request(body)
+        except Exception as exc:
+            self._use_cpu(exc)
+            try:
+                return self._request(body)
+            except Exception as again:
+                raise LightError(str(again)) from again

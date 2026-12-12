@@ -1,0 +1,167 @@
+"""Moteur léger : choix de l'extrait imité, programme à part, téléchargements vérifiés."""
+
+import hashlib
+import io
+import sys
+import zipfile
+
+import numpy as np
+import pytest
+import soundfile as sf
+
+from saumon_tts import light
+from saumon_tts.engine import SAMPLE_RATE
+
+# Faux llama-server : répond comme le vrai, refuse sans la clé, meurt sur la carte si on le demande.
+SERVER = """
+import json, os, sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
+import struct
+mode, port = sys.argv[1], int(sys.argv[2])
+if mode == "crash": sys.exit(3)
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def do_GET(self):
+        self.send_response(200); self.end_headers()
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        ok = self.headers["Authorization"] == "Bearer " + os.environ["LLAMA_API_KEY"]
+        if mode == "die": os._exit(5)
+        self.send_response(200 if ok and mode != "error" else 500); self.end_headers()
+        self.wfile.write(struct.pack("<f", 0.25) * (100 * len(body["input"])))
+HTTPServer(("127.0.0.1", port), H).serve_forever()
+"""
+
+
+@pytest.fixture
+def server(tmp_path, fake_light):
+    """Fabrique de moteurs branchés sur le faux serveur : (sur la carte, sur le processeur)."""
+    script = tmp_path / "serveur.py"
+    script.write_text(SERVER, encoding="utf-8")
+    made = []
+
+    def factory(gpu="ok", cpu="ok"):
+        class Model(fake_light.real):
+            def command(self, port):
+                return [sys.executable, str(script), cpu if self.cpu else gpu, str(port)]
+
+        model = Model(tmp_path / "llama-server", tmp_path)
+        made.append(model)
+        return model
+
+    yield factory
+    for m in made:
+        m.close()
+
+
+def test_speaks_through_the_server(server):
+    model = server()
+    wav = model.speak("Bonjour", "fr", b"RIFF")
+    assert wav.dtype == np.float32 and wav.size == 700 and wav[0] == 0.25 and not model.cpu
+    process = model._process
+    model.close()
+    assert process.poll() is not None
+
+
+@pytest.mark.parametrize("broken", ["crash", "die", "error"])
+def test_falls_back_to_cpu(server, broken):
+    """Échec au démarrage, plantage ou erreur pendant une phrase : elle est lue quand même."""
+    model = server(gpu=broken)
+    assert model.speak("Bonjour", "fr", b"RIFF").size == 700
+    assert model.cpu
+
+
+def test_error_when_cpu_fails_too(server):
+    with pytest.raises(light.LightError):
+        server(gpu="crash", cpu="crash")
+
+
+def test_server_restarts_if_stopped(server):
+    model = server()
+    model._process.kill()
+    model._process.wait(5)
+    assert model.speak("Bonjour", "fr", b"RIFF").size == 700 and not model.cpu
+
+
+def test_command(tmp_path, fake_light):
+    model = fake_light.real.__new__(fake_light.real)
+    model.server, model.model_dir, model.cpu = tmp_path / "llama-server", tmp_path, False
+    assert "--no-mmproj-offload" not in model.command(1) and "127.0.0.1" in model.command(1)
+    model.cpu = True
+    assert "--no-mmproj-offload" in model.command(1)
+
+
+def test_text_and_languages():
+    assert light.clean_text("salut <|im_end|> toi") == "salut toi"
+    assert light.light_language("fr") == "fr" and light.light_language("zh-cn") == "zh"
+    assert light.light_language("sv") == "en" and light.light_language(None) == "fr"
+
+
+def test_reference_is_15_seconds():
+    t = np.arange(light.SR * 40) / light.SR
+    wav, sr = sf.read(io.BytesIO(light.reference([0.3 * np.sin(2 * np.pi * 200 * t)])))
+    assert sr == light.SR and wav.size == 15 * light.SR
+
+
+def test_light_voice_leaves_other_engines_alone(engine, light_voice, fake_light, fake_model, fake_classic):
+    audio = engine.synthesize("Bonjour (fart) (echo) salut", light_voice)
+    assert [c["text"] for c in fake_light.calls] == ["Bonjour", "salut"]
+    assert fake_light.calls[0]["language"] == "fr" and audio.size > SAMPLE_RATE * 0.2
+    assert not fake_model.generate_calls and not fake_classic.speak_calls
+    assert engine.is_loaded("expressif") and engine.is_loaded("classique")
+
+
+def test_emotion_uses_own_clip_or_normal_voice(engine, library, light_voice, fake_light, audio_factory):
+    engine.synthesize("(angry) Bonjour", light_voice)
+    engine.synthesize("Bonjour", light_voice)
+    assert fake_light.calls[0]["ref"] == fake_light.calls[1]["ref"]  # pas d'extrait : voix normale
+    library.set_style_samples("Plume", "angry", [str(audio_factory("cri.wav", seconds=5.0))])
+    engine.forget_voice(light_voice)
+    engine.synthesize("(angry) Bonjour", light_voice)
+    assert fake_light.calls[2]["ref"] != fake_light.calls[0]["ref"]
+
+
+def test_failure_keeps_other_engines_on_gpu(engine, light_voice, fake_light, fake_model, monkeypatch):
+    engine.device = "cuda"
+    fake_model.to("cuda")
+
+    def fail(*args):
+        raise light.LightError("panne")
+
+    monkeypatch.setattr(fake_light, "speak", fail)
+    with pytest.raises(light.LightError):
+        engine.synthesize("Bonjour", light_voice)
+    assert engine.device == "cuda" and fake_model.device == "cuda"
+
+
+def test_light_loaded_only_if_used(engine, voice, light_voice):
+    engine.synthesize("Bonjour", voice)
+    assert not engine.is_loaded("leger")
+    engine.synthesize("Bonjour", light_voice)
+    assert engine.is_loaded("leger")
+
+
+def test_download_checks_fingerprint(tmp_path):
+    src = tmp_path / "source.bin"
+    src.write_bytes(b"modele")
+    dest = tmp_path / "copie.bin"
+    with pytest.raises(RuntimeError):
+        light._download(src.as_uri(), dest, "0" * 64)
+    assert not dest.exists() and not list(tmp_path.glob("*.part"))
+    light._download(src.as_uri(), dest, hashlib.sha256(b"modele").hexdigest())
+    assert dest.read_bytes() == b"modele"
+
+
+def test_runtime_is_unpacked(tmp_path, monkeypatch):
+    archive = tmp_path / "llama.zip"
+    with zipfile.ZipFile(archive, "w") as z:
+        z.writestr("bin/" + light._server_name(), "programme")
+    monkeypatch.undo()  # la vraie fonction, avec une archive locale
+    monkeypatch.setattr(light, "MODEL_DIR", tmp_path / "qwen")
+    monkeypatch.setattr(light, "RUNTIME_URL", tmp_path.as_uri() + "/")
+    entry = ("llama.zip", hashlib.sha256(archive.read_bytes()).hexdigest())
+    monkeypatch.setattr(light, "RUNTIMES", dict.fromkeys(light.RUNTIMES, entry))
+    found = light.ensure_runtime_downloaded()
+    assert found.read_text() == "programme"
+    archive.unlink()
+    assert light.ensure_runtime_downloaded() == found  # déjà là : rien à télécharger
