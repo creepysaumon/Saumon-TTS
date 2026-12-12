@@ -88,7 +88,7 @@ class Voice:
     duration: float = 0.0
     folder: Path | None = None
     # Moteur de cette voix : "classique" (XTTS, le plus fidèle au timbre, par défaut)
-    # ou "expressif" (Chatterbox, copie les intonations et joue mieux les émotions).
+    # ou "expressif" (VoxCPM2, joue mieux les émotions).
     engine: str = "classique"
 
     @property

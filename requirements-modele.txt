@@ -1,7 +1,4 @@
-# Installés avec « pip install --no-deps -r requirements-modele.txt » : ces paquets figent
-# d'anciennes versions de PyTorch et de transformers incompatibles avec les cartes récentes
-# (RTX 50xx). Leurs vraies dépendances sont dans requirements.txt.
-chatterbox-tts==0.1.7
-s3tokenizer==0.3.0
-conformer==0.3.2
-resemble-perth==1.0.1
+# Installé avec « pip install --no-deps -r requirements-modele.txt » : ce paquet demande aussi de
+# quoi faire tourner son site de démonstration et son entraînement (gradio, modelscope, funasr,
+# datasets...), inutiles ici. Ses vraies dépendances sont dans requirements.txt.
+voxcpm==2.0.3

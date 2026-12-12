@@ -64,26 +64,23 @@ def test_other_emotions_do_not_rewrite_text():
         assert styles.apply_text("Maman, j'ai peur.", [key]) == "Maman, j'ai peur."
 
 
-def test_every_emotion_has_a_guide_and_intensity():
+def test_every_emotion_has_an_actor_and_an_instruction():
     for key in EMOTIONS:
         s = styles.STYLES[key]
         assert s.prompt and s.effect is None, key  # aucun traitement du son
-        assert 0.25 <= s.exaggeration <= 2.0
-        assert 0 < s.guidance <= 3.0 and s.variant in ("V2", "V3")  # au-delà de 3 : ratés
+        for ask in (s.ask, s.ask_en):
+            assert ask and not set(ask) & set("()"), key
 
 
-def test_generation_params():
-    assert styles.generation_params(0.7, 0.5, []) == {
-        "exaggeration": 0.5, "cfg_weight": 0.5, "temperature": 0.7, "guidance": 0.0, "variant": ""}
-    assert styles.generation_params(0.7, 0.8, ["robot"])["exaggeration"] == 0.8  # effet != émotion
-    p = styles.generation_params(0.7, 0.5, ["angry"], "asset")
-    assert p["exaggeration"] > 0.5 and p["cfg_weight"] < 0.5 and p["guidance"] > 0 and p["variant"] == "V2"
-    # avec l'extrait propre à la voix, on pousse un peu moins
-    own = styles.generation_params(0.7, 0.5, ["angry"], "voice")
-    assert 0.5 <= own["exaggeration"] < p["exaggeration"]
-    # bornes
-    b = styles.generation_params(5.0, 9.0, ["shout", "angry"])
-    assert b["temperature"] == 1.2 and b["exaggeration"] <= 2.0
+def test_instruction():
+    assert styles.instruction([], "fr") == "" and styles.instruction(["robot"], "fr") == ""
+    assert styles.instruction(["angry", "echo"], "fr") == styles.STYLES["angry"].ask
+    assert styles.instruction(["angry"], "es") == styles.STYLES["angry"].ask_en
+    assert styles.instruction(["angry"], None) == styles.STYLES["angry"].ask_en
+
+
+def test_classic_temperature_is_bounded():
+    assert [styles.classic_temperature(t) for t in (0.7, 5, 0)] == [0.7, 1.2, 0.3]
 
 
 def test_effective_speed():

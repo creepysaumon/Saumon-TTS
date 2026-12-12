@@ -87,3 +87,12 @@ def test_mps_fallback_enabled(monkeypatch):
     import os
 
     assert os.environ["PYTORCH_ENABLE_MPS_FALLBACK"] == "1"
+
+
+def test_keep_full_speed():
+    """Demande à Windows de ne pas brider l'appli en arrière-plan ; sans effet ailleurs."""
+    import sys
+
+    from saumon_tts import accel
+
+    assert accel.keep_full_speed() is (sys.platform == "win32")

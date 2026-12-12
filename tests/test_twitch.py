@@ -98,10 +98,10 @@ class FakeIrcServer:
             while b"\r\n" in buf:
                 line, buf = buf.split(b"\r\n", 1)
                 text = line.decode()
-                self.received.put(text)
                 if text.startswith("JOIN "):
                     chan = text.split()[1]
                     conn.sendall(f":justinfan!justinfan@justinfan.tmi.twitch.tv JOIN {chan}\r\n".encode())
+                self.received.put(text)  # après la réponse : elle ne se mêle pas aux envois du test
 
     def send(self, line: str, conn_index: int = -1):
         self.connections[conn_index].sendall((line + "\r\n").encode())

@@ -90,35 +90,14 @@ def fake_sd(monkeypatch):
 
 
 # --------------------------------------------------------------------------- modèle simulé
-class FakeCond:
-    """Imite expressive.VoiceCond."""
-
-    def __init__(self, pitch=120.0, device="cpu"):
-        import torch
-
-        self.speaker = torch.ones(1, 256)
-        self.gen = {"embedding": torch.ones(1, 192)}
-        self.prompts = [torch.full((1, 150), i) for i in range(3)]
-        self.pitch = pitch
-        self.device = device
-
-    def to(self, device):
-        self.device = str(device)
-        return self
-
-    def state(self):
-        return {"speaker": self.speaker, "gen": self.gen, "prompts": self.prompts, "pitch": self.pitch}
-
-
 class FakeExpressive:
     """Imite l'API de expressive.ExpressiveModel utilisée par le moteur."""
 
-    def __init__(self, fail_on: str | None = None, pitch: float = 120.0):
+    def __init__(self, fail_on: str | None = None):
         self.analyze_calls: list[int] = []
-        self.prompt_calls: list[int] = []
+        self.emotion_calls: list[int] = []
         self.generate_calls: list[dict] = []
         self.fail_on = fail_on
-        self.pitch = pitch
         self.device = "cpu"
         self.broken_devices: set[str] = set()  # périphériques où la synthèse échoue
 
@@ -126,52 +105,29 @@ class FakeExpressive:
         self.device = str(device)
         return self
 
-    def analyze_voice(self, samples24, prompts=4):
+    def analyze_voice(self, samples24):
+        import torch
+        from saumon_tts.expressive import VoiceCond
+
         self.analyze_calls.append(len(samples24))
-        return FakeCond(self.pitch)
+        return VoiceCond(torch.zeros(5, 4, 64))
 
-    def prompt_tokens(self, audio24):
+    def emotion_voice(self, emotion24, samples24):
         import torch
+        from saumon_tts.expressive import VoiceCond
 
-        self.prompt_calls.append(int(audio24.size))
-        return torch.full((1, 150), 7)
+        self.emotion_calls.append(int(emotion24.size))
+        return VoiceCond(torch.ones(5, 4, 64))
 
-    def actor_cond(self, emotion24, neutral24):
-        import torch
-
-        self.prompt_calls.append(int(emotion24.size))
-        return (torch.full((1, 150), 7), torch.full((1, 256), 2.0),
-                torch.full((1, 150), 3), torch.full((1, 256), 3.0))
-
-    def generate_guided(self, text, language, voice, actor, variant="V2", guidance=3.0,
-                        exaggeration=1.0, cfg_weight=0.3, temperature=0.8, rng=None):
-        out = self.generate(text, language, voice, prompt=actor[0], exaggeration=exaggeration,
-                            cfg_weight=cfg_weight, temperature=temperature)
-        self.generate_calls[-1].update(guided=True, variant=variant, guidance=guidance, actor=actor)
-        return out
-
-    def speaker_embedding(self, clips24):
-        import torch
-
-        return torch.full((1, 256), 2.0)
-
-    def generate(self, text, language, voice, prompt=None, exaggeration=0.5, cfg_weight=0.5,
-                 temperature=0.8, speaker=None, rng=None):
+    def generate(self, text, voice, instruction=""):
         if self.fail_on and self.fail_on in text:
             raise RuntimeError("échec simulé")
         if self.device in self.broken_devices:
             raise NotImplementedError(f"opération absente sur {self.device}")
-        self.generate_calls.append({
-            "text": text, "language": language, "prompt": prompt, "exaggeration": exaggeration,
-            "cfg_weight": cfg_weight, "temperature": temperature, "voice": voice, "speaker": speaker,
-        })
+        self.generate_calls.append({"text": text, "voice": voice, "instruction": instruction})
         # 0,1 s de signal par tranche de 10 caractères
-        n = int(24000 * 0.1 * max(1, len(text) // 10))
+        n = int(48000 * 0.1 * max(1, len(text) // 10))
         return np.full(n, 0.5, dtype=np.float32)
-
-
-# Ancien nom, gardé pour les tests qui l'importent
-FakeXtts = FakeExpressive
 
 
 class FakeClassic:

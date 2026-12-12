@@ -371,17 +371,10 @@ def test_pause_button(window_factory, qapp, audio_factory, fake_sd):
 
 
 def test_no_license_for_expressive_engine(window_factory, monkeypatch):
-    """Le moteur expressif est sous licence MIT : aucune fenêtre de licence."""
+    """Le moteur expressif est sous licence libre : aucune fenêtre de licence."""
     w = window_factory(license_accepted=False)
     monkeypatch.setattr(QMessageBox, "exec", lambda self: pytest.fail("fenêtre de licence"))
     assert w.ensure_license("expressif") is True
-
-
-def test_expressiveness_setting_saved(window_factory):
-    w = window_factory()
-    w.s_expr.setValue(0.8)
-    w.save_settings()
-    assert json.loads(config_mod.CONFIG_PATH.read_text())["audio"]["expressiveness"] == 0.8
 
 
 def test_connect_requires_channel(window_factory, dialogs):

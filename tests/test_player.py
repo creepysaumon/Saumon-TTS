@@ -77,15 +77,12 @@ def test_volume_is_clipped(sq, fake_sd, cfg):
 def test_speed_and_temperature_passed(sq, fake_sd, fake_model, cfg):
     cfg["audio"]["speed"] = 1.3
     cfg["audio"]["temperature"] = 0.4
-    cfg["audio"]["expressiveness"] = 0.7
     seen = {}
     real = sq.engine.synthesize
     sq.engine.synthesize = lambda *a, **k: seen.update(k) or real(*a, **k)
     sq.add(req("vite"))
     assert fake_sd.wait_played(1)
-    assert fake_model.generate_calls[0]["temperature"] == 0.4
-    assert seen["speed"] == 1.3 and seen["expressiveness"] == 0.7
-    assert fake_model.generate_calls[0]["exaggeration"] == 0.7
+    assert seen["speed"] == 1.3 and seen["temperature"] == 0.4
 
 
 def test_max_queue(sq, cfg, events, fake_sd):

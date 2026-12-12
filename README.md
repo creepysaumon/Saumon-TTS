@@ -7,8 +7,8 @@ Logiciel de TTS (synthèse vocale) IA pour Twitch, Kick, YouTube et TikTok, qui 
 3. **Surveille ton chat Twitch, Kick, YouTube et/ou TikTok** (plusieurs à la fois pour un multi-live) et lit à voix haute les messages qui commencent par la commande choisie (`!tts` par défaut).
 
 Deux moteurs de clonage open-source, **au choix pour chaque voix** (bouton **Changer de moteur** de l'onglet *Voix*) :
-- **Classique** (par défaut) : **XTTS-v2** de Coqui, le moteur des versions 0.1 à 0.2. C'est le plus **fidèle au timbre** de la voix. 17 langues.
-- **Expressif** : **Chatterbox Multilingual V3** ([Resemble AI](https://github.com/resemble-ai/chatterbox), licence MIT), 23 langues. Il reprend mieux **les intonations, le rythme et l'énergie** des extraits et joue les émotions plus fort, mais certaines voix (voix de dessin animé, timbre très typé) lui ressemblent moins.
+- **Classique** (par défaut) : **XTTS-v2** de Coqui, le moteur des versions 0.1 à 0.2. Plus léger, 17 langues.
+- **Expressif** : **VoxCPM2** ([OpenBMB](https://github.com/OpenBMB/VoxCPM), licence Apache 2.0), 23 langues. Il joue les émotions à la demande en gardant le timbre de la voix, mais il lui faut une carte graphique avec 8 Go de mémoire ou plus.
 
 Avec les deux moteurs, les émotions (`(angry)`, `(sad)`...) sont jouées par le modèle avec la voix clonée, sans effet sonore plaqué dessus.
 
@@ -16,7 +16,7 @@ Avec les deux moteurs, les émotions (`(angry)`, `(sad)`...) sont jouées par le
 
 > ⚠️ **Consentement obligatoire.** Ne clone que des voix de personnes qui ont donné leur accord (ta propre voix, un ami d'accord, un comédien sous contrat...). Imiter la voix de quelqu'un sans son accord peut être illégal (droit à l'image et à la voix, usurpation d'identité) et est interdit par les règles de Twitch. L'application demande de confirmer ce consentement à chaque création de voix.
 
-> ⚖️ **Licences.** Le moteur classique (XTTS-v2) est sous [Coqui Public Model License](https://coqui.ai/cpml) : usage **non commercial** uniquement, licence à accepter dans l'application. Le moteur expressif (Chatterbox) est sous [licence MIT](https://github.com/resemble-ai/chatterbox/blob/master/LICENSE). Les extraits d'acteurs qui guident les émotions viennent de la base française Oréau (CC BY 4.0, voir `saumon_tts/assets/emotions/CREDITS.md`).
+> ⚖️ **Licences.** Le moteur classique (XTTS-v2) est sous [Coqui Public Model License](https://coqui.ai/cpml) : usage **non commercial** uniquement, licence à accepter dans l'application. Le moteur expressif (VoxCPM2) est sous [licence Apache 2.0](https://github.com/OpenBMB/VoxCPM/blob/main/LICENSE). Les extraits d'acteurs qui guident les émotions du moteur classique viennent de la base française Oréau (CC BY 4.0, voir `saumon_tts/assets/emotions/CREDITS.md`).
 
 ## Téléchargement
 
@@ -27,7 +27,7 @@ Prends la dernière version sur la page [Releases](https://github.com/creepysaum
 
 **Rien à installer avant** : Python est embarqué dans l'application. `install.bat` télécharge un Python portable officiel (python.org, 3.11, ou 3.12 pour les cartes AMD) dans le sous-dossier `python\` du logiciel. Rien n'est installé sur le système et le Python éventuellement déjà présent sur ton PC n'est pas touché. Supprimer le dossier Saumon-TTS suffit à tout désinstaller.
 
-Recommandé : une **carte graphique** avec 4 Go de VRAM ou plus et un pilote récent. Sans GPU, ça marche sur le processeur, mais un message prend plusieurs secondes, voire dizaines de secondes, à générer. Prévois environ 6 Go d'espace disque (Python, PyTorch et le modèle).
+Recommandé : une **carte graphique** et un pilote récent : 4 Go de VRAM pour le moteur classique, 8 Go ou plus pour l'expressif. Si la carte ne peut pas garder les deux moteurs en mémoire, l'application décharge celui qui ne sert pas. Les GPU Intel ne servent qu'au moteur classique : l'expressif y tourne sur le processeur. Sans GPU, ça marche sur le processeur, mais un message prend plusieurs secondes, voire dizaines de secondes, à générer. Prévois environ 8 Go d'espace disque pour Python, PyTorch et le modèle classique, et 5 Go de plus pour l'expressif.
 
 `install.bat` détecte ta carte et installe la bonne version de PyTorch :
 
@@ -42,7 +42,7 @@ Pour forcer un choix, lance dans une invite de commandes `set SAUMON_TORCH=cpu` 
 
 1. Double-clique sur **`install.bat`** (une seule fois). Il télécharge Python portable, puis PyTorch (version adaptée à ta carte graphique), puis les dépendances.
 2. Double-clique sur **`lancer.bat`** pour ouvrir l'application (sans fenêtre de console). `lancer-debug.bat` fait la même chose avec une console visible, pratique pour voir une erreur.
-3. Au premier lancement, le modèle (~3,2 Go) est téléchargé dans `data/models/`.
+3. Au premier lancement, le modèle du moteur utilisé est téléchargé dans `data/models/` (~1,8 Go pour le classique, ~5 Go pour l'expressif).
 
 ## Installation (macOS et Linux)
 
@@ -71,7 +71,7 @@ Tout ce que tu as personnalisé est dans **un seul dossier, `config/`**, à l'in
 - **Sauvegarder** : ferme Saumon-TTS et copie le dossier `config/` où tu veux (clé USB, cloud...). Le bouton **📂 Ouvrir le dossier config** de l'onglet *Paramètres* l'ouvre directement.
 - **Restaurer** (ou passer sur un autre PC) : installe Saumon-TTS, ferme-le, puis remets ton dossier `config/` à la place de celui du dossier Saumon-TTS.
 
-Le modèle (`data/models/`, ~3,2 Go) n'a pas besoin d'être sauvegardé : il se retélécharge tout seul.
+Les modèles (`data/models/`) n'ont pas besoin d'être sauvegardés : ils se retéléchargent tout seuls.
 
 Si tu viens de la version 0.2.0 ou d'avant, tes réglages (`config.json`), tes voix (`data/voices/`) et tes sons (`data/sounds/`) sont déplacés automatiquement dans `config/` au premier lancement. Rien n'est écrasé : si un fichier du même nom existe déjà dans `config/`, l'ancien reste à sa place.
 
@@ -89,7 +89,7 @@ Un dossier cloné avec git se met à jour avec `git pull` (la mise à jour inté
 
 ### Créer une voix (onglet *Voix*)
 - Clique sur **Nouvelle voix depuis des mp3...**, donne un nom (ex. `Saumon`), choisis la langue parlée et le moteur (Classique conseillé), ajoute un ou plusieurs extraits, coche la case de consentement.
-- **Changer de moteur** passe la voix sélectionnée sur l'autre moteur, sans rien recréer : compare les deux et garde celui qui ressemble le plus. La colonne *Moteur* indique celui de chaque voix. Chaque modèle se télécharge la première fois qu'une voix l'utilise (~1,8 Go pour le classique, ~3,2 Go pour l'expressif).
+- **Changer de moteur** passe la voix sélectionnée sur l'autre moteur, sans rien recréer : compare les deux et garde celui qui ressemble le plus. La colonne *Moteur* indique celui de chaque voix. Chaque modèle se télécharge la première fois qu'une voix l'utilise (~1,8 Go pour le classique, ~5 Go pour l'expressif).
 - Formats acceptés : à peu près tout. Les formats audio (mp3, wav, flac, ogg, opus, m4a, aac, wma, aiff...) et la piste son des vidéos (mp4, mkv, mov, webm, avi...) sont lus grâce à un ffmpeg embarqué : rien à installer. Tu peux aussi glisser-déposer les fichiers dans la fenêtre.
 - Conseils pour une bonne ressemblance : **15 à 60 s** de parole claire au total, une seule personne, sans musique ni bruit de fond. Plusieurs extraits différents aident.
 - La première voix créée devient la voix par défaut (modifiable avec **Définir par défaut**).
@@ -143,10 +143,10 @@ Des variations entre parenthèses, au début ou n'importe où dans le message. C
 
 **Les émotions sont jouées par le modèle lui-même**, pas ajoutées par-dessus.
 - *Moteur classique* : le modèle prend le « ton » d'un extrait où l'émotion est jouée (celui de la voix s'il existe, sinon l'écart entre un acteur ému et le même acteur neutre), en gardant le timbre de la voix. Le rendu est plus discret qu'avec le moteur expressif ; pour une émotion bien marquée, ajoute un extrait de la voix qui la joue (bouton **🎭 Émotions...**).
-- *Moteur expressif* : le modèle prolonge un court « extrait-guide » où quelqu'un joue vraiment l'émotion, et en garde le jeu (ton, rythme, énergie) avec le timbre de la voix clonée. Par défaut, ce guide est un acteur de la base française Oréau (voix d'homme ou de femme selon la voix clonée). Pour un rendu encore plus fidèle, ajoute dans l'onglet *Voix* (bouton **🎭 Émotions...**) un extrait de 6 à 15 s où **la même voix** joue cette émotion : c'est alors lui qui sert de guide. Seuls les **effets** (`(robot)`, `(demon)`, `(helium)`, `(radio)`, `(echo)`) transforment le son. Les variations se désactivent dans les *Paramètres*.
+- *Moteur expressif* : l'émotion est demandée au modèle par une courte consigne écrite (« en colère, crie »), et c'est lui qui la joue avec le timbre de la voix. Pour un rendu plus personnel, ajoute dans l'onglet *Voix* (bouton **🎭 Émotions...**) un extrait de 6 à 15 s où **la même voix** joue cette émotion : il sert alors de référence. Seuls les **effets** (`(robot)`, `(demon)`, `(helium)`, `(radio)`, `(echo)`) transforment le son. Les variations se désactivent dans les *Paramètres*.
 
 ### Copie des intonations
-Moteur expressif seulement. À la création d'une voix, l'application écoute **tous** les extraits et repère les passages où la personne parle le plus, avec le plus d'intonation. Le modèle s'en sert de guide : la voix clonée reprend sa façon de parler (montées, appuis, rythme), pas seulement son timbre, et varie d'un message à l'autre comme la vraie personne. Si tes extraits sont très expressifs (crié, rieur, chuchoté...), la voix clonée le sera aussi. Le réglage **Intensité des intonations** (*Paramètres*, 0,25 posée à 1 très animée, 0,5 par défaut) dose cet effet. Conseil : donne 30 s à 3 min d'extraits variés, sans musique.
+Moteur expressif seulement. L'application écoute **tous** les extraits et choisit le passage de 60 s où la personne parle le plus, avec le plus d'intonation. Le modèle s'en sert de référence pour le timbre et la façon de parler. Si ce passage est très expressif (crié, rieur, chuchoté...), la voix clonée le sera aussi. Conseil : donne 1 à 3 min d'extraits variés, sans musique.
 
 ### Manuel des commandes pour ton bot
 Dans l'onglet *Twitch*, le bouton **📋 Manuel des commandes pour ton bot...** affiche un résumé de toutes les commandes en une ligne de 500 caractères maximum (la limite du chat Twitch), calculé d'après tes réglages (commande, options activées, voix). Clique sur **Copier** et colle-le dans ton bot (Nightbot, StreamElements...) comme réponse à une commande, par exemple `!ttshelp`. Le texte est dans la langue de l'interface et tu peux le retoucher avant de le copier.
@@ -157,7 +157,7 @@ Dans l'onglet *Twitch*, le bouton **📋 Manuel des commandes pour ton bot...** 
 - Longueur max., délai entre deux messages d'un même viewer, taille max. de la file.
 - Lire le pseudo avant le message, ignorer emotes et liens, utilisateurs ignorés (les bots sont ignorés par défaut), mots interdits.
 - **Sortie audio** : choisis un périphérique précis, par exemple un câble audio virtuel (VB-Cable) pour l'envoyer à OBS séparément. Sinon, capture simplement la sortie du bureau dans OBS.
-- Volume, vitesse, expressivité (température : plus bas = plus stable, plus haut = plus vivant).
+- Volume, vitesse, expressivité (température, moteur classique seulement : plus bas = plus stable, plus haut = plus vivant).
 - Mise à jour : version installée, recherche d'une nouvelle version, vérification au démarrage (voir *Mise à jour* plus haut).
 - Calcul : automatique (le meilleur GPU disponible : NVIDIA, AMD, Intel ou Apple), un GPU précis, ou le processeur. La barre d'état indique l'accélérateur utilisé (ex. « Modèle : prêt sur GPU AMD (ROCm) : Radeon RX 7900 XTX »). Si une opération échoue sur le GPU, la synthèse repasse automatiquement sur le processeur et la barre d'état le signale.
 

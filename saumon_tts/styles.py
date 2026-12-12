@@ -1,11 +1,10 @@
 """Variations de voix demandées dans le chat : « !tts (angry) texte ».
 
 Deux familles :
-  * les ÉMOTIONS ((angry), (sad), (fear)...) sont jouées par le modèle de voix lui-même.
-    Il prolonge un « extrait-guide » où quelqu'un joue vraiment l'émotion (l'extrait
-    fourni par le streamer pour cette voix, sinon un extrait d'acteur livré avec
-    l'appli) et en garde le jeu, avec le timbre de la voix clonée. Un réglage
-    d'intensité (« exagération ») pousse plus ou moins le jeu. Aucun traitement du son.
+  * les ÉMOTIONS ((angry), (sad), (fear)...) sont jouées par le modèle de voix lui-même, sans
+    traitement du son. Moteur expressif : une courte consigne écrite (« en colère, crie »).
+    Moteur classique : le ton d'un acteur qui joue l'émotion (livré avec l'appli). Dans les
+    deux cas, un extrait où la voix joue l'émotion, fourni par le streamer, passe devant.
   * les EFFETS ((robot), (demon), (helium), (radio), (echo)) sont, eux, des effets
     sonores appliqués après la synthèse, comme demandé.
 """
@@ -141,12 +140,9 @@ class Style:
     aliases: tuple[str, ...] = ()
     emotion: bool = True             # jouée par le modèle (sinon : effet sonore)
     # Émotions : comment le modèle la joue
-    prompt: str = ""                 # extrait d'acteur livré (assets/emotions/<prompt>_<m|f>.ogg)
-    exaggeration: float = 0.5        # intensité du jeu (0,25 calme .. 2 extrême)
-    cfg: float = 0.3                 # guidage : bas = suit davantage le jeu de l'extrait-guide
-    temperature: float = 0.0         # ajouté à la température réglée
-    guidance: float = 1.5            # guidage d'émotion : amplifie l'écart ému / neutre du guide
-    variant: str = "V2"              # empreinte de jeu : V2 acteur, V3 moitié acteur moitié voix
+    prompt: str = ""                 # classique : extrait d'acteur (assets/emotions/<prompt>_<m|f>.ogg)
+    ask: str = ""                    # expressif : consigne pour un texte en français
+    ask_en: str = ""                 # expressif : consigne pour les autres langues
     classic_strength: float = 1.0    # moteur classique : part de l'écart ému / neutre ajoutée
     text: Callable[[str], str] | None = None
     # Effets sonores
@@ -161,23 +157,22 @@ class Style:
 STYLES: dict[str, Style] = {
     s.key: s
     for s in (
-        # Réglages issus du banc d'essai (4 voix, juge d'émotions emotion2vec validé en français).
-        Style("angry", "Énervée", ("colere", "enerve", "rage", "angery"),
-              prompt="angry", exaggeration=1.0, guidance=1.5, variant="V2", text=exclaim),
-        Style("fear", "Apeurée", ("peur", "scared", "afraid"),
-              prompt="fear", exaggeration=1.0, guidance=3.0, variant="V3"),
-        Style("asmr", "Chuchotée (ASMR)", ("whisper", "chuchote", "chut"),
-              prompt="asmr", exaggeration=1.0, guidance=3.0, variant="V3"),
-        Style("happy", "Joyeuse", ("joie", "joyeux", "content", "heureux", "joy"),
-              prompt="happy", exaggeration=1.0, guidance=3.0, variant="V2"),
-        Style("sad", "Triste", ("triste", "tristesse"),
-              prompt="sad", exaggeration=1.0, guidance=1.5, variant="V2"),
-        Style("surprised", "Surprise", ("surprise", "surpris", "wow"),
-              prompt="surprised", exaggeration=1.0, guidance=3.0, variant="V3"),
-        Style("cry", "En pleurs", ("pleure", "pleurs", "crying", "sob"),
-              prompt="cry", exaggeration=1.0, guidance=1.5, variant="V2"),
-        Style("shout", "Qui crie", ("crie", "cri", "yell", "scream"),
-              prompt="shout", exaggeration=1.0, guidance=3.0, variant="V3", text=exclaim),
+        Style("angry", "Énervée", ("colere", "enerve", "rage", "angery"), prompt="angry",
+              ask="en colère, crie", ask_en="angry, shouting", text=exclaim),
+        Style("fear", "Apeurée", ("peur", "scared", "afraid"), prompt="fear",
+              ask="effrayé, voix tremblante, chuchote", ask_en="scared, trembling voice, whispering"),
+        Style("asmr", "Chuchotée (ASMR)", ("whisper", "chuchote", "chut"), prompt="asmr",
+              ask="chuchote tout doucement, très proche du micro", ask_en="whispering very softly, close to the mic"),
+        Style("happy", "Joyeuse", ("joie", "joyeux", "content", "heureux", "joy"), prompt="happy",
+              ask="très joyeux, excité", ask_en="very happy, excited, cheerful"),
+        Style("sad", "Triste", ("triste", "tristesse"), prompt="sad",
+              ask="triste, au bord des larmes, lent", ask_en="sad, on the verge of tears, slow"),
+        Style("surprised", "Surprise", ("surprise", "surpris", "wow"), prompt="surprised",
+              ask="très surpris, stupéfait", ask_en="very surprised, amazed"),
+        Style("cry", "En pleurs", ("pleure", "pleurs", "crying", "sob"), prompt="cry",
+              ask="pleure, sanglote", ask_en="crying, sobbing"),
+        Style("shout", "Qui crie", ("crie", "cri", "yell", "scream"), prompt="shout",
+              ask="hurle très fort", ask_en="yelling very loudly", text=exclaim),
         # Effets sonores : appliqués au son, comme demandé.
         Style("robot", "Robot", ("robotique",), effect=robot_effect, emotion=False),
         Style("demon", "Démon", ("diable", "devil"), speed=0.92, effect=demon_effect, emotion=False),
@@ -449,32 +444,14 @@ def effective_speed(speed: float, keys) -> float:
     return max(0.5, min(2.0, speed))
 
 
-def generation_params(temperature: float, expressiveness: float, keys, origin: str = "") -> dict:
-    """Réglages du modèle pour un morceau : intensité du jeu, guidage, température.
+def instruction(keys, language: str | None) -> str:
+    """Consigne d'émotion pour le moteur expressif (« » sans émotion)."""
+    french = language == "fr"
+    return ", ".join(s.ask if french else s.ask_en for s in get_styles(keys) if s.emotion)
 
-    Sans émotion : l'intensité réglée par le streamer (copie des intonations de la voix).
-    Avec un extrait d'émotion propre à la voix, il porte déjà l'émotion : on pousse un
-    peu moins.
-    """
-    emotions = [s for s in get_styles(keys) if s.emotion]
-    ex, cfg = float(expressiveness), 0.5
-    guidance, variant = 0.0, ""
-    if emotions:
-        first = emotions[0]
-        ex = max(s.exaggeration for s in emotions)
-        if origin == "voice":
-            ex = max(float(expressiveness), ex * 0.8)
-        cfg = first.cfg
-        temperature += first.temperature
-        guidance = first.guidance
-        variant = first.variant if origin == "asset" else "V1"  # extrait propre : sa voix
-    return {
-        "exaggeration": round(max(0.25, min(2.0, ex)), 3),
-        "cfg_weight": round(max(0.0, min(1.0, cfg)), 3),
-        "temperature": round(max(0.3, min(1.2, float(temperature))), 3),
-        "guidance": round(max(0.0, min(3.0, guidance)), 3),
-        "variant": variant,
-    }
+
+def classic_temperature(temperature: float) -> float:
+    return round(max(0.3, min(1.2, float(temperature))), 3)
 
 
 def describe(keys) -> str:

@@ -104,7 +104,8 @@ esac
 echo "[3/3] Installation des autres dépendances..."
 "${PIP[@]}" install docopt==0.6.2 || fail "docopt"  # moteur classique (XTTS)
 "${PIP[@]}" install -r requirements.txt || fail "dépendances"
-# Moteur expressif : sans ses dépendances figées (elles casseraient PyTorch)
+# Moteur expressif : sans ses dépendances superflues. L'ancien (Chatterbox, 0.3.0) est retiré.
+"${PIP[@]}" uninstall -y chatterbox-tts s3tokenizer conformer resemble-perth >/dev/null 2>&1 || true
 "${PIP[@]}" install --no-deps -r requirements-modele.txt || fail "modèle de voix"
 
 chmod +x "$APP_DIR/lancer.sh"
@@ -164,4 +165,4 @@ DT
     echo "  Arch          : sudo pacman -S portaudio xcb-util-cursor"
   fi
 fi
-echo "(les modèles de voix, ~1,8 Go et ~3,2 Go, seront téléchargés au premier usage)"
+echo "(les modèles de voix, ~1,8 Go et ~5 Go, seront téléchargés au premier usage)"

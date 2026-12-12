@@ -23,6 +23,7 @@ from .paths import MODELS_DIR
 log = logging.getLogger(__name__)
 
 SR = 24000
+COND_SECONDS = 60  # durée d'extraits lue pour le ton (au total) et pour le timbre (par extrait)
 LICENSE_URL = "https://coqui.ai/cpml"
 MODEL_DIR = MODELS_DIR / "xtts_v2"
 MODEL_REPOS = ("coqui/XTTS-v2", "tts-hub/XTTS-v2")
@@ -89,9 +90,9 @@ class ClassicModel:
         return self
 
     def latents(self, paths: list[str]):
-        """(latent de ton, empreinte de timbre) calculés sur TOUS les extraits (60 s max)."""
+        """(latent de ton, empreinte de timbre) calculés sur les extraits : 60 s s'ils les ont."""
         return self.xtts.get_conditioning_latents(
-            audio_path=list(paths), gpt_cond_len=30, max_ref_length=60, sound_norm_refs=False
+            audio_path=list(paths), gpt_cond_len=COND_SECONDS, max_ref_length=COND_SECONDS, sound_norm_refs=False
         )
 
     def speak(self, text: str, language: str | None, gpt, spk, temperature: float = 0.7) -> np.ndarray:

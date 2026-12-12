@@ -40,17 +40,9 @@ def test_synthesize(engine, fake_model, voice):
     assert audio.dtype == np.float32 and audio.ndim == 1
     call = fake_model.generate_calls[0]
     assert call["text"] == "Bonjour tout le monde"
-    assert call["language"] == "fr"
-    assert call["temperature"] == 0.5
-    assert call["exaggeration"] == 0.5 and call["cfg_weight"] == 0.5
-    assert call["prompt"] is None  # extrait-guide pris dans la voix elle-même
+    assert call["instruction"] == ""  # voix normale : aucune consigne
     # signal + 0,15 s de silence
     assert len(audio) == int(SAMPLE_RATE * 0.2) + int(SAMPLE_RATE * 0.15)
-
-
-def test_expressiveness_setting(engine, fake_model, voice):
-    engine.synthesize("Bonjour", voice, expressiveness=0.9)
-    assert fake_model.generate_calls[0]["exaggeration"] == 0.9
 
 
 def test_speed_is_time_stretch(engine, fake_model, voice):
@@ -61,8 +53,8 @@ def test_speed_is_time_stretch(engine, fake_model, voice):
 
 def test_old_language_codes(engine, fake_model, voice):
     voice.language = "zh-cn"
-    engine.synthesize("ni hao", voice)
-    assert fake_model.generate_calls[0]["language"] == "zh"
+    engine.synthesize("(sad) ni hao", voice)
+    assert fake_model.generate_calls[0]["instruction"].startswith("sad")
 
 
 def test_synthesize_long_text_in_chunks(engine, fake_model, voice):
@@ -104,7 +96,7 @@ def test_corrupted_cache(engine, fake_model, voice):
 def test_old_cache_version_recomputed(engine, fake_model, voice):
     import torch
 
-    torch.save({"version": 1, "samples": voice.samples, "state": {}}, voice.cond_path)
+    torch.save({"version": 2, "samples": voice.samples, "state": {}}, voice.cond_path)
     engine.synthesize("x", voice)
     assert fake_model.analyze_calls == [1]
 
@@ -139,8 +131,8 @@ def test_download_never_sends_a_token(tmp_path, monkeypatch):
     monkeypatch.setattr(huggingface_hub, "snapshot_download", _fake_snapshot(calls, tmp_path))
     assert engine_mod.ensure_model_downloaded() == tmp_path
     assert calls[0]["token"] is False
-    assert calls[0]["repo"] == "ResembleAI/chatterbox"
-    assert "t3_mtl23ls_v3.safetensors" in calls[0]["allow"]
+    assert calls[0]["repo"] == "openbmb/VoxCPM2"
+    assert "model.safetensors" in calls[0]["allow"]
 
 
 def test_download_fails(tmp_path, monkeypatch):
@@ -156,7 +148,7 @@ def test_download_incomplete(tmp_path, monkeypatch):
     import huggingface_hub
 
     monkeypatch.setattr(engine_mod, "MODEL_DIR", tmp_path)
-    monkeypatch.setattr(huggingface_hub, "snapshot_download", _fake_snapshot([], tmp_path, files=["ve.pt"]))
+    monkeypatch.setattr(huggingface_hub, "snapshot_download", _fake_snapshot([], tmp_path, files=["config.json"]))
     with pytest.raises(RuntimeError, match="manquants"):
         engine_mod.ensure_model_downloaded()
 
@@ -201,15 +193,6 @@ def test_gpu_works_no_fallback(engine, fake_model, voice):
     assert engine.device == "mps" and changes == []
 
 
-def test_voice_moved_to_cpu_on_fallback(engine, fake_model, voice):
-    _on_gpu(engine, fake_model)
-    engine.prepare_voice(voice)
-    fake_model.broken_devices = {"xpu"}
-    engine.synthesize("Bonjour", voice)
-    cond, _ = engine._voices[str(voice.folder)]
-    assert cond.device == "cpu"
-
-
 def test_error_on_cpu_is_raised(engine, fake_model, voice):
     fake_model.fail_on = "boum"
     with pytest.raises(RuntimeError):
@@ -225,40 +208,24 @@ def test_error_on_both_gpu_and_cpu_is_raised(engine, fake_model, voice):
 
 
 # --------------------------------------------------------------------------- émotions
-def test_emotion_is_played_by_the_model(engine, fake_model, voice, monkeypatch, tmp_path):
-    """(angry) : extrait d'acteur comme guide + intensité forte, et AUCUN effet sonore."""
-    from tests.conftest import make_audio
-
-    make_audio(tmp_path / "angry_m.wav", seconds=3)
-    (tmp_path / "neutral").mkdir()
-    make_audio(tmp_path / "neutral" / "angry_m.wav", seconds=3)
-    monkeypatch.setattr(engine_mod, "EMOTIONS_DIR", tmp_path)
+def test_emotion_is_played_by_the_model(engine, fake_model, voice):
+    """(angry) : consigne écrite donnée au modèle, et AUCUN effet sonore."""
     plain = engine.synthesize("Tu as perdu.", voice)
-    angry = engine.synthesize("Tu as perdu.", voice, temperature=0.7, styles=["angry"])
+    angry = engine.synthesize("Tu as perdu.", voice, styles=["angry"])
     call = fake_model.generate_calls[-1]
-    assert call["text"] == "Tu as perdu!"
-    assert call["guided"] and call["prompt"] is not None  # guidage ému / neutre de l'acteur
-    assert call["variant"] == "V2" and call["guidance"] == 1.5
-    assert call["exaggeration"] > 0.5 and call["temperature"] == 0.7
+    assert call["text"] == "Tu as perdu!" and call["instruction"] == "en colère, crie"
     assert np.array_equal(plain, angry)  # même signal : pas de traitement du son
 
 
-def test_emotion_asset_matches_voice_gender(engine, fake_model, voice, monkeypatch, tmp_path):
-    from tests.conftest import make_audio
+def test_emotion_instruction_follows_text_language(engine, fake_model, voice):
+    engine.synthesize("(angry) salut (lang:en) hello", voice)
+    assert [c["instruction"] for c in fake_model.generate_calls] == ["en colère, crie", "angry, shouting"]
 
-    (tmp_path / "neutral").mkdir()
-    for g, sec in (("m", 2), ("f", 3)):
-        make_audio(tmp_path / f"sad_{g}.wav", seconds=sec)
-        make_audio(tmp_path / "neutral" / f"sad_{g}.wav", seconds=1)
-    monkeypatch.setattr(engine_mod, "EMOTIONS_DIR", tmp_path)
-    engine.synthesize("Bof", voice, styles=["sad"])  # voix grave (120 Hz) -> homme
-    assert abs(fake_model.prompt_calls[0] - 2 * SAMPLE_RATE) < 50
-    fake_model.pitch = 220.0  # voix aiguë -> femme
-    voice2_folder = voice.folder
-    engine.forget_voice(voice)
-    voice.cond_path.unlink()
-    engine.synthesize("Bof", voice, styles=["sad"])
-    assert abs(fake_model.prompt_calls[-1] - 3 * SAMPLE_RATE) < 50 and voice2_folder.exists()
+
+def test_several_emotions_are_combined(engine, fake_model, voice):
+    engine.synthesize("oh", voice, styles=["sad", "asmr"])
+    asked = fake_model.generate_calls[0]["instruction"]
+    assert "triste" in asked and "chuchote" in asked
 
 
 def test_emotion_asset_other_gender_fallback(tmp_path, monkeypatch):
@@ -281,22 +248,17 @@ def test_bundled_emotions_exist():
                 assert n is not None and n.stem == f"{s.prompt}_{g}", (s.key, g)
 
 
-def test_emotion_without_any_guide_still_uses_intensity(engine, fake_model, voice, monkeypatch, tmp_path):
-    monkeypatch.setattr(engine_mod, "EMOTIONS_DIR", tmp_path)  # dossier vide
-    engine.synthesize("Grr", voice, styles=["shout"])
-    call = fake_model.generate_calls[0]
-    assert call["prompt"] is None and "guided" not in call and call["exaggeration"] >= 1.0
-
-
 def test_emotion_sample_of_the_voice_wins(engine, fake_model, voice, library, audio_factory):
     library.set_style_samples(voice.name, "angry", [str(audio_factory("colere.wav", seconds=4))])
     voice = library.get(voice.name)
     engine.synthesize("Grr", voice, styles=["angry"])
-    n = len(fake_model.prompt_calls)
-    assert n == 1
-    assert fake_model.generate_calls[0]["prompt"] is not None
+    assert len(fake_model.emotion_calls) == 1
+    call = fake_model.generate_calls[0]
+    assert float(call["voice"].ref.mean()) == 1.0 and call["instruction"]  # référence : l'extrait d'émotion
     engine.synthesize("Encore", voice, styles=["angry"])
-    assert len(fake_model.prompt_calls) == n  # en cache
+    assert len(fake_model.emotion_calls) == 1  # en cache
+    engine.synthesize("Normal", voice)
+    assert float(fake_model.generate_calls[-1]["voice"].ref.mean()) == 0.0
     engine.forget_voice(voice)
     assert not any(k.startswith(str(voice.folder)) for k in engine._guides)
 
@@ -305,7 +267,7 @@ def test_effect_still_processes_sound(engine, fake_model, voice):
     plain = engine.synthesize("Bonjour tout le monde", voice)
     echo = engine.synthesize("Bonjour tout le monde", voice, styles=["echo"])
     assert echo.size > plain.size and echo.dtype == np.float32
-    assert fake_model.generate_calls[-1]["exaggeration"] == 0.5  # un effet n'est pas une émotion
+    assert fake_model.generate_calls[-1]["instruction"] == ""  # un effet n'est pas une émotion
 
 
 def test_fart_inserted_between_words(engine, fake_model, voice):
@@ -337,10 +299,8 @@ def test_user_example_in_engine(engine, fake_model, voice):
         "Attaque à la bombe !",
         "cela m'a fait du bien",
     ]
-    assert calls[0]["exaggeration"] > 0.5 and calls[1]["exaggeration"] > 0.5
-    assert calls[0]["prompt"] is not None and calls[1]["prompt"] is not None
-    assert calls[2]["prompt"] is None and calls[2]["exaggeration"] == 0.5
-    assert calls[2]["temperature"] == 0.7
+    assert "effrayé" in calls[0]["instruction"] and "colère" in calls[1]["instruction"]
+    assert calls[2]["instruction"] == ""
     assert audio.dtype == np.float32 and np.isfinite(audio).all()
 
 
@@ -348,8 +308,8 @@ def test_voice_and_language_switch(engine, fake_model, voice, library, audio_fac
     bob = library.create("Bob", [str(audio_factory("bob.wav"))], "fr", consent=True, engine="expressif")
     text = "(angry) salut (vox:Bob) (lang:en) hello (vox:Inconnue) toujours"
     engine.synthesize(text, voice, get_voice=library.get)
-    calls = [(c["text"], c["language"]) for c in fake_model.generate_calls]
-    assert calls == [("salut!", "fr"), ("hello!", "en"), ("toujours!", "en")]
+    calls = [(c["text"], c["instruction"]) for c in fake_model.generate_calls]
+    assert calls == [("salut!", "en colère, crie"), ("hello!", "angry, shouting"), ("toujours!", "angry, shouting")]
     assert len(fake_model.analyze_calls) == 2  # Saumon et Bob, une seule fois chacune
     engine.synthesize("(vox:Bob) encore", voice, get_voice=library.get)
     assert len(fake_model.analyze_calls) == 2  # en cache
@@ -358,7 +318,8 @@ def test_voice_and_language_switch(engine, fake_model, voice, library, audio_fac
 
 def test_voice_switch_without_resolver_keeps_voice(engine, fake_model, voice):
     engine.synthesize("(vox:Bob) salut", voice)
-    assert fake_model.generate_calls[0]["language"] == "fr"
+    assert fake_model.generate_calls[0]["text"] == "salut"
+    assert len(fake_model.analyze_calls) == 1
 
 
 def test_effects_not_emotions_applied_to_farts(engine, fake_model, voice, monkeypatch):
@@ -392,6 +353,26 @@ def test_classic_latents_cached_on_disk(engine, fake_classic, classic_voice):
     assert len(fake_classic.latent_calls) == 1  # relu depuis latents.pt
 
 
+def test_classic_latents_from_30_seconds_are_recomputed(engine, fake_classic, classic_voice):
+    import torch
+
+    old = {"samples": classic_voice.samples, "gpt": torch.zeros(1, 32, 4), "spk": torch.zeros(1, 512, 1)}
+    torch.save(old, classic_voice.latents_path)  # cache des versions précédentes
+    engine.synthesize("un", classic_voice)
+    assert len(fake_classic.latent_calls) == 1
+    assert torch.load(classic_voice.latents_path)["seconds"] == 60
+
+
+def test_classic_reads_60_seconds():
+    from saumon_tts.classic import ClassicModel
+
+    seen = {}
+    model = ClassicModel.__new__(ClassicModel)
+    model.xtts = type("X", (), {"get_conditioning_latents": lambda self, **kw: seen.update(kw)})()
+    model.latents(["a.wav"])
+    assert seen["gpt_cond_len"] == 60 and seen["max_ref_length"] == 60
+
+
 def test_classic_emotion_from_actor_keeps_voice_timbre(engine, fake_classic, classic_voice):
     engine.synthesize("(angry) Je suis furieux", classic_voice)
     call = fake_classic.speak_calls[-1]
@@ -411,7 +392,7 @@ def test_classic_emotion_from_own_sample(engine, fake_classic, classic_voice, li
 def test_classic_no_dsp_on_emotions(engine, fake_classic, classic_voice):
     plain = engine.synthesize("Bonjour à toi", classic_voice)
     angry = engine.synthesize("(sad) Bonjour à toi", classic_voice)
-    assert plain.shape == angry.shape and float(abs(angry).max()) == 0.25
+    assert plain.shape == angry.shape and abs(float(abs(angry).max()) - float(abs(plain).max())) < 1e-6
 
 
 def test_classic_mixed_with_expressive_voice(engine, fake_model, fake_classic, classic_voice, voice):
@@ -461,3 +442,99 @@ def test_set_engine(library, classic_voice):
     assert library.get("Gadget").engine == "expressif"
     with pytest.raises(ValueError):
         library.set_engine("Gadget", "autre")
+
+
+def test_classic_sound_is_resampled(engine, fake_classic, classic_voice):
+    """Le classique sort à 24 kHz, l'appli joue à SAMPLE_RATE : la durée ne change pas."""
+    audio = engine.synthesize("Bonjour tout le monde", classic_voice)
+    assert abs(audio.size / SAMPLE_RATE - (0.2 + 0.15)) < 0.01
+
+
+# --------------------------------------------------------------------------- moteur expressif (VoxCPM2)
+@pytest.mark.parametrize("raw, clean", [
+    ("(blabla) salut", "blabla, salut"), ("salut (mdr) toi", "salut, mdr, toi"), ("bravo (lol) !", "bravo, lol!"),
+    ("{ni3}", "ni3"), ("3,5 euros", "3,5 euros"), ("()", ""), ("Ça va ? (non)", "Ça va ? non"),
+])
+def test_chat_cannot_give_instructions(raw, clean):
+    """VoxCPM2 prend une parenthèse en tête pour une consigne : celles du chat sont lues."""
+    from saumon_tts.expressive import clean_text
+
+    out = clean_text(raw)
+    assert out.replace(" ", "") == clean.replace(" ", "") and not set(out) & set("(){}")
+
+
+def test_generate_gives_the_instruction_first():
+    import torch
+
+    from saumon_tts.expressive import ExpressiveModel, VoiceCond
+
+    seen = {}
+
+    class Tts:
+        text_tokenizer = staticmethod(str.split)
+
+        def generate_with_prompt_cache(self, **kw):
+            seen.update(kw)
+            return torch.zeros(1, 480), None, None
+
+    model = ExpressiveModel.__new__(ExpressiveModel)
+    model.tts = Tts()
+    wav = model.generate("(calme) salut", VoiceCond("ref"), "en colère")
+    assert seen["target_text"].startswith("(en colère)calme") and wav.shape == (480,)
+    assert seen["prompt_cache"] == {"ref_audio_feat": "ref", "mode": "reference"}
+    assert seen["retry_badcase_ratio_threshold"] > 6  # texte court : pas d'essais pour rien
+    model.generate("mot " * 30, VoiceCond("ref"))
+    assert seen["retry_badcase_ratio_threshold"] == 6
+    seen.clear()
+    assert model.generate("()", VoiceCond("ref"), "en colère").size == 0 and not seen
+
+
+def test_old_model_removed_after_loading(tmp_path, monkeypatch):
+    from saumon_tts import expressive
+    from saumon_tts.engine import TTSEngine
+
+    old = tmp_path / "chatterbox"
+    old.mkdir()
+    (old / "ve.pt").write_text("x")
+    monkeypatch.setattr(engine_mod, "OLD_MODEL_DIR", old)
+    monkeypatch.setattr(engine_mod, "ensure_model_downloaded", lambda: tmp_path)
+
+    def broken(*a):
+        raise RuntimeError("modèle illisible")
+
+    monkeypatch.setattr(expressive, "ExpressiveModel", broken)
+    with pytest.raises(RuntimeError):
+        TTSEngine("cpu").load(["expressif"])
+    assert old.exists()  # le nouveau n'a pas marché : on ne touche à rien
+    monkeypatch.setattr(expressive, "ExpressiveModel", lambda d, dev: object())
+    TTSEngine("cpu").load(["expressif"])
+    assert not old.exists()
+
+
+def test_intel_gpu_keeps_classic_on_gpu(tmp_path, monkeypatch):
+    from saumon_tts import expressive
+    from saumon_tts.engine import TTSEngine
+
+    created = []
+    monkeypatch.setattr(engine_mod, "OLD_MODEL_DIR", tmp_path / "absent")
+    monkeypatch.setattr(engine_mod, "ensure_model_downloaded", lambda: tmp_path)
+    monkeypatch.setattr(expressive, "ExpressiveModel", lambda d, dev: created.append(dev) or object())
+    eng = TTSEngine("xpu")
+    eng.device, eng._device_ready = "xpu", True
+    eng.load(["expressif"])
+    assert created == ["cpu"] and eng.device == "xpu"
+
+
+@pytest.mark.parametrize("free_gb, kept", [(3, False), (12, True)])
+def test_other_engine_unloaded_when_gpu_is_small(monkeypatch, fake_model, fake_classic, free_gb, kept):
+    import torch
+
+    from saumon_tts.engine import TTSEngine
+
+    monkeypatch.setattr(torch.cuda, "mem_get_info", lambda: (free_gb * 2**30, 16 * 2**30))
+    monkeypatch.setattr(torch.cuda, "empty_cache", lambda: None)
+    eng = TTSEngine("cuda")
+    eng.device, eng._device_ready = "cuda", True
+    eng._classic = fake_classic
+    eng._make_room("expressif")
+    assert (eng._classic is fake_classic) is kept

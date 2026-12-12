@@ -1,6 +1,6 @@
 """Moteur TTS : clonage de voix en local, avec deux moteurs au choix voix par voix.
 
-- « expressif » : Chatterbox Multilingual V3 (licence MIT), copie les intonations ;
+- « expressif » : VoxCPM2 (licence Apache 2.0), émotions jouées à la demande ;
 - « classique » : XTTS-v2 (Coqui), le moteur des versions 0.1 à 0.2, parfois plus fidèle
   au timbre (voix de dessin animé...). Chargé seulement si une voix l'utilise.
 
@@ -11,9 +11,9 @@ explicitement ((robot), (demon), (helium), (radio), (echo)) modifient le son.
 
 from __future__ import annotations
 
+import gc
 import logging
 import os
-import random
 import re
 import threading
 from pathlib import Path
@@ -21,16 +21,20 @@ from pathlib import Path
 import numpy as np
 
 from . import accel, sounds, styles as styles_mod
-from .expressive import MODEL_FILES, REPO_ID, REQUIRED_FILES, SR, model_language
+from .classic import COND_SECONDS
+from .classic import SR as CLASSIC_SR
+from .expressive import DEVICES as EXPRESSIVE_DEVICES
+from .expressive import MODEL_FILES, OUTPUT_SR, REPO_ID, REQUIRED_FILES, SR, model_language
 from .i18n import tr
 from .paths import ASSETS_DIR, MODELS_DIR
-from .voices import ENGINE_CLASSIC, ENGINE_EXPRESSIVE, Voice
+from .voices import ENGINE_CLASSIC, ENGINE_EXPRESSIVE, Voice, remove_tree
 
 log = logging.getLogger(__name__)
 
-SAMPLE_RATE = SR
-LICENSE_URL = "https://github.com/resemble-ai/chatterbox/blob/master/LICENSE"
-CACHE_VERSION = 2  # 1 = XTTS (latents.pt), 2 = Chatterbox (voix.pt)
+SAMPLE_RATE = OUTPUT_SR  # son produit par l'appli (le classique, à 24 kHz, est converti)
+CACHE_VERSION = 3  # 1 = XTTS (latents.pt), 2 = Chatterbox, 3 = VoxCPM2 (voix.pt)
+# Mémoire graphique à avoir de libre avant de charger un moteur (Go).
+VRAM_NEEDED = {ENGINE_EXPRESSIVE: 7.0, ENGINE_CLASSIC: 2.5}
 EMOTIONS_DIR = ASSETS_DIR / "emotions"
 
 _SENTENCE_RE = re.compile(r"(?<=[.!?…])\s+")
@@ -59,17 +63,18 @@ def split_text(text: str, limit: int = 250) -> list[str]:
     return [c for c in chunks if c]
 
 
-MODEL_DIR = MODELS_DIR / "chatterbox"
+MODEL_DIR = MODELS_DIR / "voxcpm2"
+OLD_MODEL_DIR = MODELS_DIR / "chatterbox"  # ancien moteur expressif (0.3.0)
 
 
 def ensure_model_downloaded() -> Path:
-    """Télécharge le modèle (~3,2 Go) dans data/models/chatterbox s'il n'y est pas déjà."""
+    """Télécharge le modèle (~5 Go) dans data/models/voxcpm2 s'il n'y est pas déjà."""
     if all((MODEL_DIR / f).exists() for f in REQUIRED_FILES):
         return MODEL_DIR
     from huggingface_hub import snapshot_download
 
     try:
-        log.info("Téléchargement du modèle depuis huggingface.co/%s (~3,2 Go)...", REPO_ID)
+        log.info("Téléchargement du modèle depuis huggingface.co/%s (~5 Go)...", REPO_ID)
         snapshot_download(REPO_ID, local_dir=str(MODEL_DIR), token=False, allow_patterns=list(MODEL_FILES))
     except Exception as exc:
         log.warning("Échec du téléchargement : %s", exc)
@@ -80,9 +85,18 @@ def ensure_model_downloaded() -> Path:
     return MODEL_DIR
 
 
+def remove_old_model() -> None:
+    """Le modèle de l'ancien moteur expressif (~3 Go) ne sert plus, une fois le nouveau chargé."""
+    if OLD_MODEL_DIR.is_dir():
+        if remove_tree(OLD_MODEL_DIR):
+            log.info("Ancien modèle expressif supprimé : %s", OLD_MODEL_DIR)
+        else:
+            log.warning("Ancien modèle expressif non supprimé : %s", OLD_MODEL_DIR)
+
+
 def bundled_emotion_file(prompt: str, gender: str, folder: str = "") -> Path | None:
     """Extrait d'acteur fourni avec l'appli pour une émotion (voix d'homme « m » ou de femme « f »).
-    folder="neutral" : le même acteur qui parle normalement (nécessaire au guidage)."""
+    folder="neutral" : le même acteur qui parle normalement (le moteur classique compare les deux)."""
     base = EMOTIONS_DIR / folder if folder else EMOTIONS_DIR
     for g in (gender, "f" if gender == "m" else "m"):
         for ext in ("ogg", "flac", "wav"):
@@ -90,6 +104,15 @@ def bundled_emotion_file(prompt: str, gender: str, folder: str = "") -> Path | N
             if p.exists():
                 return p
     return None
+
+
+def upsample(audio: np.ndarray) -> np.ndarray:
+    """Son du moteur classique (24 kHz) -> SAMPLE_RATE."""
+    if audio.size < 2:
+        return audio
+    import librosa
+
+    return librosa.resample(audio, orig_sr=CLASSIC_SR, target_sr=SAMPLE_RATE).astype(np.float32)
 
 
 def time_stretch(audio: np.ndarray, speed: float) -> np.ndarray:
@@ -110,7 +133,6 @@ class TTSEngine:
         self._lock = threading.RLock()
         self._voices: dict[str, tuple[object, list[str]]] = {}
         self._guides: dict[str, tuple[object, list[str]]] = {}
-        self._rng = random.Random()
         self._classic = None  # moteur classique (XTTS), chargé à la demande
         self._classic_latents: dict[str, tuple[object, list[str]]] = {}
         self._pitches: dict[str, tuple[float, list[str]]] = {}
@@ -139,6 +161,7 @@ class TTSEngine:
         # téléchargement (erreur 401) : les modèles sont publics, on n'en envoie aucun.
         os.environ["HF_HUB_DISABLE_IMPLICIT_TOKEN"] = "1"
         accel.prepare_environment()
+        accel.keep_full_speed()
         import torch
 
         self.device = accel.pick_device(torch, self.requested_device)
@@ -155,20 +178,47 @@ class TTSEngine:
                     self._load_expressive()
             return self.device
 
+    def _make_room(self, engine: str) -> None:
+        """Carte graphique trop petite pour les deux moteurs : on décharge l'autre (il sera
+        rechargé si une voix en a besoin)."""
+        other = self._classic if engine == ENGINE_EXPRESSIVE else self._model
+        if self.device != "cuda" or other is None:
+            return
+        import torch
+
+        free = torch.cuda.mem_get_info()[0] / 2**30
+        if free >= VRAM_NEEDED[engine]:
+            return
+        log.info("Mémoire graphique juste (%.1f Go libres) : l'autre moteur est déchargé.", free)
+        if engine == ENGINE_EXPRESSIVE:
+            self._classic = None
+            self._classic_latents.clear()
+        else:
+            self._model = None
+        del other
+        gc.collect()
+        torch.cuda.empty_cache()
+
     def _load_expressive(self):
         if self._model is not None:
             return self._model
         self._prepare_device()
+        self._make_room(ENGINE_EXPRESSIVE)
         import torch
 
         from .expressive import ExpressiveModel
 
         model_dir = ensure_model_downloaded()
-        log.info("Chargement du moteur expressif sur %s...", self.device_label)
+        device = self.device
+        if device not in EXPRESSIVE_DEVICES:  # le moteur classique, lui, reste sur le GPU
+            log.warning("Le moteur expressif ne sait pas utiliser %s : il tourne sur le processeur.",
+                        self.device_label)
+            device = "cpu"
+        log.info("Chargement du moteur expressif sur %s...", accel.describe(torch, device))
         try:
-            self._model = ExpressiveModel(model_dir, self.device)
+            self._model = ExpressiveModel(model_dir, device)
         except Exception as exc:
-            if self.device == "cpu":
+            if device == "cpu":
                 raise
             log.warning("Le GPU refuse le modèle (%s) : passage sur le processeur.", exc)
             self.device, self.device_label = "cpu", accel.describe(torch, "cpu")
@@ -176,6 +226,7 @@ class TTSEngine:
             if self._classic is not None:
                 self._classic = self._classic.to("cpu")
         log.info("Moteur expressif chargé.")
+        remove_old_model()
         return self._model
 
     # ------------------------------------------------------------------ voix
@@ -199,7 +250,7 @@ class TTSEngine:
             try:
                 data = torch.load(path, map_location="cpu", weights_only=False)
                 if data.get("version") == CACHE_VERSION and data.get("samples") == voice.samples:
-                    cond = VoiceCond.from_state(data["state"]).to(self.device)
+                    cond = VoiceCond.from_state(data["state"])
                     self._voices[key] = (cond, list(voice.samples))
                     return cond
             except Exception as exc:  # cache corrompu : on recalcule
@@ -210,40 +261,23 @@ class TTSEngine:
         self._voices[key] = (cond, list(voice.samples))
         return cond
 
-    def _actor_guide(self, key: str, emotion_files: list[str], neutral_files: list[str] | None, cond):
-        """Guide d'émotion (ému + neutre de la même personne), en mémoire tant que les fichiers
-        ne changent pas. Sans neutre (extrait propre à la voix), le neutre est la voix elle-même."""
-        names = [str(f) for f in emotion_files] + ["|"] + [str(f) for f in neutral_files or []]
-        cached = self._guides.get(key)
-        if cached is not None and cached[1] == names:
-            return cached[0]
-        emo = np.concatenate(self._load_samples([str(f) for f in emotion_files]))
-        if neutral_files:
-            neutral = np.concatenate(self._load_samples([str(f) for f in neutral_files]))
-            guide = self._model.actor_cond(emo, neutral)
-        else:
-            guide = (self._model.prompt_tokens(emo), cond.speaker,
-                     cond.prompts[0] if cond.prompts else None, cond.speaker)
-        self._guides[key] = (guide, names)
-        return guide
-
-    def _emotion_guide(self, voice: Voice, cond, keys) -> tuple[object, str]:
-        """Extrait-guide de la première émotion demandée : celui que le streamer a fourni
-        pour cette voix, sinon celui d'un acteur (même genre de voix) fourni avec l'appli.
-        Retourne (jetons ou None, origine : « voice », « asset » ou « »)."""
+    def _emotion_cond(self, voice: Voice, cond, keys):
+        """Référence de la voix pour cette émotion : l'extrait fourni par le streamer où la
+        voix la joue elle-même, sinon la référence habituelle."""
         for style in styles_mod.get_styles(keys):
             if not style.emotion:
                 continue
             own = voice.style_samples(style.key)
-            if own:
-                return self._actor_guide(f"{voice.folder}#{style.key}", own, None, cond), "voice"
-            gender = "m" if 0 < float(getattr(cond, "pitch", 0.0)) < 165 else "f"
-            asset = bundled_emotion_file(style.prompt or style.key, gender)
-            neutral = bundled_emotion_file(style.prompt or style.key, asset.stem[-1], "neutral") if asset else None
-            if asset is not None and neutral is not None:
-                return self._actor_guide(f"asset#{asset.name}", [asset], [neutral], cond), "asset"
-            return None, ""
-        return None, ""
+            if not own:
+                continue
+            key = f"{voice.folder}#{style.key}"
+            cached = self._guides.get(key)
+            if cached is None or cached[1] != own:
+                emotion = np.concatenate(self._load_samples(own))
+                cached = (self._model.emotion_voice(emotion, self._load_samples(voice.sample_paths)), own)
+                self._guides[key] = cached
+            return cached[0]
+        return cond
 
     # ------------------------------------------------------------------ moteur classique
     def load_classic(self):
@@ -252,6 +286,7 @@ class TTSEngine:
             if self._classic is not None:
                 return self._classic
             self._prepare_device()
+            self._make_room(ENGINE_CLASSIC)
             from . import classic
 
             model_dir = classic.ensure_model_downloaded()
@@ -281,7 +316,8 @@ class TTSEngine:
         if cache is not None and cache.exists():
             try:
                 data = torch.load(cache, map_location="cpu", weights_only=False)
-                if data.get("samples") == names and "spk" in data:
+                if (data.get("samples") == names and "spk" in data
+                        and data.get("seconds") == COND_SECONDS):  # sinon : calculé sur 30 s avant la 0.3.1
                     lat = (data["gpt"].to(self.device), data["spk"].to(self.device))
             except Exception as exc:
                 log.warning("Cache de voix ignoré (%s)", exc)
@@ -289,7 +325,7 @@ class TTSEngine:
             gpt, spk = self._classic.latents(paths)
             lat = (gpt, spk)
             if cache is not None:
-                torch.save({"samples": names, "gpt": gpt.cpu(), "spk": spk.cpu()}, cache)
+                torch.save({"samples": names, "seconds": COND_SECONDS, "gpt": gpt.cpu(), "spk": spk.cpu()}, cache)
         self._classic_latents[key] = (lat, names)
         return lat
 
@@ -348,9 +384,6 @@ class TTSEngine:
             self._classic = self._classic.to("cpu")
             self._classic_latents = {k: (tuple(t.cpu() for t in lat), n)
                                      for k, (lat, n) in self._classic_latents.items()}
-        self._voices = {k: (c.to("cpu"), s) for k, (c, s) in self._voices.items()}
-        self._guides = {k: (tuple(x.cpu() if hasattr(x, "cpu") else x for x in g), n)
-                        for k, (g, n) in self._guides.items()}
         self.device, self.device_label = "cpu", accel.describe(None, "cpu")
         if self.on_device_change:
             self.on_device_change(self.device_label)
@@ -384,19 +417,19 @@ class TTSEngine:
     # ------------------------------------------------------------------ synthèse
     def synthesize(
         self, text: str, voice: Voice, speed: float = 1.0, temperature: float = 0.8,
-        styles: list[str] | None = None, get_voice=None, expressiveness: float = 0.5,
+        styles: list[str] | None = None, get_voice=None,
     ) -> np.ndarray:
-        """Retourne un signal float32 mono à 24 kHz.
+        """Retourne un signal float32 mono à 48 kHz (SAMPLE_RATE).
 
         text peut contenir des balises : « (fear) j'ai peur (fart) (vox:bob) (lang:en) hello ».
         styles : variations appliquées dès le début du texte. get_voice(nom) -> Voice | None
         sert aux balises (vox:...) ; une voix introuvable laisse la voix du message.
-        expressiveness : intensité du jeu de la voix normale (0,25 calme .. 1 très vivant).
+        temperature : moteur classique seulement.
         """
         segs = styles_mod.segments(text, styles or [])
         with self._lock:
             pieces = self._with_cpu_fallback(
-                lambda: self._synthesize(segs, voice, temperature, expressiveness, get_voice)
+                lambda: self._synthesize(segs, voice, temperature, get_voice)
             )
         # Vitesse et effets sonores hors du verrou : la synthèse suivante peut commencer.
         out = []
@@ -410,7 +443,7 @@ class TTSEngine:
         return np.concatenate(out).astype(np.float32)
 
     def _synthesize(
-        self, segs, voice: Voice, temperature: float, expressiveness: float, get_voice=None
+        self, segs, voice: Voice, temperature: float, get_voice=None
     ) -> list[tuple[np.ndarray, tuple[str, ...]]]:
         """Synthèse brute. Les morceaux consécutifs de mêmes variations sont regroupés, pour
         que les effets (écho...) s'appliquent d'un seul tenant."""
@@ -445,23 +478,15 @@ class TTSEngine:
             if self.uses_classic(v):
                 gpt, spk = self._classic_voice(v)  # en cache après la première fois
                 gpt = self._classic_emotion(v, keys, gpt, self._classic_pitch(v))
-                params = styles_mod.generation_params(temperature, expressiveness, keys, "")
+                temp = styles_mod.classic_temperature(temperature)
                 for chunk in split_text(text, 220):
-                    wav = self._classic.speak(chunk, lang, gpt, spk, temperature=params["temperature"])
-                    parts.extend([np.asarray(wav, dtype=np.float32), silence])
+                    wav = self._classic.speak(chunk, lang, gpt, spk, temperature=temp)
+                    parts.extend([upsample(np.asarray(wav, dtype=np.float32)), silence])
                 continue
             self._load_expressive()
-            cond = self._get_cond(v)  # en cache après la première fois
-            guide, origin = self._emotion_guide(v, cond, keys)
-            params = styles_mod.generation_params(temperature, expressiveness, keys, origin)
-            guidance, variant = params.pop("guidance"), params.pop("variant")
+            cond = self._emotion_cond(v, self._get_cond(v), keys)  # en cache après la première fois
+            instruction = styles_mod.instruction(keys, model_language(lang))
             for chunk in split_text(text):
-                if guide is not None and guide[2] is not None and guidance > 0:
-                    wav = self._model.generate_guided(
-                        chunk, model_language(lang), cond, guide, variant=variant, guidance=guidance,
-                        rng=self._rng, **params
-                    )
-                else:
-                    wav = self._model.generate(chunk, model_language(lang), cond, rng=self._rng, **params)
+                wav = self._model.generate(chunk, cond, instruction)
                 parts.extend([np.asarray(wav, dtype=np.float32), silence])
         return [(np.concatenate(p), k) for p, k in groups if p]

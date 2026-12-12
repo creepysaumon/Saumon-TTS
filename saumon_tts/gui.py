@@ -69,9 +69,9 @@ ENGINE_LABELS = {
 ENGINE_SHORT = {ENGINE_CLASSIC: "Classique", ENGINE_EXPRESSIVE: "Expressif"}
 ENGINE_HELP = (
     "Le moteur se choisit voix par voix et se change à tout moment avec « Changer de moteur ». "
-    "Classique (conseillé) : ressemblance au timbre la plus fidèle, 17 langues (les autres sont "
-    "lues en anglais). Expressif : copie mieux les intonations des extraits et joue les émotions "
-    "plus fort, mais certaines voix ressemblent moins."
+    "Classique : plus léger, 17 langues (les autres sont lues en anglais), usage non commercial. "
+    "Expressif (VoxCPM2) : joue les émotions avec le timbre de la voix, 23 langues, mais demande "
+    "une carte graphique avec 8 Go de mémoire ou plus."
 )
 
 
@@ -249,7 +249,7 @@ class EmotionSamplesDialog(QDialog):
             "Pour qu'une émotion sonne vraiment naturelle, ajoute un extrait de 6 à 15 s "
             "où cette même voix la joue (crier de colère, chuchoter, trembler de peur...). "
             "Le modèle jouera l'émotion comme dans cet extrait, avec le timbre de la voix. "
-            "Sans extrait, il s'inspire d'un acteur qui joue cette émotion (fourni avec l'appli)."
+            "Sans extrait, il joue l'émotion à sa façon."
         ))
         info.setWordWrap(True)
         add_btn = QPushButton("🎭 " + tr("Ajouter / remplacer l'extrait..."))
@@ -390,7 +390,7 @@ class MainWindow(QMainWindow):
         if any(v.is_classic for v in self.library.list()) and not self.engine.classic_allowed:
             self.ensure_license(ENGINE_CLASSIC)  # voix classiques (créées avant la 0.3)
         if (self.config["model"].get("license_accepted") or engine_mod.MODEL_DIR.exists()
-                or classic_mod.MODEL_DIR.exists()):
+                or engine_mod.OLD_MODEL_DIR.exists() or classic_mod.MODEL_DIR.exists()):
             self.load_model_async()
         if self.config["chat"].get("auto_connect") and any(
                 self.config[p].get("channel") for p in PLATFORMS):
@@ -641,12 +641,6 @@ class MainWindow(QMainWindow):
         self.s_speed.setValue(float(a.get("speed", 1.0)))
         self.s_temp = QDoubleSpinBox(minimum=0.1, maximum=1.5, singleStep=0.05)
         self.s_temp.setValue(float(a.get("temperature", 0.8)))
-        self.s_expr = QDoubleSpinBox(minimum=0.25, maximum=1.0, singleStep=0.05)
-        self.s_expr.setValue(float(a.get("expressiveness", 0.5)))
-        self.s_expr.setToolTip(tr(
-            "À quel point la voix reprend les intonations de ses extraits : "
-            "0,25 posée, 0,5 naturelle, 1 très animée."
-        ))
         self.s_compute = QComboBox()
         for label, key in COMPUTE_CHOICES:
             self.s_compute.addItem(tr(label), key)
@@ -685,8 +679,7 @@ class MainWindow(QMainWindow):
         f2.addRow(tr("Sortie audio"), self.s_device)
         f2.addRow(tr("Volume"), self.s_volume)
         f2.addRow(tr("Vitesse"), self.s_speed)
-        f2.addRow(tr("Intensité des intonations"), self.s_expr)
-        f2.addRow(tr("Expressivité (température)"), self.s_temp)
+        f2.addRow(tr("Expressivité (température, moteur classique)"), self.s_temp)
         f2.addRow(tr("Calcul"), self.s_compute)
 
         g3 = QGroupBox(tr("Mise à jour"))
@@ -738,7 +731,7 @@ class MainWindow(QMainWindow):
 
     # ---------------------------------------------------------------- model
     def ensure_license(self, engine: str = ENGINE_CLASSIC) -> bool:
-        """Le moteur expressif est sous licence MIT ; le classique (XTTS-v2) demande d'accepter
+        """Le moteur expressif est sous licence libre (Apache 2.0) ; le classique (XTTS-v2) demande d'accepter
         sa licence non commerciale une fois. Refusée : ses voix passent par le moteur expressif."""
         if engine != ENGINE_CLASSIC or self.config["model"].get("license_accepted"):
             return True
@@ -1236,7 +1229,6 @@ class MainWindow(QMainWindow):
         a["volume"] = self.s_volume.value() / 100
         a["speed"] = round(self.s_speed.value(), 2)
         a["temperature"] = round(self.s_temp.value(), 2)
-        a["expressiveness"] = round(self.s_expr.value(), 2)
         new_dev = self.s_compute.currentData()
         restart = new_dev != m.get("device", "auto") and self.engine.loaded
         m["device"] = new_dev

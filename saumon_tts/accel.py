@@ -70,3 +70,29 @@ def _safe(fn) -> str:
         return str(fn() or "")
     except Exception:
         return ""
+
+
+def keep_full_speed() -> bool:
+    """Windows bride les programmes en arrière-plan (mode « efficacité ») : pendant un stream,
+    la synthèse devient deux fois plus lente. On demande à ne pas l'être, pour l'appli seule."""
+    import sys
+
+    if sys.platform != "win32":
+        return False
+    import ctypes
+    from ctypes import wintypes
+
+    class PowerThrottling(ctypes.Structure):
+        _fields_ = [("Version", wintypes.ULONG), ("ControlMask", wintypes.ULONG),
+                    ("StateMask", wintypes.ULONG)]
+
+    try:
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+        kernel32.SetProcessInformation.argtypes = [
+            wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+        state = PowerThrottling(1, 1, 0)  # vitesse d'exécution : jamais bridée
+        return bool(kernel32.SetProcessInformation(
+            kernel32.GetCurrentProcess(), 4, ctypes.byref(state), ctypes.sizeof(state)))
+    except (OSError, AttributeError):  # Windows trop ancien
+        return False

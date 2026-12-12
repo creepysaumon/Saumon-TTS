@@ -110,7 +110,8 @@ echo [4/4] Installation des autres dependances...
 rem docopt (moteur classique) n'existe qu'en source : compile sans isolation (limite du Python portable)
 %PIP% install --no-warn-script-location --no-build-isolation docopt==0.6.2 || goto :error
 %PIP% install --no-warn-script-location -r requirements.txt || goto :error
-rem Moteur expressif : sans ses dependances figees (elles casseraient PyTorch)
+rem Moteur expressif : sans ses dependances superflues. L'ancien (Chatterbox, 0.3.0) est retire.
+%PIP% uninstall -y chatterbox-tts s3tokenizer conformer resemble-perth >nul 2>nul
 %PIP% install --no-warn-script-location --no-deps -r requirements-modele.txt || goto :error
 
 echo Creation du raccourci Saumon-TTS...
@@ -118,7 +119,7 @@ echo Creation du raccourci Saumon-TTS...
 
 echo.
 echo Installation terminee. Lance l'application avec le raccourci Saumon-TTS ^(ou lancer.bat^)
-echo ^(les modeles de voix, ~1,8 Go et ~3,2 Go, seront telecharges au premier usage^).
+echo ^(les modeles de voix, ~1,8 Go et ~5 Go, seront telecharges au premier usage^).
 pause
 exit /b 0
 
