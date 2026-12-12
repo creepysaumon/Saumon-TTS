@@ -3,7 +3,7 @@
 Les pets sont de vrais enregistrements : ceux fournis avec le logiciel
 (saumon_tts/assets/sounds/fart/, domaine public CC0, voir CREDITS.md) et ceux que le
 streamer dépose dans data/sounds/fart/. À chaque lecture, un enregistrement est tiré au
-hasard puis transformé (hauteur, vitesse, longueur, superposition...) : jamais deux pareils.
+hasard et à peine retouché (hauteur, longueur), pour rester naturel.
 """
 
 from __future__ import annotations
@@ -172,56 +172,36 @@ def _fade(audio: np.ndarray, sr: int, fade_in: float = 0.004, fade_out: float = 
     return audio
 
 
-def _level(audio: np.ndarray, rng) -> np.ndarray:
-    """Volume homogène d'un enregistrement à l'autre (les plus faibles sont remontés)."""
-    rms = float(np.sqrt(np.mean(audio ** 2))) if audio.size else 0.0
-    if rms <= 0:
+def _level(audio: np.ndarray) -> np.ndarray:
+    """Volume homogène d'un enregistrement à l'autre, sans écrêter ni saturer."""
+    peak = float(np.abs(audio).max()) if audio.size else 0.0
+    if peak <= 0:
         return audio
-    out = audio * (rng.uniform(0.14, 0.2) / rms)
-    peak = float(np.abs(out).max())
-    if peak > 0.95:  # écrête doucement plutôt que de baisser tout le son
-        out = np.tanh(out / peak * 1.6) / np.tanh(1.6) * 0.95
-    return out.astype(np.float32)
+    rms = float(np.sqrt(np.mean(audio ** 2)))
+    gain = min(0.9 / peak, 0.22 / rms)  # pic à 0,9 au plus, et pas plus fort que la voix
+    return (audio * gain).astype(np.float32)
 
 
 def _variant(audio: np.ndarray, sr: int, rng) -> np.ndarray:
-    """Une version transformée au hasard d'un enregistrement."""
-    out = _resample(audio, float(rng.uniform(0.78, 1.3)))
-    # Longueur : parfois on ne garde que le début (le pet est coupé net ou s'essouffle).
-    if out.size > 0.5 * sr and rng.random() < 0.45:
-        keep = int(out.size * rng.uniform(0.45, 0.9))
-        out = _fade(out[:keep], sr, fade_out=rng.uniform(0.03, 0.15))
-    # Parfois il repart : un petit morceau répété à la fin (« prrt-prrt »).
-    if out.size > 0.3 * sr and rng.random() < 0.2:
-        piece = int(rng.uniform(0.08, 0.25) * sr)
-        start = int(rng.uniform(0, max(1, out.size - piece)))
-        tail = _fade(_resample(out[start:start + piece], float(rng.uniform(0.9, 1.15))), sr)
-        out = np.concatenate([out, np.zeros(int(rng.uniform(0.02, 0.1) * sr), np.float32), tail])
-    # Couleur : plus étouffé (« dans le canapé ») ou plus brillant.
-    if rng.random() < 0.35:
-        from scipy.signal import butter, sosfilt
-
-        sos = butter(2, rng.uniform(600, 2500), btype="lowpass", fs=sr, output="sos")
-        out = sosfilt(sos, out).astype(np.float32)
+    """Une version légèrement transformée d'un enregistrement : reste naturelle."""
+    out = _resample(audio, float(rng.uniform(0.93, 1.07)))  # à peine plus grave ou aigu
+    if out.size > 1.2 * sr and rng.random() < 0.3:  # parfois un peu raccourci, avec une fin douce
+        keep = int(out.size * rng.uniform(0.65, 0.9))
+        out = _fade(out[:keep], sr, fade_out=0.12)
     return _fade(out, sr)
 
 
 def fart(sr: int = 24000, rng: np.random.Generator | None = None) -> np.ndarray:
-    """Un vrai pet, transformé au hasard : jamais deux pareils."""
+    """Un vrai pet tiré au hasard, à peine transformé : jamais deux pareils, toujours naturel."""
     rng = rng or np.random.default_rng()
     samples = [a for a in (_load(p, sr) for p in sample_files("fart")) if a is not None and a.size > 0]
     if not samples:
         return synth_fart(sr, rng)
     out = _variant(samples[int(rng.integers(len(samples)))], sr, rng)
-    r = rng.random()
-    if r < 0.15 and len(samples) > 1:  # deux pets d'affilée
+    if len(samples) > 1 and rng.random() < 0.1:  # de temps en temps, deux d'affilée
         second = _variant(samples[int(rng.integers(len(samples)))], sr, rng)
-        out = np.concatenate([out, np.zeros(int(rng.uniform(0.05, 0.3) * sr), np.float32), second])
-    elif r < 0.25 and len(samples) > 1:  # deux pets en même temps (plus gras)
-        second = _variant(samples[int(rng.integers(len(samples)))], sr, rng) * rng.uniform(0.4, 0.8)
-        n = max(out.size, second.size)
-        out = np.pad(out, (0, n - out.size)) + np.pad(second, (0, n - second.size))
-    return _level(out, rng)
+        out = np.concatenate([out, np.zeros(int(rng.uniform(0.15, 0.4) * sr), np.float32), second])
+    return _level(out)
 
 
 GENERATORS = {"fart": fart}

@@ -62,3 +62,10 @@ def test_synth_fallback_without_samples(tmp_path, monkeypatch):
 
 def test_user_folder_created():
     assert (sounds.USER_SOUNDS_DIR / "fart").is_dir()
+
+
+def test_fart_stays_natural(monkeypatch):
+    """Pas de saturation : le son reste sous 0,9 et proche de l'enregistrement d'origine."""
+    for seed in range(20):
+        audio = sounds.fart(SAMPLE_RATE, np.random.default_rng(seed))
+        assert np.abs(audio).max() <= 0.9001

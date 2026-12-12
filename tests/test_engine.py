@@ -285,3 +285,14 @@ def test_voice_and_language_switch(engine, fake_model, voice, library, audio_fac
 def test_voice_switch_without_resolver_keeps_voice(engine, fake_model, voice):
     engine.synthesize("(vox:Bob) salut", voice)
     assert fake_model.inference_calls[0]["language"] == "fr"
+
+
+def test_emotions_not_applied_to_farts(engine, fake_model, voice, monkeypatch):
+    from saumon_tts import styles as styles_mod
+
+    seen = []
+    real = styles_mod.apply_effects
+    monkeypatch.setattr(styles_mod, "apply_effects",
+                        lambda audio, sr, keys, ws=None: seen.append(tuple(keys)) or real(audio, sr, keys, ws))
+    engine.synthesize("(angry) (echo) grr (fart) encore", voice)
+    assert seen == [("angry", "echo"), ("echo",), ("angry", "echo")]

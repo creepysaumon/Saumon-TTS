@@ -277,8 +277,13 @@ class TTSEngine:
         silence = np.zeros(int(SAMPLE_RATE * 0.15), dtype=np.float32)
         groups: list[tuple[list[np.ndarray], tuple[str, ...], set[str]]] = []
         for seg in segs:
-            if not groups or groups[-1][1] != seg.styles:
-                groups.append(([], seg.styles, set()))
+            # Les émotions (pitch, saturation, tremblement...) ne s'appliquent qu'à la voix :
+            # un vrai pet passé dedans sonne faux. Les effets (écho, radio...) restent.
+            keys_for = seg.styles
+            if seg.kind == "sound":
+                keys_for = tuple(k for k in seg.styles if not styles_mod.STYLES[k].emotion)
+            if not groups or groups[-1][1] != keys_for:
+                groups.append(([], keys_for, set()))
             parts, keys, with_sample = groups[-1]
             if seg.kind == "sound":
                 parts.extend([sounds.make_sound(seg.value, SAMPLE_RATE), silence])
