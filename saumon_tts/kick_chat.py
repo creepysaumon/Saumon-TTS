@@ -16,6 +16,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import urllib.error
 import uuid
 
@@ -163,12 +164,17 @@ class KickChatClient(ChatClientBase):
             if token:
                 connect["token"] = token
             ws.send(json.dumps({"id": 1, "connect": connect}))
-            ws.settimeout(90)  # le serveur envoie un ping "{}" toutes les ~25 s
+            # Attentes courtes : sous Windows, abort() ne réveille pas toujours une lecture en cours.
+            ws.settimeout(1)
+            last = time.monotonic()
             while not self._stop.is_set():
                 try:
                     raw = ws.recv()
                 except websocket.WebSocketTimeoutException as exc:
-                    raise ConnectionError("Kick ne répond plus") from exc
+                    if time.monotonic() - last > 90:  # ping "{}" du serveur toutes les ~25 s
+                        raise ConnectionError("Kick ne répond plus") from exc
+                    continue
+                last = time.monotonic()
                 if not raw:
                     raise ConnectionError("connexion fermée par Kick")
                 for line in raw.splitlines():  # plusieurs réponses par trame possible
@@ -177,7 +183,7 @@ class KickChatClient(ChatClientBase):
         finally:
             self._ws = None
             try:
-                ws.close()
+                ws.close(timeout=1)  # stop() n'attend le thread que 3 s
             except Exception:
                 pass
 
