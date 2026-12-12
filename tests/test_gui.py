@@ -882,3 +882,88 @@ def test_real_clients_report_their_state(qapp):
     c = Offline("x", lambda m: None, lambda t: seen.append(c.state))
     c._run()
     assert seen[:2] == [gui_mod.CONNECTING, gui_mod.WAITING]
+
+
+# --------------------------------------------------------------------------- nettoyage des extraits
+def _old_voice(tmp_path, noisy_audio, name="Saumon"):
+    """Voix créée par une version d'avant la 0.3.2."""
+    v = VoiceLibrary(tmp_path / "voices").create(name, [str(noisy_audio(f"{name}.wav"))], "fr", consent=True)
+    data = json.loads((v.folder / "meta.json").read_text(encoding="utf-8"))
+    del data["cleaned"]
+    (v.folder / "meta.json").write_text(json.dumps(data), encoding="utf-8")
+    return v
+
+
+def test_old_voices_cleaned_at_first_launch_only(window_factory, qapp, tmp_path, noisy_audio, dialogs,
+                                                 fake_classic, fake_separator, caplog):
+    caplog.set_level(logging.INFO)
+    for name in ("Ana", "Bob"):
+        _old_voice(tmp_path, noisy_audio, name)
+    w = window_factory()
+    assert pump(qapp, lambda: w.library.to_clean() == [] and w.voice_busy.text() == ""
+                and len(fake_classic.latent_calls) >= 2)
+    assert all(v.cleaned and v.has_originals() for v in w.library.list())
+    assert all(v.latents_path.exists() for v in w.library.list())  # réanalysées toutes seules
+    assert "Extraits de « Ana » nettoyés" in w.log_view.toPlainText()
+    assert not dialogs and w.cleaner._separator is None  # mémoire rendue
+    fake_separator.made = []
+    w2 = window_factory()
+    pump(qapp, lambda: False, timeout=0.3)
+    assert fake_separator.made == [] and w2.voice_busy.text() == ""
+
+
+def test_failed_automatic_cleaning_is_silent_and_voice_still_works(
+        window_factory, qapp, tmp_path, noisy_audio, dialogs, fake_separator, fake_sd):
+    _old_voice(tmp_path, noisy_audio)
+    fake_separator.broken = {"cpu", "cuda", "mps", "xpu"}
+    w = window_factory()
+    assert pump(qapp, lambda: "extraits d'origine gardés" in w.log_view.toPlainText())
+    assert not dialogs and w.library.to_clean() == ["Saumon"]
+    w.test_voice.setCurrentText("Saumon")
+    w.test_text.setPlainText("toujours là")
+    w.test_speak()
+    assert pump(qapp, lambda: len(fake_sd.played) == 1)
+
+
+def test_clean_and_restore_buttons(window_factory, qapp, noisy_audio, dialogs):
+    w = window_factory()
+    assert not w.clean_btn.isEnabled() and not w.restore_btn.isEnabled()
+    v = w.library.create("Saumon", [str(noisy_audio())], "fr", consent=True)
+    w._refresh_voices()
+    w.voice_table.selectRow(0)
+    assert w.clean_btn.isEnabled() and not w.restore_btn.isEnabled()
+    w.clean_btn.click()
+    assert pump(qapp, lambda: w.restore_btn.isEnabled() and w.voice_busy.text() == "")
+    assert v.has_originals()
+    w.restore_btn.click()
+    assert pump(qapp, lambda: not w.restore_btn.isEnabled() and w.voice_busy.text() == "")
+    assert not v.has_originals() and not dialogs
+
+
+def test_clean_button_reports_failure(window_factory, qapp, noisy_audio, dialogs, fake_separator):
+    w = window_factory()
+    w.library.create("Saumon", [str(noisy_audio())], "fr", consent=True)
+    w._refresh_voices()
+    w.voice_table.selectRow(0)
+    fake_separator.broken = {"cpu", "cuda", "mps", "xpu"}
+    w.clean_btn.click()
+    assert pump(qapp, lambda: any(title == "Nettoyage impossible" for _, title, _ in dialogs))
+
+
+@pytest.mark.parametrize("checked", [True, False])
+def test_new_voice_clean_checkbox(window_factory, qapp, noisy_audio, monkeypatch, checked):
+    w = window_factory()
+    path = str(noisy_audio())
+
+    def fill(dlg):
+        assert dlg.clean.isChecked()  # coché par défaut
+        dlg.clean.setChecked(checked)
+        dlg.name.setText("Saumon")
+        dlg.add_paths([path])
+        return QDialog.Accepted
+
+    monkeypatch.setattr(gui_mod.NewVoiceDialog, "exec", fill)
+    w.new_voice()
+    assert pump(qapp, lambda: w.voice_table.rowCount() == 1)
+    voice = w.library.get("Saumon")
+    assert voice.cleaned is checked and voice.has_originals() is checked

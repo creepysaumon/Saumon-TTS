@@ -285,5 +285,16 @@
  "Classique : le plus fidèle à la voix": "Classic: most faithful to the voice",
  "Expressif : intonations et émotions plus marquées": "Expressive: stronger intonation and emotions",
  "Classique": "Classic",
- "Expressif": "Expressive"
+ "Expressif": "Expressive",
+ "Nettoyage des extraits en attente...": "Waiting to clean the clips...",
+ "Nettoyage des extraits de « {name} » ({index}/{count})...": "Cleaning the clips of \"{name}\" ({index}/{count})...",
+ "Extraits de « {name} » nettoyés": "Clips of \"{name}\" cleaned",
+ "Extraits de « {name} » déjà propres : rien à retirer": "Clips of \"{name}\" already clean: nothing to remove",
+ "Nettoyer les extraits": "Clean the clips",
+ "Remettre les originaux": "Restore the originals",
+ "Nettoyage impossible": "Cleaning failed",
+ "Extraits d'origine de « {name} » remis": "Original clips of \"{name}\" restored",
+ "Nettoyage impossible : {error}": "Cleaning failed: {error}",
+ "Nettoyer les extraits (retirer la musique et le bruit de fond)": "Clean the clips (remove music and background noise)",
+ "Garde seulement la voix. Un extrait déjà propre n'est pas modifié, et l'original est toujours conservé : « Remettre les originaux » annule le nettoyage.": "Keeps only the voice. A clip that is already clean is left unchanged, and the original is always kept: \"Restore the originals\" undoes the cleaning."
 }

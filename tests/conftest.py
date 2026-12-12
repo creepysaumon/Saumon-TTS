@@ -224,3 +224,43 @@ def voice(library, audio_factory):
 def classic_voice(library, audio_factory):
     """Voix sur le moteur classique (celui par défaut)."""
     return library.create("Gadget", [str(audio_factory("gadget.mp3"))], "fr", consent=True)
+
+
+# --------------------------------------------------------------------------- séparateur simulé
+class FakeSeparator:
+    """Imite separator.Separator : la « musique » est tout ce qui dépasse 1 kHz."""
+
+    made: list[str] = []       # périphériques demandés
+    broken: set[str] = set()   # périphériques où la séparation échoue
+
+    def __init__(self, device):
+        self.device = device
+        FakeSeparator.made.append(device)
+
+    def voice(self, audio, sr):
+        if self.device in FakeSeparator.broken:
+            raise RuntimeError("séparation impossible")
+        spec = np.fft.rfft(audio)
+        spec[np.fft.rfftfreq(audio.size, 1 / sr) > 1000] = 0
+        return np.fft.irfft(spec, audio.size).astype(np.float32)
+
+
+@pytest.fixture(autouse=True)
+def fake_separator(monkeypatch):
+    """Aucun test ne télécharge ni ne charge le vrai séparateur."""
+    module = types.ModuleType("saumon_tts.separator")
+    module.Separator = FakeSeparator
+    monkeypatch.setitem(sys.modules, "saumon_tts.separator", module)
+    FakeSeparator.made, FakeSeparator.broken = [], set()
+    return FakeSeparator
+
+
+@pytest.fixture
+def noisy_audio(tmp_path):
+    """Voix (220 Hz) avec une « musique » (3 kHz) par-dessus."""
+    def factory(name="bruit.wav", seconds=8.0, music=0.2):
+        t = np.arange(int(44100 * seconds)) / 44100
+        sf.write(str(tmp_path / name), (0.3 * np.sin(2 * np.pi * 220 * t)
+                                       + music * np.sin(2 * np.pi * 3000 * t)).astype(np.float32), 44100)
+        return tmp_path / name
+    return factory

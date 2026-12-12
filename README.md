@@ -89,8 +89,14 @@ Ta personnalisation (dossier `config/`) et le modèle (dossier `data/`) sont con
 - Clique sur **Nouvelle voix depuis des mp3...**, donne un nom (ex. `Saumon`), choisis la langue parlée et le moteur (Classique conseillé), ajoute un ou plusieurs extraits, coche la case de consentement.
 - **Changer de moteur** passe la voix sélectionnée sur l'autre moteur, sans rien recréer : compare les deux et garde celui qui ressemble le plus. La colonne *Moteur* indique celui de chaque voix. Chaque modèle se télécharge la première fois qu'une voix l'utilise (~1,8 Go pour le classique, ~5 Go pour l'expressif).
 - Formats acceptés : à peu près tout. Les formats audio (mp3, wav, flac, ogg, opus, m4a, aac, wma, aiff...) et la piste son des vidéos (mp4, mkv, mov, webm, avi...) sont lus grâce à un ffmpeg embarqué : rien à installer. Tu peux aussi glisser-déposer les fichiers dans la fenêtre.
-- Conseils pour une bonne ressemblance : au moins **15 s** de parole claire au total, idéalement 60 s ou plus, une seule personne, sans musique ni bruit de fond. Plusieurs extraits différents aident.
+- Conseils pour une bonne ressemblance : au moins **15 s** de parole claire au total, idéalement 60 s ou plus, une seule personne. Plusieurs extraits différents aident.
 - La première voix créée devient la voix par défaut (modifiable avec **Définir par défaut**).
+
+### Musique et bruit de fond
+- À la création d'une voix et à l'ajout d'un extrait d'émotion, la case **Nettoyer les extraits** (cochée par défaut) garde la voix et retire la musique et le bruit de fond. Un extrait déjà propre n'est pas modifié.
+- **Tes voix existantes sont nettoyées toutes seules**, une seule fois, au premier lancement de la version 0.3.2. Tu peux continuer à t'en servir pendant ce temps.
+- Les extraits d'avant nettoyage sont gardés dans le dossier de la voix. **Remettre les originaux** (onglet *Voix*) annule le nettoyage, **Nettoyer les extraits** le refait.
+- Deux personnes qui parlent en même temps ne sont pas séparées : choisis des passages où la personne parle seule.
 
 ### Tester (onglet *Tester*)
 - Choisis une voix, écris un texte, clique **Lire**.
@@ -148,7 +154,7 @@ Pour un rendu plus personnel, avec les deux moteurs, ajoute dans l'onglet *Voix*
 Seuls les **effets** (`(robot)`, `(demon)`, `(helium)`, `(radio)`, `(echo)`) transforment le son. Les variations se désactivent dans les *Paramètres*.
 
 ### Bien choisir ses extraits
-Les deux moteurs écoutent jusqu'à 60 s de tes extraits. Avec le moteur expressif, l'application écoute **tous** les extraits et choisit le passage de 60 s où la personne parle le plus, avec le plus d'intonation. Si ce passage est très expressif (crié, rieur, chuchoté...), la voix clonée le sera aussi. Conseil : donne 1 à 3 min d'extraits variés, sans musique.
+Les deux moteurs écoutent jusqu'à 60 s de tes extraits. Avec le moteur expressif, l'application écoute **tous** les extraits et choisit le passage de 60 s où la personne parle le plus, avec le plus d'intonation. Si ce passage est très expressif (crié, rieur, chuchoté...), la voix clonée le sera aussi. Conseil : donne 1 à 3 min d'extraits variés.
 
 ### Manuel des commandes pour ton bot
 Dans l'onglet *Chat*, le bouton **📋 Manuel des commandes pour ton bot...** affiche un résumé de toutes les commandes en une ligne de 500 caractères maximum (la limite du chat Twitch), calculé d'après tes réglages (commande, options activées, voix). Clique sur **Copier** et colle-le dans ton bot (Nightbot, StreamElements...) comme réponse à une commande, par exemple `!ttshelp`. Le texte est dans la langue de l'interface et tu peux le retoucher avant de le copier.

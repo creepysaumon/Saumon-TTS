@@ -285,5 +285,16 @@
  "Classique : le plus fidèle à la voix": "ক্লাসিক: কণ্ঠের সবচেয়ে কাছাকাছি",
  "Expressif : intonations et émotions plus marquées": "এক্সপ্রেসিভ: আরও স্পষ্ট স্বরভঙ্গি ও আবেগ",
  "Classique": "ক্লাসিক",
- "Expressif": "এক্সপ্রেসিভ"
+ "Expressif": "এক্সপ্রেসিভ",
+ "Nettoyage des extraits en attente...": "ক্লিপ পরিষ্কার করা অপেক্ষায় আছে...",
+ "Nettoyage des extraits de « {name} » ({index}/{count})...": "\"{name}\"-এর ক্লিপ পরিষ্কার করা হচ্ছে ({index}/{count})...",
+ "Extraits de « {name} » nettoyés": "\"{name}\"-এর ক্লিপ পরিষ্কার হয়েছে",
+ "Extraits de « {name} » déjà propres : rien à retirer": "\"{name}\"-এর ক্লিপ আগে থেকেই পরিষ্কার: সরানোর কিছু নেই",
+ "Nettoyer les extraits": "ক্লিপ পরিষ্কার করুন",
+ "Remettre les originaux": "মূল ক্লিপ ফিরিয়ে আনুন",
+ "Nettoyage impossible": "পরিষ্কার করা যায়নি",
+ "Extraits d'origine de « {name} » remis": "\"{name}\"-এর মূল ক্লিপ ফিরিয়ে আনা হয়েছে",
+ "Nettoyage impossible : {error}": "পরিষ্কার করা যায়নি: {error}",
+ "Nettoyer les extraits (retirer la musique et le bruit de fond)": "ক্লিপ পরিষ্কার করুন (সঙ্গীত ও পেছনের শব্দ সরান)",
+ "Garde seulement la voix. Un extrait déjà propre n'est pas modifié, et l'original est toujours conservé : « Remettre les originaux » annule le nettoyage.": "শুধু কণ্ঠস্বর রাখে। আগে থেকেই পরিষ্কার ক্লিপ বদলানো হয় না, আর মূল ক্লিপ সবসময় রাখা থাকে: \"মূল ক্লিপ ফিরিয়ে আনুন\" পরিষ্কার করা বাতিল করে।"
 }

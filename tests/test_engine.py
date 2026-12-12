@@ -41,8 +41,8 @@ def test_synthesize(engine, fake_model, voice):
     call = fake_model.generate_calls[0]
     assert call["text"] == "Bonjour tout le monde"
     assert call["instruction"] == ""  # voix normale : aucune consigne
-    # signal + 0,15 s de silence
-    assert len(audio) == int(SAMPLE_RATE * 0.2) + int(SAMPLE_RATE * 0.15)
+    # signal + 0,15 s de silence + 0,25 s à la toute fin
+    assert len(audio) == int(SAMPLE_RATE * 0.2) + int(SAMPLE_RATE * 0.15) + int(SAMPLE_RATE * 0.25)
 
 
 def test_speed_is_time_stretch(engine, fake_model, voice):
@@ -447,7 +447,7 @@ def test_set_engine(library, classic_voice):
 def test_classic_sound_is_resampled(engine, fake_classic, classic_voice):
     """Le classique sort à 24 kHz, l'appli joue à SAMPLE_RATE : la durée ne change pas."""
     audio = engine.synthesize("Bonjour tout le monde", classic_voice)
-    assert abs(audio.size / SAMPLE_RATE - (0.2 + 0.15)) < 0.01
+    assert abs(audio.size / SAMPLE_RATE - (0.2 + 0.15 + 0.25)) < 0.01
 
 
 # --------------------------------------------------------------------------- moteur expressif (VoxCPM2)
@@ -538,3 +538,65 @@ def test_other_engine_unloaded_when_gpu_is_small(monkeypatch, fake_model, fake_c
     eng._classic = fake_classic
     eng._make_room("expressif")
     assert (eng._classic is fake_classic) is kept
+
+
+# --------------------------------------------------------------------------- fin des phrases
+def _stop_signals(hook, raw):
+    """Ce que le modèle voit, pas après pas, pour ses propres signaux de fin `raw`."""
+    import torch
+
+    out = []
+    for stop in raw:
+        logits = torch.tensor([[0.0, 5.0]] if stop else [[5.0, 0.0]])
+        forced = hook(None, None, logits)
+        out.append(int((logits if forced is None else forced).argmax()))
+        if out[-1]:
+            break
+    return out
+
+
+def test_stop_signal_is_delayed():
+    """VoxCPM2 s'arrête souvent avant la fin de la dernière syllabe : on génère un peu plus."""
+    from saumon_tts.expressive import LateStop
+
+    hook = LateStop(3)
+    assert _stop_signals(hook, [0] * 5 + [1] + [0] * 9) == [0] * 8 + [1]
+    assert hook.late
+    hook.reset()
+    assert not hook.late
+    assert _stop_signals(hook, [1, 1, 1, 0, 0]) == [1]  # tout premiers pas : c'est le modèle qui filtre
+    hook.reset()
+    assert _stop_signals(hook, [0] * 6) == [0] * 6 and not hook.late
+
+
+def test_trim_tail_keeps_the_last_syllable():
+    from saumon_tts.expressive import trim_tail
+
+    sr = 48000
+    t = np.arange(sr) / sr
+    voice = (0.3 * np.sin(2 * np.pi * 200 * t)).astype(np.float32)
+    # la voix dure 1 s, le modèle voulait s'arrêter à 0,8 s ; puis du calme et un mot en trop
+    audio = np.concatenate([voice, np.zeros(sr // 5, np.float32), voice[: sr // 10]])
+    out = trim_tail(audio, sr, int(0.8 * sr))
+    assert np.array_equal(out[:sr], audio[:sr])          # rien n'est mangé
+    assert sr <= out.size <= int(1.15 * sr)              # le mot en trop est retiré
+    out = trim_tail(voice, sr, int(0.8 * sr))            # jamais de silence : tout, avec un fondu
+    assert out.size == voice.size and abs(out[-1]) < 1e-6
+    assert trim_tail(voice, sr, 0) is voice
+
+
+@pytest.mark.parametrize("speed", [0.8, 1.0, 1.4])
+def test_end_of_sentence_is_kept(engine, fake_model, fake_classic, voice, classic_voice, speed):
+    """Un « clac » sur les 20 dernières ms du modèle s'entend encore, suivi d'un silence."""
+    def ending(sr):
+        wav = np.full(sr, 0.1, dtype=np.float32)
+        wav[-sr // 50:] = 0.8
+        return wav
+
+    fake_model.generate = lambda *a, **k: ending(48000)
+    fake_classic.speak = lambda *a, **k: ending(24000)
+    for v in (voice, classic_voice):
+        audio = engine.synthesize("On a perdu la partie.", v, speed=speed)
+        tail = int(SAMPLE_RATE * 0.25)
+        assert np.abs(audio[-tail:]).max() < 1e-4
+        assert np.abs(audio[:-tail]).max() > 0.5

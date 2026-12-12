@@ -25,7 +25,8 @@ tests/               code des tests
 python/              Python portable embarqué (créé par install.bat)
 config/              personnalisation de l'utilisateur (jamais dans git) :
   config.json        réglages (créé au premier lancement, modifiable à la main)
-  voices/            voix (un dossier par voix : extraits wav, cache, styles/ = extraits d'émotion)
+  voices/            voix (un dossier par voix : extraits wav, cache, styles/ = extraits d'émotion,
+                     originaux/ = extraits d'avant nettoyage)
   sounds/fart/       bruits de pet ajoutés (mp3, wav...), en plus de ceux fournis
 data/models/         modèles de voix téléchargés (se retéléchargent tout seuls)
 data/saumon-tts.log  journal
@@ -38,6 +39,14 @@ saumon_tts/          code source
 - **Expressif** (`saumon_tts/expressive.py`) : VoxCPM2. La référence est le passage de 60 s le plus parlé et le plus vivant des extraits, gardée dans `voix.pt`. L'émotion est une courte consigne écrite entre parenthèses devant le texte (« en colère, crie »). Les parenthèses tapées dans le chat sont donc retirées avant la synthèse.
 - `saumon_tts/engine.py` choisit le moteur de chaque voix, charge les modèles à la demande et repasse sur le processeur si le GPU échoue. Toute l'application sort du son à 48 kHz.
 - `voxcpm` est installé avec `--no-deps` (`requirements-modele.txt`) : ses dépendances utiles sont dans `requirements.txt`.
+
+- **Fin des phrases** : VoxCPM2 s'arrête souvent au milieu de la dernière syllabe. `LateStop` retarde son signal de fin de 3 pas (0,48 s), puis `trim_tail` coupe au premier vrai silence. L'appli ajoute 0,25 s de silence après chaque message (`END_SECONDS`).
+
+## Nettoyage des extraits
+
+- `saumon_tts/cleanup.py` décide quoi garder : la voix seule, ou l'extrait tel quel s'il est déjà propre (reste sous -25 dB) ou si la séparation a raté. `saumon_tts/separator.py` contient le modèle de séparation.
+- `VoiceLibrary.clean()` repart toujours des originaux, travaille dans `config/voices/<voix>.tmp`, puis remplace les fichiers et efface les caches des deux moteurs sous le verrou du moteur. En cas d'erreur, rien ne change.
+- Dans `meta.json`, `cleaned` vaut `true` (fait), `false` (refusé ou annulé par l'utilisateur) ou est absent (voix d'avant la 0.3.2 ou échec : l'appli essaie au lancement).
 
 ## Traductions
 
@@ -58,7 +67,8 @@ Ce qui est couvert :
 - **Chats Kick, YouTube, TikTok** : rôles, emotes, connexion, reconnexion, live terminé, contre de faux serveurs (websocket Kick, pages et API YouTube, bibliothèque TikTokLive simulée).
 - **Multi-live** : Twitch + Kick en même temps vers la même file, sans superposition, et plusieurs chats qui ajoutent des messages au même instant.
 - **Voix** : lecture de nombreux formats audio et vidéo (m4a, opus, wma, mp4, mkv, webm...), nettoyage des silences, refus sans consentement, audio trop court, suppression.
-- **Moteur** : découpage du texte, cache des voix, téléchargement du modèle sans jeton Hugging Face.
+- **Nettoyage** (séparateur simulé) : décision, originaux, retour en arrière, voix existantes nettoyées une seule fois, échec sans conséquence, voix supprimée pendant le nettoyage.
+- **Moteur** : fin des phrases jouée en entier, découpage du texte, cache des voix, téléchargement du modèle sans jeton Hugging Face.
 - **File de lecture** : ordre, volume, sortie audio, passer, vider, pause, erreurs.
 - **Mise à jour** : choix de la bonne archive, vérification SHA-256, remplacement du code sans toucher à config/, data/ ni python/, détection des dépendances modifiées.
 - **Dossier config** : déplacement automatique des anciens réglages, voix et sons, sans rien écraser.

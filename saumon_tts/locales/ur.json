@@ -285,5 +285,16 @@
  "Classique : le plus fidèle à la voix": "کلاسک: آواز کے سب سے قریب",
  "Expressif : intonations et émotions plus marquées": "ایکسپریسو: زیادہ واضح لہجہ اور جذبات",
  "Classique": "کلاسک",
- "Expressif": "ایکسپریسو"
+ "Expressif": "ایکسپریسو",
+ "Nettoyage des extraits en attente...": "کلپس کی صفائی انتظار میں ہے...",
+ "Nettoyage des extraits de « {name} » ({index}/{count})...": "\"{name}\" کے کلپس صاف کیے جا رہے ہیں ({index}/{count})...",
+ "Extraits de « {name} » nettoyés": "\"{name}\" کے کلپس صاف ہو گئے",
+ "Extraits de « {name} » déjà propres : rien à retirer": "\"{name}\" کے کلپس پہلے سے صاف ہیں: ہٹانے کو کچھ نہیں",
+ "Nettoyer les extraits": "کلپس صاف کریں",
+ "Remettre les originaux": "اصل کلپس واپس لائیں",
+ "Nettoyage impossible": "صفائی نہیں ہو سکی",
+ "Extraits d'origine de « {name} » remis": "\"{name}\" کے اصل کلپس واپس آ گئے",
+ "Nettoyage impossible : {error}": "صفائی نہیں ہو سکی: {error}",
+ "Nettoyer les extraits (retirer la musique et le bruit de fond)": "کلپس صاف کریں (موسیقی اور پس منظر کا شور ہٹائیں)",
+ "Garde seulement la voix. Un extrait déjà propre n'est pas modifié, et l'original est toujours conservé : « Remettre les originaux » annule le nettoyage.": "صرف آواز رکھتا ہے۔ پہلے سے صاف کلپ تبدیل نہیں ہوتا، اور اصل کلپ ہمیشہ محفوظ رہتا ہے: \"اصل کلپس واپس لائیں\" صفائی کو منسوخ کر دیتا ہے۔"
 }

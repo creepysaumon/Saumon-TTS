@@ -285,5 +285,16 @@
  "Classique : le plus fidèle à la voix": "Clássico: o mais fiel à voz",
  "Expressif : intonations et émotions plus marquées": "Expressivo: entonação e emoções mais marcadas",
  "Classique": "Clássico",
- "Expressif": "Expressivo"
+ "Expressif": "Expressivo",
+ "Nettoyage des extraits en attente...": "Limpeza dos trechos em espera...",
+ "Nettoyage des extraits de « {name} » ({index}/{count})...": "Limpando os trechos de \"{name}\" ({index}/{count})...",
+ "Extraits de « {name} » nettoyés": "Trechos de \"{name}\" limpos",
+ "Extraits de « {name} » déjà propres : rien à retirer": "Os trechos de \"{name}\" já estavam limpos: nada a remover",
+ "Nettoyer les extraits": "Limpar os trechos",
+ "Remettre les originaux": "Restaurar os originais",
+ "Nettoyage impossible": "Não foi possível limpar",
+ "Extraits d'origine de « {name} » remis": "Trechos originais de \"{name}\" restaurados",
+ "Nettoyage impossible : {error}": "Não foi possível limpar: {error}",
+ "Nettoyer les extraits (retirer la musique et le bruit de fond)": "Limpar os trechos (remover a música e o ruído de fundo)",
+ "Garde seulement la voix. Un extrait déjà propre n'est pas modifié, et l'original est toujours conservé : « Remettre les originaux » annule le nettoyage.": "Mantém só a voz. Um trecho que já está limpo não é alterado, e o original é sempre guardado: \"Restaurar os originais\" desfaz a limpeza."
 }

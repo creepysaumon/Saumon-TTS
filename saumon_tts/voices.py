@@ -1,8 +1,14 @@
-"""Bibliothèque de voix clonées : config/voices/<slug>/{meta.json, sample_*.wav, voix.pt}."""
+"""Bibliothèque de voix clonées : config/voices/<slug>/{meta.json, sample_*.wav, voix.pt}.
+
+Quand un extrait est nettoyé (voir cleanup.py), sa version d'origine est gardée dans
+config/voices/<slug>/originaux/, au même endroit relatif.
+"""
 
 from __future__ import annotations
 
+import contextlib
 import json
+import logging
 import os
 import re
 import shutil
@@ -17,6 +23,8 @@ from .audio_io import prepare_sample
 from .i18n import tr
 from .paths import VOICES_DIR
 
+log = logging.getLogger(__name__)
+
 LANGUAGES = {
     "fr": "Français", "en": "Anglais", "es": "Espagnol", "de": "Allemand",
     "it": "Italien", "pt": "Portugais", "pl": "Polonais", "tr": "Turc",
@@ -29,6 +37,7 @@ LANGUAGES = {
 LEGACY_LANGUAGES = {"zh-cn": "zh", "cs": "en", "hu": "en"}
 
 MIN_TOTAL_SECONDS = 6.0
+ORIGINALS = "originaux"
 
 
 def remove_tree(path: Path, attempts: int = 5) -> bool:
@@ -90,6 +99,9 @@ class Voice:
     # Moteur de cette voix : "classique" (XTTS, le plus fidèle au timbre, par défaut)
     # ou "expressif" (VoxCPM2, joue mieux les émotions).
     engine: str = "classique"
+    # Extraits nettoyés (musique et bruit retirés) : None = jamais fait (voix d'avant la 0.3.2,
+    # l'application s'en charge toute seule), False = l'utilisateur n'en veut pas.
+    cleaned: bool | None = None
 
     @property
     def is_classic(self) -> bool:
@@ -111,11 +123,28 @@ class Voice:
         d = self.style_dir(style)
         return sorted(str(p) for p in d.glob("*.wav")) if d.is_dir() else []
 
+    def all_samples(self) -> list[str]:
+        """Tous les extraits (voix et émotions), en chemins relatifs au dossier de la voix."""
+        found = [s for s in self.samples if (self.folder / s).is_file()]
+        for style in self.styles_with_samples():
+            found += [Path(p).relative_to(self.folder).as_posix() for p in self.style_samples(style)]
+        return found
+
+    def has_originals(self) -> bool:
+        root = self.folder / ORIGINALS
+        return root.is_dir() and any(root.rglob("*.wav"))
+
+    def drop_caches(self) -> None:
+        """Les extraits ont changé : les deux moteurs doivent réanalyser la voix."""
+        for cache in (self.latents_path, self.cond_path, *self.folder.glob("styles/*/latents.pt")):
+            cache.unlink(missing_ok=True)
+
     def styles_with_samples(self) -> list[str]:
         root = self.folder / "styles"
         if not root.is_dir():
             return []
-        return sorted(d.name for d in root.iterdir() if d.is_dir() and any(d.glob("*.wav")))
+        return sorted(d.name for d in root.iterdir() 
+                      if d.is_dir() and not d.name.endswith(".tmp") and any(d.glob("*.wav")))
 
     @property
     def cond_path(self) -> Path:
@@ -168,7 +197,8 @@ class VoiceLibrary:
         return None
 
     def create(self, name: str, files: list[str], language: str, consent: bool,
-               engine: str = ENGINE_CLASSIC) -> Voice:
+               engine: str = ENGINE_CLASSIC, cleaner=None) -> Voice:
+        """cleaner (cleanup.Cleaner) : retire la musique et le bruit de fond des extraits."""
         name = name.strip()
         if not name:
             raise ValueError(tr("Donne un nom à la voix."))
@@ -193,7 +223,8 @@ class VoiceLibrary:
         folder.mkdir(parents=True)
         if engine not in ENGINES:
             engine = ENGINE_CLASSIC
-        voice = Voice(name=name, language=language, consent=True, folder=folder, engine=engine)
+        voice = Voice(name=name, language=language, consent=True, folder=folder, engine=engine,
+                      cleaned=None if cleaner else False)
         try:
             for i, src in enumerate(files, 1):
                 fname = f"sample_{i:02d}.wav"
@@ -208,7 +239,100 @@ class VoiceLibrary:
         except Exception:
             shutil.rmtree(folder, ignore_errors=True)
             raise
+        if cleaner:
+            try:
+                voice = self.clean(name, cleaner) or voice
+            except Exception as exc:  # la voix marche quand même ; nouvel essai au prochain lancement
+                log.warning("Extraits de « %s » non nettoyés : %s", name, exc)
         return voice
+
+    # ------------------------------------------------------------------ nettoyage
+    def to_clean(self) -> list[str]:
+        """Voix dont les extraits n'ont jamais été nettoyés (créées avant la 0.3.2)."""
+        return [v.name for v in self.list() if v.cleaned is None]
+
+    def clean(self, name: str, cleaner, lock=None) -> Voice | None:
+        """Nettoie tous les extraits d'une voix, toujours à partir des originaux.
+
+        Le travail long se fait à côté ; `lock` (verrou du moteur) n'est pris que pour le
+        remplacement des fichiers. Retourne la voix à jour, ou None si elle a été supprimée
+        entre-temps. En cas d'erreur, rien n'est modifié.
+        """
+        v = self.get(name)
+        if v is None:
+            raise ValueError(tr("Voix introuvable : {name}", name=name))
+        originals = v.folder / ORIGINALS
+        tmp = v.folder.with_name(v.folder.name + ".tmp")  # effacé aussi par delete()
+        remove_tree(tmp)
+        try:
+            work = []
+            for rel in v.all_samples():
+                current = v.folder / rel
+                stamp = current.stat().st_mtime_ns
+                source = originals / rel if (originals / rel).is_file() else current
+                out = tmp / rel
+                out.parent.mkdir(parents=True, exist_ok=True)
+                work.append((rel, stamp, source, cleaner(source, out)))
+            with lock or contextlib.nullcontext():
+                now = self.get(name)
+                if now is None or now.created != v.created:
+                    return None
+                changed = False
+                for rel, stamp, source, result in work:
+                    current = now.folder / rel
+                    if not current.is_file() or current.stat().st_mtime_ns != stamp:
+                        continue  # extrait remplacé ou retiré pendant le nettoyage
+                    if result.changed:
+                        if source == current:
+                            self._copy(current, originals / rel)
+                        os.replace(tmp / rel, current)
+                        changed = True
+                    elif source != current:  # déjà propre : l'original suffit
+                        self._copy(source, current)
+                        changed = True
+                if changed:
+                    now.drop_caches()
+                    now.duration = self._duration(now)
+                now.cleaned = True
+                now.save()
+                return now
+        except Exception:
+            if self.get(name) is None:
+                return None
+            raise
+        finally:
+            remove_tree(tmp)
+
+    def restore(self, name: str, lock=None) -> Voice:
+        """Remet les extraits d'origine, d'avant le nettoyage."""
+        with lock or contextlib.nullcontext():
+            v = self.get(name)
+            if v is None:
+                raise ValueError(tr("Voix introuvable : {name}", name=name))
+            originals = v.folder / ORIGINALS
+            for rel in v.all_samples():
+                if (originals / rel).is_file():
+                    self._copy(originals / rel, v.folder / rel)
+            v.drop_caches()
+            v.duration = self._duration(v)
+            v.cleaned = False
+            v.save()
+            remove_tree(originals)  # après save() : tout est déjà revenu à sa place
+            return v
+
+    @staticmethod
+    def _copy(src: Path, dst: Path) -> None:
+        """Copie sans jamais laisser un fichier à moitié écrit."""
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        part = dst.with_name(dst.name + ".part")
+        shutil.copyfile(src, part)
+        os.replace(part, dst)
+
+    @staticmethod
+    def _duration(v: Voice) -> float:
+        import soundfile as sf
+
+        return sum(sf.info(p).duration for p in v.sample_paths)
 
     def _leftovers(self, name: str, folder: Path | None) -> list[Path]:
         """Tout ce qui appartient à cette voix : son dossier, ses dossiers temporaires,
@@ -262,7 +386,7 @@ class VoiceLibrary:
         v.save()
         return v
 
-    def set_style_samples(self, name: str, style: str, files: list[str]) -> float:
+    def set_style_samples(self, name: str, style: str, files: list[str], cleaner=None) -> float:
         """Remplace les extraits d'émotion d'une voix. Retourne la durée totale."""
         v = self.get(name)
         if v is None:
@@ -285,14 +409,32 @@ class VoiceLibrary:
         except Exception:
             shutil.rmtree(tmp, ignore_errors=True)
             raise
-        shutil.rmtree(d, ignore_errors=True)
+        if cleaner:
+            try:
+                for wav in sorted(tmp.glob("*.wav")):
+                    out = wav.with_suffix(".propre")
+                    if cleaner(wav, out).changed:
+                        self._copy(wav, tmp / ORIGINALS / wav.name)
+                        os.replace(out, wav)
+            except Exception as exc:
+                log.warning("Extrait d'émotion non nettoyé : %s", exc)
+        self._drop_style(v, style)
+        if (tmp / ORIGINALS).is_dir():
+            kept = v.folder / ORIGINALS / "styles" / style
+            kept.parent.mkdir(parents=True, exist_ok=True)
+            (tmp / ORIGINALS).rename(kept)
         tmp.rename(d)
         return total
+
+    @staticmethod
+    def _drop_style(v: Voice, style: str) -> None:
+        shutil.rmtree(v.style_dir(style), ignore_errors=True)
+        shutil.rmtree(v.folder / ORIGINALS / "styles" / style, ignore_errors=True)
 
     def remove_style_samples(self, name: str, style: str) -> None:
         v = self.get(name)
         if v:
-            shutil.rmtree(v.style_dir(style), ignore_errors=True)
+            self._drop_style(v, style)
 
     def update_language(self, name: str, language: str) -> None:
         v = self.get(name)

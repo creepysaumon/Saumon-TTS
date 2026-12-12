@@ -30,7 +30,7 @@ def source_strings() -> list[str]:
                 found[node.args[0].value] = None
     from saumon_tts import commands, gui, styles, voices
 
-    data = [gui.CONSENT_TEXT, gui.ENGINE_HELP, *gui.ENGINE_LABELS.values(), *gui.ENGINE_SHORT.values()]
+    data = [gui.CONSENT_TEXT, gui.CLEAN_LABEL, gui.CLEAN_HELP, gui.ENGINE_HELP, *gui.ENGINE_LABELS.values(), *gui.ENGINE_SHORT.values()]
     data += list(voices.LANGUAGES.values())
     data += list(commands.PERMISSION_LEVELS.values())
     data += [label for label, _ in gui.COMPUTE_CHOICES]

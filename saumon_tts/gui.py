@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
 import subprocess
@@ -19,6 +20,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import __version__, i18n, styles, updater
+from . import cleanup
 from .audio_io import AUDIO_EXTENSIONS, VIDEO_EXTENSIONS
 from .commands import PERMISSION_LEVELS, CommandProcessor, TTSRequest
 from .config import load_config, save_config
@@ -75,6 +77,20 @@ ENGINE_HELP = (
 )
 
 
+CLEAN_LABEL = "Nettoyer les extraits (retirer la musique et le bruit de fond)"
+CLEAN_HELP = (
+    "Garde seulement la voix. Un extrait déjà propre n'est pas modifié, et l'original est toujours "
+    "conservé : « Remettre les originaux » annule le nettoyage."
+)
+
+
+def clean_checkbox() -> QCheckBox:
+    box = QCheckBox(tr(CLEAN_LABEL))
+    box.setToolTip(tr(CLEAN_HELP))
+    box.setChecked(True)
+    return box
+
+
 class Bridge(QObject):
     """Transporte les événements des threads de travail vers l'interface."""
 
@@ -87,6 +103,8 @@ class Bridge(QObject):
     update_progress = Signal(str)
     update_done = Signal(object, str)  # UpdateResult ou None, erreur
     style_saved = Signal(str, str)  # message, erreur ("" si ok)
+    voice_cleaned = Signal(str, str, bool)  # message, erreur ("" si ok), demandé par l'utilisateur
+    cleaning = Signal(str)  # nettoyage en cours ("" : fini)
 
 
 class QtLogHandler(logging.Handler):
@@ -140,6 +158,7 @@ class NewVoiceDialog(QDialog):
             "Je confirme que la personne dont c'est la voix a donné son accord\n"
             "pour être clonée et utilisée en TTS sur mon stream."
         ))
+        self.clean = clean_checkbox()
         warn = QLabel(tr(CONSENT_TEXT))
         warn.setWordWrap(True)
         warn.setStyleSheet("color:#b35c00")
@@ -176,6 +195,7 @@ class NewVoiceDialog(QDialog):
         lay.addWidget(self.file_list)
         lay.addLayout(btn_row)
         lay.addWidget(tips)
+        lay.addWidget(self.clean)
         lay.addWidget(warn)
         lay.addWidget(self.consent)
         lay.addWidget(buttons)
@@ -254,6 +274,7 @@ class EmotionSamplesDialog(QDialog):
         info.setWordWrap(True)
         add_btn = QPushButton("🎭 " + tr("Ajouter / remplacer l'extrait..."))
         add_btn.clicked.connect(self._add)
+        self.clean = clean_checkbox()
         rm_btn = QPushButton(tr("Retirer l'extrait"))
         rm_btn.clicked.connect(self._remove)
         close = QDialogButtonBox(QDialogButtonBox.Close)
@@ -262,6 +283,7 @@ class EmotionSamplesDialog(QDialog):
         lay = QVBoxLayout(self)
         lay.addWidget(info)
         lay.addWidget(self.style_combo)
+        lay.addWidget(self.clean)
         row = QHBoxLayout()
         row.addWidget(add_btn)
         row.addWidget(rm_btn)
@@ -340,6 +362,8 @@ class MainWindow(QMainWindow):
         self.processor = CommandProcessor(lambda: self.config, self.library.names, self._voice_language)
         self.chats: dict = {}  # plateforme -> client de chat connecté (plusieurs à la fois)
         self._model_loading = False
+        self.cleaner = cleanup.Cleaner(self.config["model"].get("device", "auto"))
+        self._clean_lock = threading.Lock()  # un seul nettoyage à la fois
 
         handler = QtLogHandler(self.bridge)
         logging.getLogger().addHandler(handler)
@@ -383,6 +407,9 @@ class MainWindow(QMainWindow):
         self.bridge.update_done.connect(self._on_update_done)
         self.bridge.style_saved.connect(self._on_style_saved)
 
+        self.bridge.voice_cleaned.connect(self._on_voice_cleaned)
+        self.bridge.cleaning.connect(self._on_cleaning)
+
         self._refresh_voices()
         # Déjà utilisé (ancienne licence acceptée, modèle déjà là) : chargement d'office.
         # Après une mise à jour, le nouveau modèle se télécharge alors tout seul.
@@ -392,6 +419,7 @@ class MainWindow(QMainWindow):
         if (self.config["model"].get("license_accepted") or engine_mod.MODEL_DIR.exists()
                 or engine_mod.OLD_MODEL_DIR.exists() or classic_mod.MODEL_DIR.exists()):
             self.load_model_async()
+        self.clean_old_voices_async()
         if self.config["chat"].get("auto_connect") and any(
                 self.config[p].get("channel") for p in PLATFORMS):
             self.toggle_chat()
@@ -555,13 +583,23 @@ class MainWindow(QMainWindow):
         engine_btn = QPushButton("⚙ " + tr("Changer de moteur"))
         engine_btn.setToolTip(tr(ENGINE_HELP))
         engine_btn.clicked.connect(self.switch_voice_engine)
+        self.clean_btn = QPushButton("🧹 " + tr("Nettoyer les extraits"))
+        self.clean_btn.setToolTip(tr(CLEAN_HELP))
+        self.clean_btn.clicked.connect(self.clean_selected_voice)
+        self.restore_btn = QPushButton("↩ " + tr("Remettre les originaux"))
+        self.restore_btn.clicked.connect(self.restore_selected_voice)
+        self.voice_table.itemSelectionChanged.connect(self._refresh_clean_buttons)
         self.voice_busy = QLabel("")
+        self.voice_busy.setWordWrap(True)
 
         row = QHBoxLayout()
         for b in (new_btn, emotion_btn, engine_btn, default_btn, del_btn):
             row.addWidget(b)
         row.addStretch()
-        row.addWidget(self.voice_busy)
+        clean_row = QHBoxLayout()
+        for b in (self.clean_btn, self.restore_btn):
+            clean_row.addWidget(b)
+        clean_row.addWidget(self.voice_busy, 1)
 
         warn = QLabel(tr(CONSENT_TEXT))
         warn.setWordWrap(True)
@@ -570,6 +608,7 @@ class MainWindow(QMainWindow):
         lay = QVBoxLayout(w)
         lay.addWidget(warn)
         lay.addLayout(row)
+        lay.addLayout(clean_row)
         lay.addWidget(self.voice_table, 1)
         return w
 
@@ -808,6 +847,7 @@ class MainWindow(QMainWindow):
             if current in names:
                 combo.setCurrentText(current)
             combo.blockSignals(False)
+        self._refresh_clean_buttons()
         self._update_syntax_help()
 
     def _voice_language(self, name: str) -> str:
@@ -827,13 +867,16 @@ class MainWindow(QMainWindow):
         name, files = dlg.name.text().strip(), list(dlg.files)
         language = dlg.language.currentData()
         engine = dlg.engine.currentData()
+        cleaner = self.cleaner if dlg.clean.isChecked() else None
         if not self.ensure_license(engine):
             engine = ENGINE_EXPRESSIVE
         self.voice_busy.setText(tr("Création de « {name} »...", name=name))
 
         def work():
             try:
-                voice = self.library.create(name, files, language, consent=True, engine=engine)
+                with self._cleaning_allowed(cleaner):
+                    voice = self.library.create(name, files, language, consent=True, engine=engine,
+                                                cleaner=cleaner)
                 self.engine.forget_voice(voice)  # jamais l'analyse d'une ancienne voix du même nom
                 log.info("Voix « %s » créée (%.0f s d'audio, moteur %s)", voice.name, voice.duration,
                          voice.engine)
@@ -906,10 +949,11 @@ class MainWindow(QMainWindow):
         if dlg.exec() != QDialog.Accepted or not dlg.choice:
             return
         action, style, files = dlg.choice
-        self.save_style_samples(voice.name, style, files if action == "add" else [])
+        self.save_style_samples(voice.name, style, files if action == "add" else [], dlg.clean.isChecked())
 
-    def save_style_samples(self, name: str, style: str, files: list[str]):
+    def save_style_samples(self, name: str, style: str, files: list[str], clean: bool = False):
         """files vide = retire l'extrait. Le travail se fait dans un thread."""
+        cleaner = self.cleaner if clean else None
         voice = self.library.get(name)
         if voice is None:
             return
@@ -922,7 +966,8 @@ class MainWindow(QMainWindow):
 
         def work():
             try:
-                total = self.library.set_style_samples(name, style, files)
+                with self._cleaning_allowed(cleaner):
+                    total = self.library.set_style_samples(name, style, files, cleaner=cleaner)
                 self.engine.forget_voice(voice)
                 self.bridge.style_saved.emit(tr(
                     "Extrait ({style}) ajouté à « {name} » ({seconds} s)",
@@ -938,6 +983,118 @@ class MainWindow(QMainWindow):
         self.voice_busy.setText("")
         if error:
             QMessageBox.warning(self, tr("Extrait non ajouté"), error)
+        else:
+            log.info(message)
+            self.statusBar().showMessage(message, 6000)
+        self._refresh_voices()
+
+    # ---------------------------------------------------------------- nettoyage des extraits
+    @contextlib.contextmanager
+    def _cleaning_allowed(self, cleaner):
+        """Un seul nettoyage à la fois ; la mémoire du séparateur est rendue à la fin."""
+        if cleaner is None:
+            yield
+            return
+        with self._clean_lock:
+            try:
+                yield
+            finally:
+                cleaner.release()
+
+    def _refresh_clean_buttons(self):
+        name = self._selected_voice()
+        voice = self.library.get(name) if name else None
+        self.clean_btn.setEnabled(voice is not None)
+        self.restore_btn.setEnabled(voice is not None and voice.has_originals())
+
+    def clean_old_voices_async(self):
+        """Voix créées avant la 0.3.2 : leurs extraits sont nettoyés une seule fois, en arrière-plan."""
+        names = self.library.to_clean()
+        if names:
+            log.info("Nettoyage automatique des extraits de %d voix : %s", len(names), ", ".join(names))
+            self.clean_voices_async(names, manual=False)
+
+    def clean_selected_voice(self):
+        name = self._selected_voice()
+        if name:
+            self.clean_voices_async([name], manual=True)
+
+    def clean_voices_async(self, names: list[str], manual: bool):
+        self.bridge.cleaning.emit(tr("Nettoyage des extraits en attente..."))
+
+        def work():
+            with self._cleaning_allowed(self.cleaner):
+                cleaned = [v for i, name in enumerate(names, 1)
+                           if (v := self._clean_one(name, i, len(names), manual)) is not None]
+            # Une fois la mémoire du séparateur rendue : réanalyse des voix nettoyées.
+            for voice in cleaned:
+                self._prepare_cleaned(voice)
+            self.bridge.cleaning.emit("")
+
+        threading.Thread(target=work, name="voice-clean", daemon=True).start()
+
+    def _clean_one(self, name: str, index: int, count: int, manual: bool):
+        """Nettoie une voix. En cas d'échec, elle garde ses extraits d'origine et reste utilisable."""
+        self.bridge.cleaning.emit(tr("Nettoyage des extraits de « {name} » ({index}/{count})...",
+                                     name=name, index=index, count=count))
+        try:
+            voice = self.library.clean(name, self.cleaner, self.engine.lock)
+        except Exception as exc:
+            log.exception("Nettoyage de « %s » impossible : extraits d'origine gardés", name)
+            self.bridge.voice_cleaned.emit("", str(exc) or type(exc).__name__, manual)
+            return None
+        if voice is None:  # supprimée pendant le nettoyage
+            return None
+        self.engine.forget_voice(voice)
+        if voice.has_originals():
+            message = tr("Extraits de « {name} » nettoyés", name=name)
+        else:
+            message = tr("Extraits de « {name} » déjà propres : rien à retirer", name=name)
+        self.bridge.voice_cleaned.emit(message, "", manual)
+        return voice
+
+    def _prepare_cleaned(self, voice) -> None:
+        if not (self.engine.loaded or self._model_loading):
+            return  # la voix sera analysée à sa première phrase
+        self.bridge.cleaning.emit(tr("Préparation de « {name} »...", name=voice.name))
+        try:
+            self.load_model_blocking(voice.engine)
+            self.engine.prepare_voice(voice)
+        except Exception as exc:
+            log.warning("Analyse de « %s » reportée à sa première phrase : %s", voice.name, exc)
+
+    def restore_selected_voice(self):
+        name = self._selected_voice()
+        if not name:
+            return
+        self.bridge.cleaning.emit(tr("Préparation de « {name} »...", name=name))
+
+        def work():
+            try:
+                with self._clean_lock:
+                    voice = self.library.restore(name, self.engine.lock)
+                self.engine.forget_voice(voice)
+                self.bridge.voice_cleaned.emit(tr("Extraits d'origine de « {name} » remis", name=name), "", True)
+                self._prepare_cleaned(voice)
+            except Exception as exc:
+                log.exception("Retour aux extraits d'origine impossible")
+                self.bridge.voice_cleaned.emit("", str(exc) or type(exc).__name__, True)
+            self.bridge.cleaning.emit("")
+
+        threading.Thread(target=work, name="voice-restore", daemon=True).start()
+
+    def _on_cleaning(self, text: str):
+        self.voice_busy.setText(text)
+        if text:
+            self.statusBar().showMessage("🧹 " + text)
+        elif self.statusBar().currentMessage().startswith("🧹"):
+            self.statusBar().clearMessage()
+
+    def _on_voice_cleaned(self, message: str, error: str, manual: bool):
+        if error and manual:
+            QMessageBox.warning(self, tr("Nettoyage impossible"), error)
+        elif error:
+            self.statusBar().showMessage(tr("Nettoyage impossible : {error}", error=error), 10000)
         else:
             log.info(message)
             self.statusBar().showMessage(message, 6000)

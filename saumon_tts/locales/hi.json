@@ -285,5 +285,16 @@
  "Classique : le plus fidèle à la voix": "क्लासिक: आवाज़ के सबसे क़रीब",
  "Expressif : intonations et émotions plus marquées": "एक्सप्रेसिव: ज़्यादा उतार-चढ़ाव और भावनाएँ",
  "Classique": "क्लासिक",
- "Expressif": "एक्सप्रेसिव"
+ "Expressif": "एक्सप्रेसिव",
+ "Nettoyage des extraits en attente...": "क्लिप की सफ़ाई प्रतीक्षा में...",
+ "Nettoyage des extraits de « {name} » ({index}/{count})...": "\"{name}\" के क्लिप साफ़ किए जा रहे हैं ({index}/{count})...",
+ "Extraits de « {name} » nettoyés": "\"{name}\" के क्लिप साफ़ हो गए",
+ "Extraits de « {name} » déjà propres : rien à retirer": "\"{name}\" के क्लिप पहले से साफ़ हैं: हटाने को कुछ नहीं",
+ "Nettoyer les extraits": "क्लिप साफ़ करें",
+ "Remettre les originaux": "मूल क्लिप वापस लाएँ",
+ "Nettoyage impossible": "सफ़ाई नहीं हो सकी",
+ "Extraits d'origine de « {name} » remis": "\"{name}\" के मूल क्लिप वापस लाए गए",
+ "Nettoyage impossible : {error}": "सफ़ाई नहीं हो सकी: {error}",
+ "Nettoyer les extraits (retirer la musique et le bruit de fond)": "क्लिप साफ़ करें (संगीत और पीछे का शोर हटाएँ)",
+ "Garde seulement la voix. Un extrait déjà propre n'est pas modifié, et l'original est toujours conservé : « Remettre les originaux » annule le nettoyage.": "केवल आवाज़ रखता है। पहले से साफ़ क्लिप नहीं बदला जाता, और मूल क्लिप हमेशा सुरक्षित रहता है: \"मूल क्लिप वापस लाएँ\" सफ़ाई को रद्द कर देता है।"
 }

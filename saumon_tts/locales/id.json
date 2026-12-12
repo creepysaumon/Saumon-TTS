@@ -285,5 +285,16 @@
  "Classique : le plus fidèle à la voix": "Klasik: paling mirip dengan suaranya",
  "Expressif : intonations et émotions plus marquées": "Ekspresif: intonasi dan emosi lebih kuat",
  "Classique": "Klasik",
- "Expressif": "Ekspresif"
+ "Expressif": "Ekspresif",
+ "Nettoyage des extraits en attente...": "Pembersihan klip menunggu...",
+ "Nettoyage des extraits de « {name} » ({index}/{count})...": "Membersihkan klip \"{name}\" ({index}/{count})...",
+ "Extraits de « {name} » nettoyés": "Klip \"{name}\" sudah dibersihkan",
+ "Extraits de « {name} » déjà propres : rien à retirer": "Klip \"{name}\" sudah bersih: tidak ada yang perlu dihapus",
+ "Nettoyer les extraits": "Bersihkan klip",
+ "Remettre les originaux": "Kembalikan klip asli",
+ "Nettoyage impossible": "Pembersihan gagal",
+ "Extraits d'origine de « {name} » remis": "Klip asli \"{name}\" dikembalikan",
+ "Nettoyage impossible : {error}": "Pembersihan gagal: {error}",
+ "Nettoyer les extraits (retirer la musique et le bruit de fond)": "Bersihkan klip (hapus musik dan suara latar)",
+ "Garde seulement la voix. Un extrait déjà propre n'est pas modifié, et l'original est toujours conservé : « Remettre les originaux » annule le nettoyage.": "Hanya menyimpan suara orangnya. Klip yang sudah bersih tidak diubah, dan klip asli selalu disimpan: \"Kembalikan klip asli\" membatalkan pembersihan."
 }

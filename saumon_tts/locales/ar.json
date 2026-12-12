@@ -285,5 +285,16 @@
  "Classique : le plus fidèle à la voix": "كلاسيكي: الأقرب إلى الصوت",
  "Expressif : intonations et émotions plus marquées": "تعبيري: تنغيم ومشاعر أوضح",
  "Classique": "كلاسيكي",
- "Expressif": "تعبيري"
+ "Expressif": "تعبيري",
+ "Nettoyage des extraits en attente...": "تنظيف المقاطع في الانتظار...",
+ "Nettoyage des extraits de « {name} » ({index}/{count})...": "جارٍ تنظيف مقاطع «{name}» ({index}/{count})...",
+ "Extraits de « {name} » nettoyés": "تم تنظيف مقاطع «{name}»",
+ "Extraits de « {name} » déjà propres : rien à retirer": "مقاطع «{name}» نظيفة أصلاً: لا شيء لإزالته",
+ "Nettoyer les extraits": "تنظيف المقاطع",
+ "Remettre les originaux": "استعادة المقاطع الأصلية",
+ "Nettoyage impossible": "تعذّر التنظيف",
+ "Extraits d'origine de « {name} » remis": "تمت استعادة المقاطع الأصلية لـ «{name}»",
+ "Nettoyage impossible : {error}": "تعذّر التنظيف: {error}",
+ "Nettoyer les extraits (retirer la musique et le bruit de fond)": "تنظيف المقاطع (إزالة الموسيقى وضوضاء الخلفية)",
+ "Garde seulement la voix. Un extrait déjà propre n'est pas modifié, et l'original est toujours conservé : « Remettre les originaux » annule le nettoyage.": "يحتفظ بالصوت البشري فقط. المقطع النظيف أصلاً لا يتغير، ويُحفظ الأصل دائماً: «استعادة المقاطع الأصلية» تلغي التنظيف."
 }

@@ -27,6 +27,9 @@ ENCODE_SECONDS = 20  # encodé par morceaux : 60 s d'un coup demandent 11 Go de 
 MIN_REF_SECONDS = 8  # extrait d'émotion plus court : complété par la voix normale
 CFG = 2.0           # réglages par défaut du modèle
 STEPS = 10
+STEP_SECONDS = 0.16  # son produit par pas de génération
+TAIL_STEPS = 3       # pas générés après le signal de fin du modèle, qui arrive souvent trop tôt
+MIN_STEPS = 3        # le modèle ignore lui-même un signal de fin dans ses tout premiers pas
 
 REPO_ID = "openbmb/VoxCPM2"
 MODEL_FILES = (
@@ -141,6 +144,58 @@ def pick_windows(audio: np.ndarray, sr: int, seconds: float, count: int) -> list
     return chosen
 
 
+def trim_tail(audio: np.ndarray, sr: int, start: int) -> np.ndarray:
+    """Fin de la phrase : on garde la voix jusqu'à son premier vrai silence après `start`.
+
+    `start` est l'endroit où le modèle voulait s'arrêter, parfois au milieu de la dernière
+    syllabe. 100 ms de calme : plus long que le silence d'un « t » ou d'un « p » dans un mot.
+    """
+    if not 0 < start < audio.size:
+        return audio
+    hop = max(1, int(sr * 0.01))
+    rms = _frames_rms(audio, sr, 0.01)
+    speech = float(np.percentile(rms, 90)) if rms.size else 0.0
+    quiet = rms < 0.03 * speech
+    first = max(0, start // hop - 10)  # le silence a pu commencer juste avant le signal de fin
+    end = audio.size
+    for i in range(first, quiet.size - 9):
+        if quiet[i: i + 10].all():
+            end = min(audio.size, (i + 10) * hop)
+            break
+    out = audio[:end].copy()
+    fade = min(int(sr * 0.02), out.size)  # pas de « clic », même si la voix ne s'est pas tue
+    out[out.size - fade:] *= np.linspace(1.0, 0.0, fade, dtype=np.float32)
+    return out
+
+
+class LateStop:
+    """Retarde de TAIL_STEPS pas le signal de fin de VoxCPM2 (branché sur sa « stop_head »).
+
+    Sans cela, la dernière syllabe est régulièrement coupée."""
+
+    def __init__(self, steps: int = TAIL_STEPS):
+        self.steps = steps
+        self.reset()
+
+    def reset(self) -> None:
+        self.step = 0
+        self.left: int | None = None  # pas encore à générer ; None : pas de signal de fin
+        self.late = False             # la génération s'est terminée avec du rab
+
+    def __call__(self, _module, _inputs, logits):
+        self.step += 1
+        if self.left is None:
+            if self.step <= MIN_STEPS or int(logits.argmax(dim=-1)[0]) != 1:
+                return None  # signal du modèle inchangé
+            self.left = self.steps
+        stop = self.left == 0
+        self.late = stop
+        self.left -= 1
+        forced = logits.clone()
+        forced[..., 0], forced[..., 1] = (0.0, 1.0) if stop else (1.0, 0.0)
+        return forced
+
+
 # --------------------------------------------------------------------------- voix
 @dataclass
 class VoiceCond:
@@ -170,6 +225,15 @@ class ExpressiveModel:
         # optimize=False : torch.compile demande un compilateur C++ sous Windows.
         self.tts = voxcpm2.VoxCPM2Model.from_local(str(self.model_dir), optimize=False, device=device)
         self.device = device
+        self._late_stop = LateStop()
+        self.tts.stop_head.register_forward_hook(self._late_stop)
+        inference = self.tts._inference
+
+        def restart(*args, **kwargs):  # appelé à chaque essai : le modèle recommence s'il a raté
+            self._late_stop.reset()
+            return inference(*args, **kwargs)
+
+        self.tts._inference = restart
 
     def to(self, device: str) -> "ExpressiveModel":
         """Le modèle se règle (précision, mémoire) à la création : on le recharge."""
@@ -231,4 +295,8 @@ class ExpressiveModel:
             cfg_value=CFG, inference_timesteps=STEPS, retry_badcase=True,
             retry_badcase_ratio_threshold=ratio,
         )
-        return wav.squeeze(0).float().cpu().numpy().astype(np.float32)
+        audio = wav.squeeze(0).float().cpu().numpy().astype(np.float32)
+        late = getattr(self, "_late_stop", None)
+        if late is not None and late.late:
+            audio = trim_tail(audio, OUTPUT_SR, audio.size - int(late.steps * STEP_SECONDS * OUTPUT_SR))
+        return audio

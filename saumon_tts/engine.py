@@ -35,6 +35,8 @@ SAMPLE_RATE = OUTPUT_SR  # son produit par l'appli (le classique, à 24 kHz, est
 CACHE_VERSION = 3  # 1 = XTTS (latents.pt), 2 = Chatterbox, 3 = VoxCPM2 (voix.pt)
 # Mémoire graphique à avoir de libre avant de charger un moteur (Go).
 VRAM_NEEDED = {ENGINE_EXPRESSIVE: 7.0, ENGINE_CLASSIC: 2.5}
+PAUSE_SECONDS = 0.15  # silence après chaque morceau de phrase
+END_SECONDS = 0.25    # silence ajouté à la toute fin : la sortie audio peut couper les dernières ms
 EMOTIONS_DIR = ASSETS_DIR / "emotions"
 
 _SENTENCE_RE = re.compile(r"(?<=[.!?…])\s+")
@@ -141,6 +143,11 @@ class TTSEngine:
         self.classic_allowed = True
         # Appelé (avec le nouveau libellé) si le GPU échoue et qu'on passe au processeur.
         self.on_device_change = None
+
+    @property
+    def lock(self):
+        """À prendre pour changer les extraits d'une voix : aucune synthèse ne les lit alors."""
+        return self._lock
 
     @property
     def loaded(self) -> bool:
@@ -439,7 +446,8 @@ class TTSEngine:
                 audio = styles_mod.apply_effects(audio, SAMPLE_RATE, keys)
             out.append(audio)
         if not out:
-            return np.zeros(int(SAMPLE_RATE * 0.15), dtype=np.float32)
+            return np.zeros(int(SAMPLE_RATE * PAUSE_SECONDS), dtype=np.float32)
+        out.append(np.zeros(int(SAMPLE_RATE * END_SECONDS), dtype=np.float32))
         return np.concatenate(out).astype(np.float32)
 
     def _synthesize(
@@ -457,7 +465,7 @@ class TTSEngine:
                 voices[name] = found or voice
             return voices[name]
 
-        silence = np.zeros(int(SAMPLE_RATE * 0.15), dtype=np.float32)
+        silence = np.zeros(int(SAMPLE_RATE * PAUSE_SECONDS), dtype=np.float32)
         groups: list[tuple[list[np.ndarray], tuple[str, ...]]] = []
         for seg in segs:
             # Une émotion ne s'applique qu'à la parole ; les effets (écho...) aussi au bruitage.
