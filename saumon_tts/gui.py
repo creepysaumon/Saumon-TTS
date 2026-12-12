@@ -13,7 +13,7 @@ from PySide6.QtCore import QObject, Qt, QUrl, Signal
 from PySide6.QtGui import QAction, QDesktopServices, QFont, QIcon
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox,
-    QFileDialog, QFormLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
+    QFileDialog, QFormLayout, QGridLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
     QListWidget, QMainWindow, QMessageBox, QPlainTextEdit, QPushButton, QSpinBox,
     QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget,
 )
@@ -27,10 +27,21 @@ from .i18n import tr
 from .manual import MAX_CHARS, build_manual
 from .paths import ASSETS_DIR, DATA_DIR
 from .player import SpeechQueue, list_output_devices
+from .kick_chat import KickChatClient
+from .tiktok_chat import TikTokChatClient
 from .twitch_chat import ChatMessage, TwitchChatClient
+from .youtube_chat import YouTubeChatClient
 from .voices import LANGUAGES, VoiceLibrary
 
 log = logging.getLogger(__name__)
+
+# plateforme -> (nom affiché, nom de la classe du client de chat)
+PLATFORMS = {
+    "twitch": ("Twitch", "TwitchChatClient"),
+    "kick": ("Kick", "KickChatClient"),
+    "youtube": ("YouTube", "YouTubeChatClient"),
+    "tiktok": ("TikTok", "TikTokChatClient"),
+}
 
 CONSENT_TEXT = (
     "⚠ Ne clone que des voix de personnes qui ont donné leur accord (ta propre voix, "
@@ -44,7 +55,7 @@ class Bridge(QObject):
 
     event = Signal(str, str)        # type, texte
     log_line = Signal(str)
-    chat_status = Signal(str)
+    chat_status = Signal(str, str)  # plateforme, texte
     model_status = Signal(str)
     voice_created = Signal(str, str)  # nom, erreur ("" si ok)
     update_checked = Signal(object, str, bool)  # ReleaseInfo ou None, erreur, demandé par l'utilisateur
@@ -293,14 +304,14 @@ class MainWindow(QMainWindow):
         )
         self.queue = SpeechQueue(self.engine, self.library, lambda: self.config, self.bridge.event.emit)
         self.processor = CommandProcessor(lambda: self.config, self.library.names, self._voice_language)
-        self.chat: TwitchChatClient | None = None
+        self.chats: dict = {}  # plateforme -> client de chat connecté (plusieurs à la fois)
         self._model_loading = False
 
         handler = QtLogHandler(self.bridge)
         logging.getLogger().addHandler(handler)
 
         tabs = QTabWidget()
-        tabs.addTab(self._build_twitch_tab(), "Twitch")
+        tabs.addTab(self._build_twitch_tab(), tr("Chat"))
         tabs.addTab(self._build_voices_tab(), tr("Voix"))
         tabs.addTab(self._build_test_tab(), tr("Tester"))
         tabs.addTab(self._build_settings_tab(), tr("Paramètres"))
@@ -341,7 +352,8 @@ class MainWindow(QMainWindow):
         self._refresh_voices()
         if self.config["model"].get("license_accepted"):
             self.load_model_async()
-        if self.config["twitch"].get("auto_connect") and self.config["twitch"].get("channel"):
+        if self.config["chat"].get("auto_connect") and any(
+                self.config[p].get("channel") for p in PLATFORMS):
             self.toggle_chat()
         if (self.config["updates"].get("check_on_start", True)
                 and not os.environ.get("SAUMON_TTS_NO_UPDATE_CHECK")
@@ -351,21 +363,50 @@ class MainWindow(QMainWindow):
     # ---------------------------------------------------------------- tabs
     def _build_twitch_tab(self) -> QWidget:
         w = QWidget()
-        self.channel_edit = QLineEdit(self.config["twitch"].get("channel", ""))
-        self.channel_edit.setPlaceholderText(tr("nom de ta chaîne Twitch"))
-        self.channel_edit.editingFinished.connect(self._save_twitch_fields)
-        self.channel_edit.setLayoutDirection(Qt.LeftToRight)
+        hints = {
+            "twitch": tr("nom de ta chaîne Twitch"),
+            "kick": tr("nom de ta chaîne Kick"),
+            "youtube": tr("@ta_chaîne YouTube ou lien du live"),
+            "tiktok": tr("@ton_pseudo TikTok"),
+        }
+        self.channel_edits: dict[str, QLineEdit] = {}
+        self.chat_status_labels: dict[str, QLabel] = {}
+        grid = QGridLayout()
+        for row, (platform, (label, _cls)) in enumerate(PLATFORMS.items()):
+            edit = QLineEdit(self.config[platform].get("channel", ""))
+            edit.setPlaceholderText(hints[platform])
+            edit.setLayoutDirection(Qt.LeftToRight)
+            edit.editingFinished.connect(self._save_twitch_fields)
+            status = QLabel("")
+            status.setMinimumWidth(220)
+            self.channel_edits[platform] = edit
+            self.chat_status_labels[platform] = status
+            grid.addWidget(QLabel(label + " :"), row, 0)
+            grid.addWidget(edit, row, 1)
+            grid.addWidget(status, row, 2)
+        grid.setColumnStretch(1, 1)
+        insta = QLabel(tr("Instagram : impossible pour l'instant, Instagram ne laisse pas les "
+                          "applis lire le chat d'un live."))
+        insta.setStyleSheet("color: gray")
+        insta.setWordWrap(True)
+        grid.addWidget(insta, len(PLATFORMS), 0, 1, 3)
+        self.channel_edit = self.channel_edits["twitch"]
         self.connect_btn = QPushButton(tr("Se connecter au chat"))
         self.connect_btn.clicked.connect(self.toggle_chat)
-        self.chat_status_label = QLabel(tr("Déconnecté"))
+        self.chat_status_label = QLabel(tr(
+            "Remplis une ou plusieurs plateformes pour un multi-live (laisse vides celles que tu "
+            "n'utilises pas). Tous les messages passent dans la même file, lus un par un. "
+            "TikTok et YouTube passent par un accès non officiel qui peut casser si la "
+            "plateforme change."))
+        self.chat_status_label.setWordWrap(True)
+        self.chat_status_label.setStyleSheet("color: gray")
         self.auto_connect = QCheckBox(tr("Se connecter au démarrage"))
-        self.auto_connect.setChecked(bool(self.config["twitch"].get("auto_connect")))
+        self.auto_connect.setChecked(bool(self.config["chat"].get("auto_connect")))
         self.auto_connect.toggled.connect(self._save_twitch_fields)
 
         top = QHBoxLayout()
-        top.addWidget(QLabel(tr("Chaîne :")))
-        top.addWidget(self.channel_edit, 1)
-        top.addWidget(self.connect_btn)
+        top.addLayout(grid, 1)
+        top.addWidget(self.connect_btn, 0, Qt.AlignTop)
 
         self.now_label = QLabel("—")
         self.now_label.setWordWrap(True)
@@ -819,29 +860,56 @@ class MainWindow(QMainWindow):
 
     # ---------------------------------------------------------------- twitch
     def _save_twitch_fields(self):
-        self.config["twitch"]["channel"] = self.channel_edit.text().strip().lstrip("#").lower()
-        self.config["twitch"]["auto_connect"] = self.auto_connect.isChecked()
+        for platform, edit in self.channel_edits.items():
+            value = edit.text().strip()
+            if platform == "twitch":
+                value = value.lstrip("#").lower()
+            self.config[platform]["channel"] = value
+        self.config["chat"]["auto_connect"] = self.auto_connect.isChecked()
         save_config(self.config)
 
+    @property
+    def chat(self):
+        """Client Twitch connecté (compatibilité)."""
+        return self.chats.get("twitch")
+
+    def _stop_chats(self):
+        for client in self.chats.values():
+            client.stop()
+        self.chats = {}
+
     def toggle_chat(self):
-        if self.chat and self.chat.running:
-            self.chat.stop()
-            self.chat = None
+        """Connecte en même temps toutes les plateformes remplies (multi-live), ou déconnecte tout."""
+        if self.chats:
+            self._stop_chats()
             self.connect_btn.setText(tr("Se connecter au chat"))
-            self.channel_edit.setEnabled(True)
+            for edit in self.channel_edits.values():
+                edit.setEnabled(True)
             return
         self._save_twitch_fields()
-        channel = self.config["twitch"]["channel"]
-        if not channel:
-            QMessageBox.information(self, tr("Chaîne"), tr("Indique le nom de ta chaîne Twitch."))
+        wanted = [p for p in PLATFORMS if self.config[p].get("channel")]
+        if not wanted:
+            QMessageBox.information(self, tr("Chaîne"), tr(
+                "Indique le nom d'au moins une chaîne (Twitch, Kick, YouTube ou TikTok)."))
             return
         if not self.library.names():
             QMessageBox.information(self, tr("Aucune voix"), tr("Crée d'abord une voix dans l'onglet Voix."))
         self.load_model_async()
-        self.chat = TwitchChatClient(channel, self._handle_chat, self.bridge.chat_status.emit)
-        self.chat.start()
-        self.connect_btn.setText(tr("Se déconnecter"))
-        self.channel_edit.setEnabled(False)
+        emit = self.bridge.chat_status.emit
+        for platform in wanted:
+            cls = globals()[PLATFORMS[platform][1]]  # lu ici pour que les tests puissent le remplacer
+            client = cls(self.config[platform]["channel"], self._handle_chat,
+                         lambda text, p=platform: emit(p, text))
+            try:
+                client.start()
+            except ValueError as exc:
+                emit(platform, str(exc))
+                continue
+            self.chats[platform] = client
+        if self.chats:
+            self.connect_btn.setText(tr("Se déconnecter"))
+            for edit in self.channel_edits.values():
+                edit.setEnabled(False)
 
     def _handle_chat(self, msg: ChatMessage):
         """Appelé depuis le thread du chat."""
@@ -857,9 +925,11 @@ class MainWindow(QMainWindow):
         elif reason:
             self.bridge.event.emit("info", tr("Ignoré : {reason}", reason=reason))
 
-    def _on_chat_status(self, text: str):
-        self.chat_status_label.setText(text)
-        log.info("Twitch : %s", text)
+    def _on_chat_status(self, platform: str, text: str):
+        label = self.chat_status_labels.get(platform)
+        if label is not None:
+            label.setText(text)
+        log.info("%s : %s", PLATFORMS.get(platform, (platform,))[0], text)
 
     def _toggle_pause(self, paused: bool):
         self.queue.set_paused(paused)
@@ -1121,8 +1191,7 @@ class MainWindow(QMainWindow):
         QApplication.quit()
 
     def closeEvent(self, event):
-        if self.chat:
-            self.chat.stop()
+        self._stop_chats()
         super().closeEvent(event)
 
 

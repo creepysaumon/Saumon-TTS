@@ -97,7 +97,7 @@ def test_window_builds(window_factory, qapp):
     w.show()
     assert w.windowTitle().startswith("Saumon-TTS")
     tabs = w.centralWidget()
-    assert [tabs.tabText(i) for i in range(tabs.count())] == ["Twitch", "Voix", "Tester", "Paramètres", "Journal"]
+    assert [tabs.tabText(i) for i in range(tabs.count())] == ["Chat", "Voix", "Tester", "Paramètres", "Journal"]
     assert "!tts" in w.syntax_label.text()
     assert pump(qapp, lambda: "prêt" in w.model_label.text())
 
@@ -313,7 +313,7 @@ def test_end_to_end_twitch_chat(window_factory, qapp, audio_factory, irc, fake_s
     w.channel_edit.setText("#MaChaine")
     w.toggle_chat()
     assert irc.expect("JOIN") == "JOIN #machaine"
-    assert pump(qapp, lambda: w.chat_status_label.text() == "Connecté à #machaine")
+    assert pump(qapp, lambda: w.chat_status_labels["twitch"].text() == "Connecté à #machaine")
     assert w.connect_btn.text() == "Se déconnecter"
     assert json.loads(config_mod.CONFIG_PATH.read_text())["twitch"]["channel"] == "machaine"
 
@@ -340,7 +340,7 @@ def test_end_to_end_twitch_chat(window_factory, qapp, audio_factory, irc, fake_s
 
 
 def test_auto_connect_on_start(window_factory, qapp, irc, audio_factory):
-    w = window_factory(twitch={"channel": "machaine", "auto_connect": True})
+    w = window_factory(twitch={"channel": "machaine"}, chat={"auto_connect": True})
     assert irc.expect("JOIN") == "JOIN #machaine"
 
 
@@ -623,3 +623,53 @@ def test_manual_dialog_copies(window_factory, qapp, audio_factory):
     assert QApplication.clipboard().text() == text
     dlg.edit.setPlainText("x" * 501)
     assert "501 / 500" in dlg.count.text()
+
+
+def test_multi_live_twitch_kick_tiktok(window_factory, qapp, audio_factory, irc, fake_sd, fake_model, monkeypatch):
+    """Multi-live : Twitch + Kick (+ TikTok vide = ignoré) en même temps, une seule file, pas de superposition."""
+    from .fake_servers import FakeCentrifugoServer
+    from .test_platforms import kick_data
+
+    pusher = FakeCentrifugoServer()
+    monkeypatch.setattr(gui_mod, "KickChatClient",
+                        functools.partial(gui_mod.KickChatClient, ws_url=pusher.url, chatroom_id=9, token="t"))
+    try:
+        w = window_factory()
+        add_voice(w, audio_factory, "Saumon")
+        w.channel_edits["twitch"].setText("machaine")
+        w.channel_edits["kick"].setText("https://kick.com/MaChaine")
+        w.toggle_chat()
+        assert set(w.chats) == {"twitch", "kick"}
+        assert irc.expect("JOIN") == "JOIN #machaine"
+        assert pusher.expect("subscribe")["subscribe"]["channel"] == "chatrooms.9.v2"
+        assert pump(qapp, lambda: w.chat_status_labels["kick"].text() == "Connecté à machaine")
+        saved = json.loads(config_mod.CONFIG_PATH.read_text())
+        assert saved["kick"]["channel"] == "https://kick.com/MaChaine"
+
+        fake_sd.play_seconds = 0.1
+        for i in range(3):
+            irc.send(f"@badges= :tw{i}!t@t PRIVMSG #machaine :!tts twitch {i}")
+            pusher.send_event("chatrooms.9.v2", "App\\Events\\ChatMessageEvent", kick_data(f"Kick{i}", f"!tts kick {i}"))
+        assert fake_sd.wait_played(6)
+        assert fake_sd.overlaps == 0
+        texts = sorted(c["text"] for c in fake_model.inference_calls)
+        assert texts == sorted([f"twitch {i}" for i in range(3)] + [f"kick {i}" for i in range(3)])
+
+        # un modo Kick coupe une lecture lancée depuis Twitch
+        fake_sd.play_seconds = 30
+        irc.send("@badges= :carl!c@c PRIVMSG #machaine :!tts un très long message")
+        assert fake_sd.wait_played(7)
+        pusher.send_event("chatrooms.9.v2", "App\\Events\\ChatMessageEvent", kick_data("Modo", "!ttsskip", ["moderator"]))
+        assert pump(qapp, lambda: fake_sd.stops == 1)
+
+        w.toggle_chat()
+        assert w.chats == {} and w.connect_btn.text() == "Se connecter au chat"
+        assert w.channel_edits["kick"].isEnabled()
+    finally:
+        pusher.close()
+
+
+def test_connect_without_any_channel(window_factory, dialogs):
+    w = window_factory()
+    w.toggle_chat()
+    assert w.chats == {}

@@ -41,6 +41,7 @@ class ChatMessage:
     text: str
     channel: str
     tags: dict = field(default_factory=dict)
+    platform: str = "twitch"      # twitch | kick | youtube | tiktok
 
     @property
     def badges(self) -> set[str]:
@@ -49,7 +50,7 @@ class ChatMessage:
 
     @property
     def is_broadcaster(self) -> bool:
-        return "broadcaster" in self.badges or self.user == self.channel
+        return "broadcaster" in self.badges or (self.platform == "twitch" and self.user == self.channel)
 
     @property
     def is_moderator(self) -> bool:
@@ -95,6 +96,8 @@ def parse_privmsg(line: str) -> ChatMessage | None:
 
 class TwitchChatClient:
     """Thread qui reste connecté au chat et appelle on_message pour chaque message."""
+
+    platform = "twitch"
 
     def __init__(
         self,

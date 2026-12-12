@@ -53,6 +53,7 @@ class SpeechQueue:
         self._skip = threading.Event()
         self._generation = 0
         self._paused = threading.Event()
+        self._add_lock = threading.Lock()  # plusieurs chats (Twitch, TikTok...) ajoutent en même temps
         threading.Thread(target=self._synth_loop, name="tts-synth", daemon=True).start()
         threading.Thread(target=self._play_loop, name="tts-play", daemon=True).start()
 
@@ -62,10 +63,11 @@ class SpeechQueue:
 
     def add(self, req: TTSRequest) -> bool:
         max_queue = int(self.get_config()["tts"].get("max_queue", 10))
-        if max_queue > 0 and self.pending() >= max_queue:
-            self.on_event("info", tr("File pleine, message de {user} ignoré", user=req.display_name))
-            return False
-        self._requests.put(req)
+        with self._add_lock:
+            if max_queue > 0 and self.pending() >= max_queue:
+                self.on_event("info", tr("File pleine, message de {user} ignoré", user=req.display_name))
+                return False
+            self._requests.put(req)
         self.on_event("info", tr("En file ({voice}) {user} : {text}", voice=_label(req), user=req.display_name, text=req.text))
         return True
 

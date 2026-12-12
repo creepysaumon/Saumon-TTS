@@ -1,7 +1,7 @@
 """Lecture et écriture de config.json.
 
-Aucun identifiant Twitch n'est nécessaire : la lecture du chat se fait en
-connexion anonyme (lecture seule). Seul le nom de la chaîne est demandé.
+Aucun identifiant n'est nécessaire : la lecture du chat (Twitch, Kick, YouTube,
+TikTok) se fait en lecture seule, sans compte. Seul le nom de la chaîne est demandé.
 """
 
 from __future__ import annotations
@@ -17,7 +17,12 @@ log = logging.getLogger(__name__)
 DEFAULT_CONFIG: dict = {
     "twitch": {
         "channel": "",            # nom de ta chaîne, ex. "monpseudo"
-        "auto_connect": False,
+    },
+    "kick": {"channel": ""},      # nom de ta chaîne Kick
+    "youtube": {"channel": ""},   # @chaîne, lien de la chaîne ou lien du live
+    "tiktok": {"channel": ""},    # @pseudo TikTok
+    "chat": {
+        "auto_connect": False,    # se connecte au démarrage à toutes les chaînes remplies
     },
     "tts": {
         "command": "!tts",        # commande déclenchant la lecture
@@ -32,7 +37,8 @@ DEFAULT_CONFIG: dict = {
         "read_username": False,   # lit "pseudo dit : ..." avant le message
         "strip_emotes": True,
         "strip_links": True,
-        "ignored_users": ["nightbot", "streamelements", "streamlabs", "moobot", "fossabot"],
+        "ignored_users": ["nightbot", "streamelements", "streamlabs", "moobot", "fossabot", "botrix",
+                          "kickbot"],
         "banned_words": [],
     },
     "audio": {
@@ -68,7 +74,12 @@ def load_config() -> dict:
     if CONFIG_PATH.exists():
         try:
             data = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
-            return _merge(DEFAULT_CONFIG, data)
+            cfg = _merge(DEFAULT_CONFIG, data)
+            # anciennes versions : "auto_connect" était dans la section twitch
+            if "chat" not in data and isinstance(data.get("twitch"), dict):
+                cfg["chat"]["auto_connect"] = bool(data["twitch"].get("auto_connect", False))
+            cfg["twitch"].pop("auto_connect", None)
+            return cfg
         except (OSError, json.JSONDecodeError) as exc:
             log.error("config.json illisible (%s), valeurs par défaut utilisées", exc)
     cfg = copy.deepcopy(DEFAULT_CONFIG)

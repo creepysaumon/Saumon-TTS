@@ -14,6 +14,7 @@ Syntaxe :
 from __future__ import annotations
 
 import re
+import threading
 import time
 from dataclasses import dataclass, field
 from typing import Callable
@@ -120,6 +121,7 @@ class CommandProcessor:
         self.get_voice_names = get_voice_names
         self.get_voice_language = get_voice_language or (lambda name: "fr")
         self._last_use: dict[str, float] = {}
+        self._lock = threading.Lock()  # appelé par les threads de plusieurs chats à la fois
 
     def is_skip(self, msg: ChatMessage) -> bool:
         cmd = self.get_config()["tts"].get("skip_command", "").strip().lower()
@@ -127,6 +129,10 @@ class CommandProcessor:
 
     def process(self, msg: ChatMessage) -> tuple[TTSRequest | None, str]:
         """Retourne (requête, raison). requête est None si le message est ignoré."""
+        with self._lock:
+            return self._process(msg)
+
+    def _process(self, msg: ChatMessage) -> tuple[TTSRequest | None, str]:
         cfg = self.get_config()["tts"]
         command = cfg["command"].strip().lower()
         raw = msg.text.strip()
@@ -142,8 +148,9 @@ class CommandProcessor:
 
         cooldown = float(cfg.get("user_cooldown_s", 0))
         now = time.monotonic()
+        user_key = f"{msg.platform}:{msg.user}"  # "alice" sur Kick n'est pas "alice" sur Twitch
         if cooldown > 0 and not msg.is_moderator:
-            last = self._last_use.get(msg.user)
+            last = self._last_use.get(user_key)
             if last is not None and now - last < cooldown:
                 return None, tr("{user} est en cooldown", user=msg.display_name)
 
@@ -206,6 +213,6 @@ class CommandProcessor:
             says = SAYS.get(self.get_voice_language(voice), SAYS["en"])
             text = says.format(user=msg.display_name, text=text)
 
-        self._last_use[msg.user] = now
+        self._last_use[user_key] = now
         shown = used_styles(text) if allow_styles else []
         return TTSRequest(msg.user, msg.display_name, voice, text, shown), ""

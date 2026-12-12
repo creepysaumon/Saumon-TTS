@@ -47,8 +47,11 @@ class FakeSoundDevice(types.ModuleType):
         self._stream = FakeStream(0)
         self.stops = 0
         self.played_event = threading.Event()
+        self.overlaps = 0  # lectures lancées alors qu'une autre jouait encore
 
     def play(self, audio, samplerate, device=None):
+        if self._stream.active:
+            self.overlaps += 1
         self.played.append({"audio": np.array(audio), "sr": samplerate, "device": device})
         self._stream = FakeStream(self.play_seconds)
         self.played_event.set()

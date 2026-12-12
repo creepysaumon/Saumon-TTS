@@ -12,3 +12,7 @@ librosa>=0.11
 six
 imageio-ffmpeg>=0.5
 certifi
+# Chat Kick (websocket public)
+websocket-client>=1.8
+# Chat TikTok LIVE (bibliothèque non officielle, figée : TikTok casse souvent les anciennes versions)
+TikTokLive==7.0.1

@@ -150,3 +150,50 @@ def test_pause_and_resume(sq, fake_sd):
 
 def test_list_output_devices(fake_sd):
     assert list_output_devices() == [(1, "Haut-parleurs (FakeAPI)"), (2, "Câble virtuel (FakeAPI)")]
+
+
+def test_concurrent_sources_never_overlap(sq, fake_sd, cfg):
+    """Multi-live : plusieurs chats ajoutent en même temps, la lecture reste une par une."""
+    import threading
+
+    cfg["tts"]["max_queue"] = 0  # pas de limite pour ce test
+    fake_sd.play_seconds = 0.02
+    barrier = threading.Barrier(4)
+
+    def chat(platform):
+        barrier.wait()
+        for i in range(5):
+            sq.add(req(f"{platform} message {i}", user=platform))
+
+    threads = [threading.Thread(target=chat, args=(p,)) for p in ("twitch", "kick", "youtube", "tiktok")]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert fake_sd.wait_played(20)
+    assert fake_sd.overlaps == 0
+
+
+def test_queue_limit_holds_with_concurrent_adds(sq, cfg, fake_sd):
+    import threading
+
+    sq.set_paused(True)  # rien ne sort de la file pendant le test
+    cfg["tts"]["max_queue"] = 5
+    results = []
+    lock = threading.Lock()
+
+    def chat():
+        for i in range(10):
+            ok = sq.add(req(f"message {i}"))
+            with lock:
+                results.append(ok)
+
+    threads = [threading.Thread(target=chat) for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    accepted = sum(results)
+    # la synthèse peut déjà avoir sorti quelques messages de la file d'attente
+    assert 5 <= accepted <= 5 + 4
+    sq.set_paused(False)

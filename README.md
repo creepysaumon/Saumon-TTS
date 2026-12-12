@@ -1,10 +1,10 @@
 # Saumon-TTS
 
-Logiciel de TTS (synthèse vocale) IA pour Twitch, qui tourne **entièrement sur ton ordinateur** (Windows, macOS ou Linux) :
+Logiciel de TTS (synthèse vocale) IA pour Twitch, Kick, YouTube et TikTok, qui tourne **entièrement sur ton ordinateur** (Windows, macOS ou Linux) :
 
 1. **Clone une voix** à partir d'un ou plusieurs fichiers audio ou vidéo (mp3, wav, flac, ogg, opus, m4a, aac, wma, mp4, mkv, webm...).
 2. **Utilise ces voix en TTS** (onglet *Tester*).
-3. **Surveille ton chat Twitch** et lit à voix haute les messages qui commencent par la commande choisie (`!tts` par défaut).
+3. **Surveille ton chat Twitch, Kick, YouTube et/ou TikTok** (plusieurs à la fois pour un multi-live) et lit à voix haute les messages qui commencent par la commande choisie (`!tts` par défaut).
 
 Le clonage utilise le modèle open-source **XTTS-v2** (Coqui, maintenu par [idiap/coqui-ai-TTS](https://github.com/idiap/coqui-ai-TTS)), qui parle français et 16 autres langues, et n'a besoin que de quelques secondes d'audio.
 
@@ -78,9 +78,20 @@ Un dossier cloné avec git se met à jour avec `git pull` (la mise à jour inté
 - Choisis une voix, écris un texte, clique **Lire**.
 - Le champ *Simulation du chat* permet de tester la commande exactement comme dans le chat, ex. `!tts saumon: salut`.
 
-### Twitch (onglet *Twitch*)
-- Entre **le nom de ta chaîne** et clique **Se connecter au chat**.
-- **Aucun mot de passe ni token n'est nécessaire** : l'application lit le chat en mode anonyme (lecture seule), comme un spectateur non connecté. Elle n'écrit jamais dans ton chat.
+### Chat (onglet *Chat*)
+- Remplis **une ou plusieurs plateformes** et clique **Se connecter au chat** : toutes les chaînes remplies sont connectées en même temps (multi-live, par exemple Twitch + TikTok). Laisse vides celles que tu n'utilises pas.
+- Tous les messages arrivent dans **la même file d'attente** : les voix sont lues une par une, dans l'ordre, jamais en même temps.
+- **Aucun mot de passe ni token n'est nécessaire** : l'application lit les chats en lecture seule, comme un spectateur non connecté. Elle n'écrit jamais dans ton chat.
+
+| Plateforme | Ce qu'il faut entrer | Remarques |
+|---|---|---|
+| Twitch | nom de ta chaîne | connexion officielle anonyme, la plus fiable |
+| Kick | nom de ta chaîne (ou son lien) | même accès que la page kick.com, peut casser si Kick change son site |
+| YouTube | `@ta_chaîne`, le lien de ta chaîne ou le lien du live | même accès que la fenêtre « chat en direct » de youtube.com, sans clé d'API ; trouve tout seul le live en cours ; quelques secondes de décalage |
+| TikTok | `@ton_pseudo` | bibliothèque non officielle [TikTokLive](https://github.com/isaackogan/TikTokLive) ; TikTok change souvent, une mise à jour de l'appli peut être nécessaire |
+| Instagram | — | impossible pour l'instant : Instagram ne laisse pas les applis lire le chat d'un live (seulement les comptes pro via une appli Meta validée) |
+
+Les rôles sont reconnus partout pour les permissions et `!ttsskip` : streamer, modérateurs (Twitch, Kick, YouTube, TikTok), VIP/OG (Twitch, Kick), abonnés et membres (Twitch, Kick, YouTube, TikTok). Le délai entre deux messages d'un même viewer est compté par plateforme.
 - Boutons : **Pause**, **Passer** (coupe le message en cours), **Vider la file**, et la case **TTS activé**.
 
 ### Syntaxe dans le chat
@@ -133,7 +144,7 @@ Dans l'onglet *Twitch*, le bouton **📋 Manuel des commandes pour ton bot...** 
 
 ## Tests automatiques
 
-294 tests vérifient l'appli sans jouer de son ni télécharger le modèle : la carte son et le modèle XTTS sont simulés, et un faux serveur Twitch remplace le vrai.
+Les tests vérifient l'appli sans jouer de son ni télécharger le modèle : la carte son et le modèle XTTS sont simulés, et de faux serveurs remplacent Twitch, Kick, YouTube et TikTok.
 
 - **Windows** : double-clique sur `tests.bat`.
 - **macOS / Linux** : `./tests.sh`.
@@ -143,6 +154,8 @@ Au premier lancement, le script installe `pytest` dans le Python embarqué. Tu p
 Ce qui est couvert :
 - **Commandes du chat** : syntaxe, choix de la voix, permissions par rôle, délai par viewer, emotes, liens, mots interdits, utilisateurs ignorés, commande pour passer.
 - **Chat Twitch** : lecture des messages IRC, connexion anonyme, PING/PONG, reconnexion, contre un faux serveur.
+- **Chats Kick, YouTube, TikTok** : rôles, emotes, connexion, reconnexion, live terminé, contre de faux serveurs (websocket Kick, pages et API YouTube, bibliothèque TikTokLive simulée).
+- **Multi-live** : Twitch + Kick en même temps vers la même file, sans superposition, et plusieurs chats qui ajoutent des messages au même instant.
 - **Voix** : lecture de nombreux formats audio et vidéo (m4a, opus, wma, mp4, mkv, webm...), nettoyage des silences, refus sans consentement, audio trop court, suppression.
 - **Moteur** : découpage du texte, cache des voix, téléchargement du modèle sans jeton Hugging Face.
 - **File de lecture** : ordre, volume, sortie audio, passer, vider, pause, erreurs.
@@ -196,6 +209,6 @@ Certains antivirus se méfient quand même des scripts qui téléchargent des fi
 - **« Modèle : prêt sur Processeur » alors que j'ai une carte graphique** : mets à jour le pilote de ta carte (NVIDIA, AMD Adrenalin ou Intel), puis relance `install.bat` (il remplace PyTorch si la carte détectée a changé). Vérifie aussi dans la table plus haut que ta carte est prise en charge.
 - **Carte AMD sous Windows, erreur de DLL manquante** : installe le [Visual C++ Redistributable x64](https://aka.ms/vs/17/release/vc_redist.x64.exe). Désactive aussi Smart App Control s'il bloque ROCm.
 - **Fichier audio illisible** : vérifie qu'il se lit dans un lecteur multimédia ; sinon convertis-le en wav (Audacity, par exemple).
-- **Rien ne se passe dans le chat** : vérifie l'orthographe de la chaîne, le statut affiché sous le champ, la case *TTS activé*, la permission choisie et l'onglet *Journal*.
+- **Rien ne se passe dans le chat** : vérifie l'orthographe de la chaîne, le statut affiché à côté du champ (YouTube et TikTok ne se connectent que pendant un live), la case *TTS activé*, la permission choisie et l'onglet *Journal*.
 - **L'application ne s'ouvre pas** : lance `lancer-debug.bat` pour voir le message d'erreur.
 - Les détails des erreurs sont dans `data/saumon-tts.log`.

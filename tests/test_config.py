@@ -60,3 +60,11 @@ def test_no_credentials_in_config():
 def test_save_is_atomic(cfg_path):
     save_config(DEFAULT_CONFIG)
     assert not cfg_path.with_suffix(".json.tmp").exists()
+
+
+def test_old_auto_connect_moved_to_chat(cfg_path):
+    cfg_path.write_text(json.dumps({"twitch": {"channel": "moi", "auto_connect": True}}), encoding="utf-8")
+    cfg = load_config()
+    assert cfg["chat"]["auto_connect"] is True
+    assert "auto_connect" not in cfg["twitch"]
+    assert cfg["kick"]["channel"] == cfg["youtube"]["channel"] == cfg["tiktok"]["channel"] == ""
