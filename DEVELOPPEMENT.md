@@ -1,0 +1,78 @@
+# Développement de Saumon-TTS
+
+Ce guide s'adresse à ceux qui modifient le code. Pour installer et utiliser l'application, voir le [README](README.md).
+
+## Travailler depuis git
+
+```
+git clone https://github.com/creepysaumon/Saumon-TTS.git
+```
+
+L'installation est la même que pour les utilisateurs (`install.bat` ou `bash install.sh`). Un dossier cloné se met à jour avec `git pull` : la mise à jour intégrée le refuse, pour ne pas écraser ton travail.
+
+## Structure du projet
+
+```
+main.py              point d'entrée
+install.bat          installation Windows (Python portable + dépendances)
+scripts/             détection de la carte graphique pour install.bat
+lancer.bat           lancement Windows (lancer-debug.bat : avec console)
+install.sh           installation macOS / Linux
+lancer.sh            lancement macOS / Linux
+upgrade.bat / .sh    mise à jour vers la dernière version (garde réglages, voix et modèle)
+tests.bat / tests.sh tests automatiques
+tests/               code des tests
+python/              Python portable embarqué (créé par install.bat)
+config/              personnalisation de l'utilisateur (jamais dans git) :
+  config.json        réglages (créé au premier lancement, modifiable à la main)
+  voices/            voix (un dossier par voix : extraits wav, cache, styles/ = extraits d'émotion)
+  sounds/fart/       bruits de pet ajoutés (mp3, wav...), en plus de ceux fournis
+data/models/         modèles de voix téléchargés (se retéléchargent tout seuls)
+data/saumon-tts.log  journal
+saumon_tts/          code source
+```
+
+## Moteurs de voix
+
+- **Classique** (`saumon_tts/classic.py`) : XTTS-v2. Le timbre et le ton sont calculés sur 60 s d'extraits au plus, puis gardés dans `latents.pt`, dans le dossier de la voix. Pour une émotion, il prend le ton de l'extrait d'émotion de la voix. S'il n'y en a pas, il ajoute l'écart entre un acteur ému et le même acteur neutre (`saumon_tts/assets/emotions/`).
+- **Expressif** (`saumon_tts/expressive.py`) : VoxCPM2. La référence est le passage de 60 s le plus parlé et le plus vivant des extraits, gardée dans `voix.pt`. L'émotion est une courte consigne écrite entre parenthèses devant le texte (« en colère, crie »). Les parenthèses tapées dans le chat sont donc retirées avant la synthèse.
+- `saumon_tts/engine.py` choisit le moteur de chaque voix, charge les modèles à la demande et repasse sur le processeur si le GPU échoue. Toute l'application sort du son à 48 kHz.
+- `voxcpm` est installé avec `--no-deps` (`requirements-modele.txt`) : ses dépendances utiles sont dans `requirements.txt`.
+
+## Traductions
+
+Les traductions sont dans `saumon_tts/locales/<langue>.json` (texte français → traduction). `python scripts/i18n_strings.py` liste les textes manquants.
+
+## Tests automatiques
+
+Les tests vérifient l'appli sans jouer de son ni télécharger le modèle : la carte son et le modèle de voix sont simulés, et de faux serveurs remplacent Twitch, Kick, YouTube et TikTok.
+
+- **Windows** : double-clique sur `tests.bat`.
+- **macOS / Linux** : `./tests.sh`.
+
+Au premier lancement, le script installe `pytest` dans le Python embarqué. Tu peux passer des options à pytest, par exemple `tests.bat -k twitch` pour ne lancer que les tests du chat.
+
+Ce qui est couvert :
+- **Commandes du chat** : syntaxe, choix de la voix, permissions par rôle, délai par viewer, emotes, liens, mots interdits, utilisateurs ignorés, commande pour passer.
+- **Chat Twitch** : lecture des messages IRC, connexion anonyme, PING/PONG, reconnexion, contre un faux serveur.
+- **Chats Kick, YouTube, TikTok** : rôles, emotes, connexion, reconnexion, live terminé, contre de faux serveurs (websocket Kick, pages et API YouTube, bibliothèque TikTokLive simulée).
+- **Multi-live** : Twitch + Kick en même temps vers la même file, sans superposition, et plusieurs chats qui ajoutent des messages au même instant.
+- **Voix** : lecture de nombreux formats audio et vidéo (m4a, opus, wma, mp4, mkv, webm...), nettoyage des silences, refus sans consentement, audio trop court, suppression.
+- **Moteur** : découpage du texte, cache des voix, téléchargement du modèle sans jeton Hugging Face.
+- **File de lecture** : ordre, volume, sortie audio, passer, vider, pause, erreurs.
+- **Mise à jour** : choix de la bonne archive, vérification SHA-256, remplacement du code sans toucher à config/, data/ ni python/, détection des dépendances modifiées.
+- **Dossier config** : déplacement automatique des anciens réglages, voix et sons, sans rien écraser.
+- **Interface** : réglages enregistrés, création de voix, onglet Tester, et un scénario complet du chat Twitch jusqu'au son.
+
+Sur GitHub, les tests tournent aussi automatiquement sur Windows et Linux à chaque push sur `main` et à chaque pull request (onglet *Actions*). Ceux de macOS se lancent à la main depuis cet onglet.
+
+## Publier une version
+
+1. Mets à jour `__version__` dans `saumon_tts/__init__.py` (par exemple `0.2.0`) et pousse ce changement.
+2. Crée et pousse le tag correspondant :
+   ```
+   git tag v0.2.0
+   git push origin v0.2.0
+   ```
+3. GitHub relance les tests, construit les paquets Windows et macOS/Linux, puis crée la Release avec les fichiers à télécharger. Si le tag ne correspond pas à `__version__`, rien n'est publié.
+4. GitHub met une liste de changements automatique. Pour de vraies notes : `gh release edit v0.2.0 --notes-file notes.md`.

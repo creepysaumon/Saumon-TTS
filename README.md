@@ -83,15 +83,13 @@ Ta personnalisation (dossier `config/`) et le modèle (dossier `data/`) sont con
 - **Sans ouvrir l'application** : ferme Saumon-TTS puis double-clique sur `upgrade.bat` (Windows) ou lance `./upgrade.sh` (macOS/Linux).
 - **Depuis la version 0.1.1** (qui n'a pas encore la mise à jour intégrée) : télécharge la nouvelle version sur la page [Releases](https://github.com/creepysaumon/Saumon-TTS/releases/latest), décompresse-la, puis copie le **contenu** du dossier obtenu dans ton dossier Saumon-TTS en acceptant de remplacer les fichiers. Ta personnalisation n'est pas dans l'archive, elle reste en place.
 
-Un dossier cloné avec git se met à jour avec `git pull` (la mise à jour intégrée le refuse pour ne pas écraser ton travail).
-
 ## Utilisation
 
 ### Créer une voix (onglet *Voix*)
 - Clique sur **Nouvelle voix depuis des mp3...**, donne un nom (ex. `Saumon`), choisis la langue parlée et le moteur (Classique conseillé), ajoute un ou plusieurs extraits, coche la case de consentement.
 - **Changer de moteur** passe la voix sélectionnée sur l'autre moteur, sans rien recréer : compare les deux et garde celui qui ressemble le plus. La colonne *Moteur* indique celui de chaque voix. Chaque modèle se télécharge la première fois qu'une voix l'utilise (~1,8 Go pour le classique, ~5 Go pour l'expressif).
 - Formats acceptés : à peu près tout. Les formats audio (mp3, wav, flac, ogg, opus, m4a, aac, wma, aiff...) et la piste son des vidéos (mp4, mkv, mov, webm, avi...) sont lus grâce à un ffmpeg embarqué : rien à installer. Tu peux aussi glisser-déposer les fichiers dans la fenêtre.
-- Conseils pour une bonne ressemblance : **15 à 60 s** de parole claire au total, une seule personne, sans musique ni bruit de fond. Plusieurs extraits différents aident.
+- Conseils pour une bonne ressemblance : au moins **15 s** de parole claire au total, idéalement 60 s ou plus, une seule personne, sans musique ni bruit de fond. Plusieurs extraits différents aident.
 - La première voix créée devient la voix par défaut (modifiable avec **Définir par défaut**).
 
 ### Tester (onglet *Tester*)
@@ -142,14 +140,18 @@ Des variations entre parenthèses, au début ou n'importe où dans le message. C
 - Une parenthèse inconnue, ex. `(lol)`, est simplement lue.
 
 **Les émotions sont jouées par le modèle lui-même**, pas ajoutées par-dessus.
-- *Moteur classique* : le modèle prend le « ton » d'un extrait où l'émotion est jouée (celui de la voix s'il existe, sinon l'écart entre un acteur ému et le même acteur neutre), en gardant le timbre de la voix. Le rendu est plus discret qu'avec le moteur expressif ; pour une émotion bien marquée, ajoute un extrait de la voix qui la joue (bouton **🎭 Émotions...**).
-- *Moteur expressif* : l'émotion est demandée au modèle par une courte consigne écrite (« en colère, crie »), et c'est lui qui la joue avec le timbre de la voix. Pour un rendu plus personnel, ajoute dans l'onglet *Voix* (bouton **🎭 Émotions...**) un extrait de 6 à 15 s où **la même voix** joue cette émotion : il sert alors de référence. Seuls les **effets** (`(robot)`, `(demon)`, `(helium)`, `(radio)`, `(echo)`) transforment le son. Les variations se désactivent dans les *Paramètres*.
+- *Moteur classique* : le rendu est plus discret. Sans extrait d'émotion de ta voix, il s'inspire du ton d'un acteur.
+- *Moteur expressif* : l'émotion est plus marquée, avec le timbre de la voix.
 
-### Copie des intonations
-Moteur expressif seulement. L'application écoute **tous** les extraits et choisit le passage de 60 s où la personne parle le plus, avec le plus d'intonation. Le modèle s'en sert de référence pour le timbre et la façon de parler. Si ce passage est très expressif (crié, rieur, chuchoté...), la voix clonée le sera aussi. Conseil : donne 1 à 3 min d'extraits variés, sans musique.
+Pour un rendu plus personnel, avec les deux moteurs, ajoute dans l'onglet *Voix* (bouton **🎭 Émotions...**) un extrait de 6 à 15 s où **la même voix** joue cette émotion.
+
+Seuls les **effets** (`(robot)`, `(demon)`, `(helium)`, `(radio)`, `(echo)`) transforment le son. Les variations se désactivent dans les *Paramètres*.
+
+### Bien choisir ses extraits
+Les deux moteurs écoutent jusqu'à 60 s de tes extraits. Avec le moteur expressif, l'application écoute **tous** les extraits et choisit le passage de 60 s où la personne parle le plus, avec le plus d'intonation. Si ce passage est très expressif (crié, rieur, chuchoté...), la voix clonée le sera aussi. Conseil : donne 1 à 3 min d'extraits variés, sans musique.
 
 ### Manuel des commandes pour ton bot
-Dans l'onglet *Twitch*, le bouton **📋 Manuel des commandes pour ton bot...** affiche un résumé de toutes les commandes en une ligne de 500 caractères maximum (la limite du chat Twitch), calculé d'après tes réglages (commande, options activées, voix). Clique sur **Copier** et colle-le dans ton bot (Nightbot, StreamElements...) comme réponse à une commande, par exemple `!ttshelp`. Le texte est dans la langue de l'interface et tu peux le retoucher avant de le copier.
+Dans l'onglet *Chat*, le bouton **📋 Manuel des commandes pour ton bot...** affiche un résumé de toutes les commandes en une ligne de 500 caractères maximum (la limite du chat Twitch), calculé d'après tes réglages (commande, options activées, voix). Clique sur **Copier** et colle-le dans ton bot (Nightbot, StreamElements...) comme réponse à une commande, par exemple `!ttshelp`. Le texte est dans la langue de l'interface et tu peux le retoucher avant de le copier.
 
 ### Paramètres
 - Commande TTS (`!tts`) et commande pour passer (`!ttsskip`), variations de voix activées ou non.
@@ -163,64 +165,8 @@ Dans l'onglet *Twitch*, le bouton **📋 Manuel des commandes pour ton bot...** 
 
 ### Langues
 - **Langue de l'interface** (Paramètres) : *Automatique* prend la langue de l'ordinateur si elle est disponible, sinon l'anglais. Le changement s'applique au redémarrage (l'application propose de redémarrer). L'arabe et l'ourdou s'affichent de droite à gauche.
-- **Langue parlée par une voix** : elle se choisit à la création de la voix (« Langue parlée »). Le moteur expressif parle 23 langues : français, anglais, espagnol, allemand, italien, portugais, polonais, turc, russe, néerlandais, arabe, chinois, coréen, japonais, hindi, danois, grec, finnois, hébreu, malais, norvégien, suédois et swahili. Il **ne parle pas** le bengali, l'indonésien ni l'ourdou : l'interface existe dans ces langues, mais la voix ne peut pas les lire correctement (le malais est très proche de l'indonésien ; pour l'ourdou parlé, le hindi est le plus proche, mais il faut écrire en devanagari). Ces 23 langues valent pour le moteur expressif. Le moteur classique en parle 17 (pas le danois, le grec, le finnois, l'hébreu, le malais, le norvégien, le suédois ni le swahili, qu'il lit en anglais).
+- **Langue parlée par une voix** : elle se choisit à la création de la voix (« Langue parlée »). Le moteur expressif parle 23 langues : français, anglais, espagnol, allemand, italien, portugais, polonais, turc, russe, néerlandais, arabe, chinois, coréen, japonais, hindi, danois, grec, finnois, hébreu, malais, norvégien, suédois et swahili. Il **ne parle pas** le bengali, l'indonésien ni l'ourdou : l'interface existe dans ces langues, mais la voix ne peut pas les lire correctement (le malais est très proche de l'indonésien ; pour l'ourdou parlé, le hindi est le plus proche, mais il faut écrire en devanagari). Le moteur classique en parle 17 (pas le danois, le grec, le finnois, l'hébreu, le malais, le norvégien, le suédois ni le swahili, qu'il lit en anglais).
 - Avec « Lire le pseudo avant le message », la phrase « pseudo dit : ... » est dite dans la langue de la voix.
-- Pour vérifier les traductions : `python scripts/i18n_strings.py` liste les textes manquants. Les traductions sont dans `saumon_tts/locales/<langue>.json` (texte français → traduction).
-
-## Tests automatiques
-
-Les tests vérifient l'appli sans jouer de son ni télécharger le modèle : la carte son et le modèle de voix sont simulés, et de faux serveurs remplacent Twitch, Kick, YouTube et TikTok.
-
-- **Windows** : double-clique sur `tests.bat`.
-- **macOS / Linux** : `./tests.sh`.
-
-Au premier lancement, le script installe `pytest` dans le Python embarqué. Tu peux passer des options à pytest, par exemple `tests.bat -k twitch` pour ne lancer que les tests du chat.
-
-Ce qui est couvert :
-- **Commandes du chat** : syntaxe, choix de la voix, permissions par rôle, délai par viewer, emotes, liens, mots interdits, utilisateurs ignorés, commande pour passer.
-- **Chat Twitch** : lecture des messages IRC, connexion anonyme, PING/PONG, reconnexion, contre un faux serveur.
-- **Chats Kick, YouTube, TikTok** : rôles, emotes, connexion, reconnexion, live terminé, contre de faux serveurs (websocket Kick, pages et API YouTube, bibliothèque TikTokLive simulée).
-- **Multi-live** : Twitch + Kick en même temps vers la même file, sans superposition, et plusieurs chats qui ajoutent des messages au même instant.
-- **Voix** : lecture de nombreux formats audio et vidéo (m4a, opus, wma, mp4, mkv, webm...), nettoyage des silences, refus sans consentement, audio trop court, suppression.
-- **Moteur** : découpage du texte, cache des voix, téléchargement du modèle sans jeton Hugging Face.
-- **File de lecture** : ordre, volume, sortie audio, passer, vider, pause, erreurs.
-- **Mise à jour** : choix de la bonne archive, vérification SHA-256, remplacement du code sans toucher à config/, data/ ni python/, détection des dépendances modifiées.
-- **Dossier config** : déplacement automatique des anciens réglages, voix et sons, sans rien écraser.
-- **Interface** : réglages enregistrés, création de voix, onglet Tester, et un scénario complet du chat Twitch jusqu'au son.
-
-Sur GitHub, les tests tournent aussi automatiquement sur Windows, macOS et Linux à chaque push sur `main` et à chaque pull request (onglet *Actions*).
-
-## Publier une version
-
-1. Mets à jour `__version__` dans `saumon_tts/__init__.py` (par exemple `0.2.0`) et pousse ce changement.
-2. Crée et pousse le tag correspondant :
-   ```
-   git tag v0.2.0
-   git push origin v0.2.0
-   ```
-3. GitHub relance les tests sur les 3 systèmes, construit les paquets Windows et macOS/Linux, puis crée la Release avec les fichiers à télécharger. Si le tag ne correspond pas à `__version__`, rien n'est publié.
-
-## Fichiers
-
-```
-main.py              point d'entrée
-install.bat          installation Windows (Python portable + dépendances)
-scripts/             détection de la carte graphique pour install.bat
-lancer.bat           lancement Windows (lancer-debug.bat : avec console)
-install.sh           installation macOS / Linux
-lancer.sh            lancement macOS / Linux
-upgrade.bat / .sh    mise à jour vers la dernière version (garde réglages, voix et modèle)
-tests.bat / tests.sh tests automatiques
-tests/               code des tests
-python/              Python portable embarqué (créé par install.bat)
-config/              TA PERSONNALISATION, à copier pour la sauvegarder :
-  config.json        tes réglages (créé au premier lancement, modifiable à la main)
-  voices/            tes voix (un dossier par voix : extraits wav, cache, styles/ = extraits d'émotion)
-  sounds/fart/       tes propres bruits de pet (mp3, wav...), en plus de ceux fournis
-data/models/         modèle de voix téléchargé (se retélécharge tout seul)
-data/saumon-tts.log  journal
-saumon_tts/          code source
-```
 
 ## Antivirus
 
@@ -239,3 +185,7 @@ Certains antivirus se méfient quand même des scripts qui téléchargent des fi
 - **Rien ne se passe dans le chat** : vérifie l'orthographe de la chaîne, le statut affiché à côté du champ (YouTube et TikTok ne se connectent que pendant un live), la case *TTS activé*, la permission choisie et l'onglet *Journal*.
 - **L'application ne s'ouvre pas** : lance `lancer-debug.bat` pour voir le message d'erreur.
 - Les détails des erreurs sont dans `data/saumon-tts.log`.
+
+---
+
+Tu veux modifier le code ou lancer les tests ? Voir le [guide de développement](https://github.com/creepysaumon/Saumon-TTS/blob/main/DEVELOPPEMENT.md).
