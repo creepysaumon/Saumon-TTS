@@ -238,7 +238,7 @@ def apply_update(archive: Path, root: Path = APP_ROOT, platform: str = sys.platf
     """Installe le contenu de l'archive dans root, sans toucher aux données."""
     root = Path(root)
     old_version = read_version(root) if (root / "saumon_tts" / "__init__.py").is_file() else "?"
-    deps = ("requirements.txt", install_script_name(platform))
+    deps = ("requirements.txt", "requirements-modele.txt", install_script_name(platform))
     before = {name: _file_digest(root / name) for name in deps}
 
     with tempfile.TemporaryDirectory(prefix="saumon-maj-") as tmp:

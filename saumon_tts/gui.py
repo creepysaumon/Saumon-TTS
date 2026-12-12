@@ -22,7 +22,8 @@ from . import __version__, i18n, styles, updater
 from .audio_io import AUDIO_EXTENSIONS, VIDEO_EXTENSIONS
 from .commands import PERMISSION_LEVELS, CommandProcessor, TTSRequest
 from .config import load_config, save_config
-from .engine import LICENSE_URL, TTSEngine
+from . import engine as engine_mod
+from .engine import TTSEngine
 from .i18n import tr
 from .manual import MAX_CHARS, build_manual
 from . import paths
@@ -104,8 +105,8 @@ class NewVoiceDialog(QDialog):
         self.language.setCurrentIndex(max(0, self.language.findData(
             i18n.SPEECH_LANGUAGE_FOR_UI.get(i18n.current_language(), "fr"))))
         speech_note = QLabel(tr(
-            "Le modèle XTTS-v2 sait parler ces 17 langues. Il ne parle pas le bengali, "
-            "l'indonésien ni l'ourdou (pour l'ourdou parlé, le hindi est le plus proche)."
+            "Le modèle sait parler ces 23 langues. Il ne parle pas le bengali, l'indonésien "
+            "ni l'ourdou (le malais est très proche de l'indonésien, le hindi de l'ourdou parlé)."
         ))
         speech_note.setWordWrap(True)
         speech_note.setStyleSheet("color:#666")
@@ -225,8 +226,8 @@ class EmotionSamplesDialog(QDialog):
         info = QLabel(tr(
             "Pour qu'une émotion sonne vraiment naturelle, ajoute un extrait de 6 à 15 s "
             "où cette même voix la joue (crier de colère, chuchoter, trembler de peur...). "
-            "Le modèle imitera ce ton en gardant le timbre de la voix. Sans extrait, "
-            "l'émotion est imitée par des réglages et des effets sonores."
+            "Le modèle jouera l'émotion comme dans cet extrait, avec le timbre de la voix. "
+            "Sans extrait, il s'inspire d'un acteur qui joue cette émotion (fourni avec l'appli)."
         ))
         info.setWordWrap(True)
         add_btn = QPushButton("🎭 " + tr("Ajouter / remplacer l'extrait..."))
@@ -361,7 +362,9 @@ class MainWindow(QMainWindow):
         self.bridge.style_saved.connect(self._on_style_saved)
 
         self._refresh_voices()
-        if self.config["model"].get("license_accepted"):
+        # Déjà utilisé (ancienne licence acceptée, modèle déjà là) : chargement d'office.
+        # Après une mise à jour, le nouveau modèle se télécharge alors tout seul.
+        if self.config["model"].get("license_accepted") or engine_mod.MODEL_DIR.exists():
             self.load_model_async()
         if self.config["chat"].get("auto_connect") and any(
                 self.config[p].get("channel") for p in PLATFORMS):
@@ -608,7 +611,13 @@ class MainWindow(QMainWindow):
         self.s_speed = QDoubleSpinBox(minimum=0.5, maximum=2.0, singleStep=0.1)
         self.s_speed.setValue(float(a.get("speed", 1.0)))
         self.s_temp = QDoubleSpinBox(minimum=0.1, maximum=1.5, singleStep=0.05)
-        self.s_temp.setValue(float(a.get("temperature", 0.7)))
+        self.s_temp.setValue(float(a.get("temperature", 0.8)))
+        self.s_expr = QDoubleSpinBox(minimum=0.25, maximum=1.0, singleStep=0.05)
+        self.s_expr.setValue(float(a.get("expressiveness", 0.5)))
+        self.s_expr.setToolTip(tr(
+            "À quel point la voix reprend les intonations de ses extraits : "
+            "0,25 posée, 0,5 naturelle, 1 très animée."
+        ))
         self.s_compute = QComboBox()
         for label, key in COMPUTE_CHOICES:
             self.s_compute.addItem(tr(label), key)
@@ -647,6 +656,7 @@ class MainWindow(QMainWindow):
         f2.addRow(tr("Sortie audio"), self.s_device)
         f2.addRow(tr("Volume"), self.s_volume)
         f2.addRow(tr("Vitesse"), self.s_speed)
+        f2.addRow(tr("Intensité des intonations"), self.s_expr)
         f2.addRow(tr("Expressivité (température)"), self.s_temp)
         f2.addRow(tr("Calcul"), self.s_compute)
 
@@ -699,23 +709,7 @@ class MainWindow(QMainWindow):
 
     # ---------------------------------------------------------------- model
     def ensure_license(self) -> bool:
-        if self.config["model"].get("license_accepted"):
-            return True
-        box = QMessageBox(self)
-        box.setWindowTitle(tr("Licence du modèle XTTS-v2"))
-        box.setTextFormat(Qt.RichText)
-        box.setText(tr(
-            "Saumon-TTS utilise le modèle <b>XTTS-v2</b> de Coqui (environ 1,8 Go, "
-            "téléchargé une seule fois).<br><br>Ce modèle est distribué sous la "
-            "<a href='{url}'>Coqui Public Model License</a>, qui autorise "
-            "uniquement un usage <b>non commercial</b>.<br><br>Acceptes-tu cette licence ?",
-            url=LICENSE_URL,
-        ))
-        box.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
-        if box.exec() != QMessageBox.Yes:
-            return False
-        self.config["model"]["license_accepted"] = True
-        save_config(self.config)
+        """Le modèle actuel est sous licence MIT : rien à accepter (gardé pour les appels)."""
         return True
 
     def load_model_async(self):
@@ -1150,6 +1144,7 @@ class MainWindow(QMainWindow):
         a["volume"] = self.s_volume.value() / 100
         a["speed"] = round(self.s_speed.value(), 2)
         a["temperature"] = round(self.s_temp.value(), 2)
+        a["expressiveness"] = round(self.s_expr.value(), 2)
         new_dev = self.s_compute.currentData()
         restart = new_dev != m.get("device", "auto") and self.engine.loaded
         m["device"] = new_dev

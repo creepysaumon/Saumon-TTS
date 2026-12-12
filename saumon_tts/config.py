@@ -45,7 +45,8 @@ DEFAULT_CONFIG: dict = {
         "output_device": None,    # None = périphérique par défaut du système
         "volume": 0.9,
         "speed": 1.0,
-        "temperature": 0.7,
+        "temperature": 0.8,
+        "expressiveness": 0.5,    # intensité des intonations (0,25 posée .. 1 très animée)
     },
     "model": {
         "device": "auto",         # auto | cuda (NVIDIA/AMD) | xpu (Intel) | mps (Apple) | cpu

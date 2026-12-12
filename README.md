@@ -6,13 +6,13 @@ Logiciel de TTS (synthèse vocale) IA pour Twitch, Kick, YouTube et TikTok, qui 
 2. **Utilise ces voix en TTS** (onglet *Tester*).
 3. **Surveille ton chat Twitch, Kick, YouTube et/ou TikTok** (plusieurs à la fois pour un multi-live) et lit à voix haute les messages qui commencent par la commande choisie (`!tts` par défaut).
 
-Le clonage utilise le modèle open-source **XTTS-v2** (Coqui, maintenu par [idiap/coqui-ai-TTS](https://github.com/idiap/coqui-ai-TTS)), qui parle français et 16 autres langues, et n'a besoin que de quelques secondes d'audio.
+Le clonage utilise le modèle open-source **Chatterbox Multilingual V3** ([Resemble AI](https://github.com/resemble-ai/chatterbox), licence MIT), qui parle français et 22 autres langues. Il ne copie pas seulement le timbre : il reprend aussi **les intonations, le rythme et l'énergie** des extraits fournis, et il **joue vraiment les émotions** (`(angry)`, `(sad)`...) avec la voix clonée, sans effet sonore plaqué dessus.
 
 🌐 **Interface en 10 langues** : français, English, 中文（简体）, हिन्दी, Español, العربية, বাংলা, Português, Bahasa Indonesia, اردو (voir *Langues* plus bas).
 
 > ⚠️ **Consentement obligatoire.** Ne clone que des voix de personnes qui ont donné leur accord (ta propre voix, un ami d'accord, un comédien sous contrat...). Imiter la voix de quelqu'un sans son accord peut être illégal (droit à l'image et à la voix, usurpation d'identité) et est interdit par les règles de Twitch. L'application demande de confirmer ce consentement à chaque création de voix.
 
-> ⚖️ **Licence du modèle.** XTTS-v2 est sous [Coqui Public Model License](https://coqui.ai/cpml) : usage **non commercial** uniquement. L'application te demande de l'accepter avant le premier téléchargement.
+> ⚖️ **Licences.** Le modèle Chatterbox est sous [licence MIT](https://github.com/resemble-ai/chatterbox/blob/master/LICENSE). Les extraits d'acteurs qui guident les émotions viennent de la base française Oréau (CC BY 4.0, voir `saumon_tts/assets/emotions/CREDITS.md`).
 
 ## Téléchargement
 
@@ -38,7 +38,7 @@ Pour forcer un choix, lance dans une invite de commandes `set SAUMON_TORCH=cpu` 
 
 1. Double-clique sur **`install.bat`** (une seule fois). Il télécharge Python portable, puis PyTorch (version adaptée à ta carte graphique), puis les dépendances.
 2. Double-clique sur **`lancer.bat`** pour ouvrir l'application (sans fenêtre de console). `lancer-debug.bat` fait la même chose avec une console visible, pratique pour voir une erreur.
-3. Au premier lancement, accepte la licence : le modèle (~1,8 Go) est téléchargé dans `data/models/`.
+3. Au premier lancement, le modèle (~3,2 Go) est téléchargé dans `data/models/`.
 
 ## Installation (macOS et Linux)
 
@@ -67,7 +67,7 @@ Tout ce que tu as personnalisé est dans **un seul dossier, `config/`**, à l'in
 - **Sauvegarder** : ferme Saumon-TTS et copie le dossier `config/` où tu veux (clé USB, cloud...). Le bouton **📂 Ouvrir le dossier config** de l'onglet *Paramètres* l'ouvre directement.
 - **Restaurer** (ou passer sur un autre PC) : installe Saumon-TTS, ferme-le, puis remets ton dossier `config/` à la place de celui du dossier Saumon-TTS.
 
-Le modèle (`data/models/`, ~1,8 Go) n'a pas besoin d'être sauvegardé : il se retélécharge tout seul.
+Le modèle (`data/models/`, ~3,2 Go) n'a pas besoin d'être sauvegardé : il se retélécharge tout seul.
 
 Si tu viens de la version 0.2.0 ou d'avant, tes réglages (`config.json`), tes voix (`data/voices/`) et tes sons (`data/sounds/`) sont déplacés automatiquement dans `config/` au premier lancement. Rien n'est écrasé : si un fichier du même nom existe déjà dans `config/`, l'ancien reste à sa place.
 
@@ -133,10 +133,13 @@ Des variations entre parenthèses, au début ou n'importe où dans le message. C
 - **Émotions** : `(angry)` énervée, `(fear)` apeurée, `(asmr)` chuchotée, `(happy)` joyeuse, `(sad)` triste, `(surprised)` surprise, `(cry)` en pleurs, `(shout)` qui crie. Les mots français marchent aussi : `(colère)`, `(peur)`, `(chuchote)`, `(joie)`, `(triste)`, `(pleure)`, `(crie)`...
 - **Effets** : `(robot)`, `(demon)` voix très grave, `(helium)` voix aiguë, `(radio)` talkie-walkie, `(echo)` cathédrale.
 - **Bruitage** : `(fart)` (ou `(pet)`, `(prout)`) joue un vrai pet tiré au hasard parmi 19 enregistrements libres de droits (CC0, voir `saumon_tts/assets/sounds/fart/CREDITS.md`), à peine retouché à chaque fois (hauteur, longueur, parfois deux d'affilée) pour rester naturel. Il se place n'importe où : `!tts (fart)`, `!tts pardon (fart) c'était pas moi`. 5 au maximum par message. Tes propres sons : dépose des fichiers audio dans `config/sounds/fart/`, ils sont tirés au sort avec les autres.
-- **Voix et langue** : `(vox:NOMDELAVOIX)` change de voix et `(lang:LANGUE)` change de langue pour la suite du message, ex. `!tts salut (vox:bob) (lang:en) hello everyone`. La langue s'écrit en code ou en toutes lettres (`en`, `anglais`, `english`, `zh-cn`, `chinois`...) parmi les 17 langues du modèle. Une voix ou une langue inconnue est retirée sans être lue. `(normal)` remet la voix normale côté émotions et effets, mais garde la voix et la langue choisies. `(vox:...)` suit le réglage « Les viewers peuvent choisir la voix ».
+- **Voix et langue** : `(vox:NOMDELAVOIX)` change de voix et `(lang:LANGUE)` change de langue pour la suite du message, ex. `!tts salut (vox:bob) (lang:en) hello everyone`. La langue s'écrit en code ou en toutes lettres (`en`, `anglais`, `english`, `zh`, `chinois`...) parmi les 23 langues du modèle. Une voix ou une langue inconnue est retirée sans être lue. `(normal)` remet la voix normale côté émotions et effets, mais garde la voix et la langue choisies. `(vox:...)` suit le réglage « Les viewers peuvent choisir la voix ».
 - Une parenthèse inconnue, ex. `(lol)`, est simplement lue.
 
-XTTS-v2 ne sait pas jouer une émotion sur commande. Sans rien de plus, une émotion est donc imitée par le rythme, la ponctuation et un traitement du son : l'effet est net mais reste un peu « effet sonore ». Pour un rendu naturel, ajoute dans l'onglet *Voix* (bouton **🎭 Émotions...**) un extrait de 6 à 15 s où la même voix joue cette émotion : le modèle imite alors ce ton en gardant le timbre de la voix. Les variations se désactivent dans les *Paramètres*.
+**Les émotions sont jouées par le modèle lui-même**, pas ajoutées par-dessus : le modèle prolonge un court « extrait-guide » où quelqu'un joue vraiment l'émotion, et en garde le jeu (ton, rythme, énergie) avec le timbre de la voix clonée. Par défaut, ce guide est un acteur de la base française Oréau (voix d'homme ou de femme selon la voix clonée). Pour un rendu encore plus fidèle, ajoute dans l'onglet *Voix* (bouton **🎭 Émotions...**) un extrait de 6 à 15 s où **la même voix** joue cette émotion : c'est alors lui qui sert de guide. Seuls les **effets** (`(robot)`, `(demon)`, `(helium)`, `(radio)`, `(echo)`) transforment le son. Les variations se désactivent dans les *Paramètres*.
+
+### Copie des intonations
+À la création d'une voix, l'application écoute **tous** les extraits et repère les passages où la personne parle le plus, avec le plus d'intonation. Le modèle s'en sert de guide : la voix clonée reprend sa façon de parler (montées, appuis, rythme), pas seulement son timbre, et varie d'un message à l'autre comme la vraie personne. Si tes extraits sont très expressifs (crié, rieur, chuchoté...), la voix clonée le sera aussi. Le réglage **Intensité des intonations** (*Paramètres*, 0,25 posée à 1 très animée, 0,5 par défaut) dose cet effet. Conseil : donne 30 s à 3 min d'extraits variés, sans musique.
 
 ### Manuel des commandes pour ton bot
 Dans l'onglet *Twitch*, le bouton **📋 Manuel des commandes pour ton bot...** affiche un résumé de toutes les commandes en une ligne de 500 caractères maximum (la limite du chat Twitch), calculé d'après tes réglages (commande, options activées, voix). Clique sur **Copier** et colle-le dans ton bot (Nightbot, StreamElements...) comme réponse à une commande, par exemple `!ttshelp`. Le texte est dans la langue de l'interface et tu peux le retoucher avant de le copier.
@@ -153,13 +156,13 @@ Dans l'onglet *Twitch*, le bouton **📋 Manuel des commandes pour ton bot...** 
 
 ### Langues
 - **Langue de l'interface** (Paramètres) : *Automatique* prend la langue de l'ordinateur si elle est disponible, sinon l'anglais. Le changement s'applique au redémarrage (l'application propose de redémarrer). L'arabe et l'ourdou s'affichent de droite à gauche.
-- **Langue parlée par une voix** : elle se choisit à la création de la voix (« Langue parlée »). Le modèle XTTS-v2 parle 17 langues : français, anglais, espagnol, allemand, italien, portugais, polonais, turc, russe, néerlandais, tchèque, arabe, chinois, hongrois, coréen, japonais et hindi. Il **ne parle pas** le bengali, l'indonésien ni l'ourdou : l'interface existe dans ces langues, mais la voix ne peut pas les lire correctement (pour l'ourdou parlé, le hindi est le plus proche, mais il faut écrire en devanagari).
+- **Langue parlée par une voix** : elle se choisit à la création de la voix (« Langue parlée »). Le modèle parle 23 langues : français, anglais, espagnol, allemand, italien, portugais, polonais, turc, russe, néerlandais, arabe, chinois, coréen, japonais, hindi, danois, grec, finnois, hébreu, malais, norvégien, suédois et swahili. Il **ne parle pas** le bengali, l'indonésien ni l'ourdou : l'interface existe dans ces langues, mais la voix ne peut pas les lire correctement (le malais est très proche de l'indonésien ; pour l'ourdou parlé, le hindi est le plus proche, mais il faut écrire en devanagari). Le tchèque et le hongrois, parlés par l'ancien moteur, ne le sont plus : une voix réglée sur l'une de ces langues passe en anglais.
 - Avec « Lire le pseudo avant le message », la phrase « pseudo dit : ... » est dite dans la langue de la voix.
 - Pour vérifier les traductions : `python scripts/i18n_strings.py` liste les textes manquants. Les traductions sont dans `saumon_tts/locales/<langue>.json` (texte français → traduction).
 
 ## Tests automatiques
 
-Les tests vérifient l'appli sans jouer de son ni télécharger le modèle : la carte son et le modèle XTTS sont simulés, et de faux serveurs remplacent Twitch, Kick, YouTube et TikTok.
+Les tests vérifient l'appli sans jouer de son ni télécharger le modèle : la carte son et le modèle de voix sont simulés, et de faux serveurs remplacent Twitch, Kick, YouTube et TikTok.
 
 - **Windows** : double-clique sur `tests.bat`.
 - **macOS / Linux** : `./tests.sh`.
@@ -176,7 +179,7 @@ Ce qui est couvert :
 - **File de lecture** : ordre, volume, sortie audio, passer, vider, pause, erreurs.
 - **Mise à jour** : choix de la bonne archive, vérification SHA-256, remplacement du code sans toucher à config/, data/ ni python/, détection des dépendances modifiées.
 - **Dossier config** : déplacement automatique des anciens réglages, voix et sons, sans rien écraser.
-- **Interface** : réglages enregistrés, création de voix, onglet Tester, licence, et un scénario complet du chat Twitch jusqu'au son.
+- **Interface** : réglages enregistrés, création de voix, onglet Tester, et un scénario complet du chat Twitch jusqu'au son.
 
 Sur GitHub, les tests tournent aussi automatiquement sur Windows, macOS et Linux à chaque push sur `main` et à chaque pull request (onglet *Actions*).
 
@@ -207,7 +210,7 @@ config/              TA PERSONNALISATION, à copier pour la sauvegarder :
   config.json        tes réglages (créé au premier lancement, modifiable à la main)
   voices/            tes voix (un dossier par voix : extraits wav, cache, styles/ = extraits d'émotion)
   sounds/fart/       tes propres bruits de pet (mp3, wav...), en plus de ceux fournis
-data/models/         modèle XTTS-v2 téléchargé (se retélécharge tout seul)
+data/models/         modèle de voix téléchargé (se retélécharge tout seul)
 data/saumon-tts.log  journal
 saumon_tts/          code source
 ```

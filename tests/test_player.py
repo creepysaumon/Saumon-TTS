@@ -44,7 +44,7 @@ def test_plays_in_order(sq, fake_sd, fake_model):
     for i in range(3):
         assert sq.add(req(f"message numéro {i}"))
     assert fake_sd.wait_played(3)
-    assert [c["text"] for c in fake_model.inference_calls] == [f"message numéro {i}" for i in range(3)]
+    assert [c["text"] for c in fake_model.generate_calls] == [f"message numéro {i}" for i in range(3)]
     assert all(p["sr"] == SAMPLE_RATE for p in fake_sd.played)
 
 
@@ -77,10 +77,15 @@ def test_volume_is_clipped(sq, fake_sd, cfg):
 def test_speed_and_temperature_passed(sq, fake_sd, fake_model, cfg):
     cfg["audio"]["speed"] = 1.3
     cfg["audio"]["temperature"] = 0.4
+    cfg["audio"]["expressiveness"] = 0.7
+    seen = {}
+    real = sq.engine.synthesize
+    sq.engine.synthesize = lambda *a, **k: seen.update(k) or real(*a, **k)
     sq.add(req("vite"))
     assert fake_sd.wait_played(1)
-    assert fake_model.inference_calls[0]["speed"] == 1.3
-    assert fake_model.inference_calls[0]["temperature"] == 0.4
+    assert fake_model.generate_calls[0]["temperature"] == 0.4
+    assert seen["speed"] == 1.3 and seen["expressiveness"] == 0.7
+    assert fake_model.generate_calls[0]["exaggeration"] == 0.7
 
 
 def test_max_queue(sq, cfg, events, fake_sd):

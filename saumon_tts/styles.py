@@ -1,12 +1,13 @@
 """Variations de voix demandées dans le chat : « !tts (angry) texte ».
 
-XTTS-v2 ne sait pas jouer une émotion sur commande. Chaque variation combine donc :
-  1. un réglage de la génération (vitesse, température) et du texte (ponctuation,
-     hésitations), auxquels XTTS est sensible ;
-  2. un traitement du son après la synthèse (chuchotement, voix tendue, tremblement) ;
-  3. si le streamer a ajouté un extrait de la voix jouant cette émotion
-     (config/voices/<voix>/styles/<variation>/), XTTS imite le ton de cet extrait :
-     c'est le rendu le plus naturel, et le traitement du son est alors allégé.
+Deux familles :
+  * les ÉMOTIONS ((angry), (sad), (fear)...) sont jouées par le modèle de voix lui-même.
+    Il prolonge un « extrait-guide » où quelqu'un joue vraiment l'émotion (l'extrait
+    fourni par le streamer pour cette voix, sinon un extrait d'acteur livré avec
+    l'appli) et en garde le jeu, avec le timbre de la voix clonée. Un réglage
+    d'intensité (« exagération ») pousse plus ou moins le jeu. Aucun traitement du son.
+  * les EFFETS ((robot), (demon), (helium), (radio), (echo)) sont, eux, des effets
+    sonores appliqués après la synthèse, comme demandé.
 """
 
 from __future__ import annotations
@@ -57,127 +58,6 @@ def pitch_shift(audio: np.ndarray, sr: int, semitones: float) -> np.ndarray:
     import librosa
 
     return librosa.effects.pitch_shift(audio.astype(np.float32), sr=sr, n_steps=semitones).astype(np.float32)
-
-
-def vibrato(audio: np.ndarray, sr: int, rate: float, depth_s: float, jitter: float = 0.0,
-            seed: int = 0) -> np.ndarray:
-    """Fait trembler la hauteur (ligne à retard modulée). depth_s : amplitude du retard."""
-    n = audio.size
-    if n == 0:
-        return audio
-    t = np.arange(n) / sr
-    phase = 2 * np.pi * rate * t
-    if jitter:
-        rng = np.random.default_rng(seed)
-        # dérive lente et irrégulière de la fréquence du tremblement
-        drift = np.cumsum(rng.normal(0, jitter, n)) / sr
-        phase = phase + 2 * np.pi * drift
-    delay = depth_s * (1 + np.sin(phase)) * sr
-    idx = np.clip(np.arange(n) - delay, 0, n - 1)
-    return np.interp(idx, np.arange(n), audio).astype(np.float32)
-
-
-def tremolo(audio: np.ndarray, sr: int, rate: float, depth: float) -> np.ndarray:
-    t = np.arange(audio.size) / sr
-    return (audio * (1 - depth / 2 + depth / 2 * np.sin(2 * np.pi * rate * t))).astype(np.float32)
-
-
-# --------------------------------------------------------------------------- effets
-def whisper_effect(audio: np.ndarray, sr: int) -> np.ndarray:
-    """Chuchotement : on garde l'enveloppe du spectre (les voyelles, les consonnes) mais on
-    remplace la vibration des cordes vocales par du souffle."""
-    from scipy.signal import istft, stft
-
-    if audio.size < 1024:
-        return audio
-    nper = 1024
-    _, _, spec = stft(audio, fs=sr, nperseg=nper, noverlap=nper * 3 // 4)
-    mag = np.abs(spec)
-    # Lisse le spectre en fréquence pour effacer les harmoniques (la hauteur de la voix).
-    width = 9
-    kernel = np.ones(width) / width
-    env = np.apply_along_axis(lambda col: np.convolve(col, kernel, mode="same"), 0, mag)
-    rng = np.random.default_rng(1234)
-    noise = np.exp(1j * rng.uniform(0, 2 * np.pi, env.shape))
-    _, out = istft(env * noise, fs=sr, nperseg=nper, noverlap=nper * 3 // 4)
-    out = out[: audio.size].astype(np.float32)
-    if out.size < audio.size:
-        out = np.pad(out, (0, audio.size - out.size))
-    out = _butter(out, sr, 250, "highpass")
-    # Souffle plus présent dans les aigus, comme un micro collé à la bouche.
-    out = out + 0.6 * _butter(out, sr, 3000, "highpass", order=2)
-    return _match_loudness(out, audio, 0.8)
-
-
-def angry_effect(audio: np.ndarray, sr: int) -> np.ndarray:
-    """Voix énervée : un peu plus aiguë, plus tendue et plus « en avant »."""
-    out = pitch_shift(audio, sr, 1.0)
-    presence = _butter(out, sr, (1800, 4500), "bandpass", order=2)
-    out = out + 0.9 * presence
-    drive = 3.0
-    out = np.tanh(_normalize(out, 1.0) * drive) / np.tanh(drive)
-    return _normalize(out, 0.97)
-
-
-def fear_effect(audio: np.ndarray, sr: int) -> np.ndarray:
-    """Voix apeurée : plus aiguë, qui tremble et vacille."""
-    out = pitch_shift(audio, sr, 1.5)
-    out = vibrato(out, sr, rate=7.0, depth_s=0.0011, jitter=1.5)
-    out = tremolo(out, sr, rate=5.5, depth=0.35)
-    return _match_loudness(out, audio, 0.9)
-
-
-def light_whisper_effect(audio: np.ndarray, sr: int) -> np.ndarray:
-    """Avec un vrai extrait chuchoté : juste un peu de douceur."""
-    return _match_loudness(_butter(audio, sr, 150, "highpass"), audio, 0.85)
-
-
-def light_fear_effect(audio: np.ndarray, sr: int) -> np.ndarray:
-    return tremolo(vibrato(audio, sr, 6.5, 0.0005, jitter=1.0), sr, 5.0, 0.15)
-
-
-def happy_effect(audio: np.ndarray, sr: int) -> np.ndarray:
-    """Voix joyeuse : plus aiguë et plus lumineuse."""
-    out = pitch_shift(audio, sr, 1.5)
-    out = out + 0.35 * _butter(out, sr, 3500, "highpass", order=2)
-    return _match_loudness(out, audio, 1.05)
-
-
-def sad_effect(audio: np.ndarray, sr: int) -> np.ndarray:
-    """Voix triste : plus grave, plus sourde et plus faible."""
-    out = pitch_shift(audio, sr, -1.5)
-    out = _butter(out, sr, 4500, "lowpass")
-    out = vibrato(out, sr, rate=4.0, depth_s=0.0004, jitter=0.5)
-    return _match_loudness(out, audio, 0.75)
-
-
-def surprised_effect(audio: np.ndarray, sr: int) -> np.ndarray:
-    """Voix surprise : nettement plus aiguë, plus claire."""
-    out = pitch_shift(audio, sr, 2.5)
-    out = out + 0.3 * _butter(out, sr, 2500, "highpass", order=2)
-    return _match_loudness(out, audio, 1.05)
-
-
-def cry_effect(audio: np.ndarray, sr: int) -> np.ndarray:
-    """Voix en pleurs : hauteur qui se brise, sanglots irréguliers."""
-    out = pitch_shift(audio, sr, 1.0)
-    out = vibrato(out, sr, rate=5.0, depth_s=0.0022, jitter=3.0, seed=7)
-    out = tremolo(out, sr, rate=3.2, depth=0.5)
-    out = _butter(out, sr, 5000, "lowpass")
-    return _match_loudness(out, audio, 0.85)
-
-
-def light_cry_effect(audio: np.ndarray, sr: int) -> np.ndarray:
-    return tremolo(vibrato(audio, sr, 5.0, 0.0008, jitter=2.0, seed=7), sr, 3.2, 0.2)
-
-
-def shout_effect(audio: np.ndarray, sr: int) -> np.ndarray:
-    """Voix qui crie : plus aiguë, saturée, à fond."""
-    out = pitch_shift(audio, sr, 2.0)
-    out = out + 1.2 * _butter(out, sr, (1500, 5000), "bandpass", order=2)
-    drive = 5.0
-    out = np.tanh(_normalize(out, 1.0) * drive) / np.tanh(drive)
-    return _normalize(out, 0.99)
 
 
 def robot_effect(audio: np.ndarray, sr: int) -> np.ndarray:
@@ -245,62 +125,12 @@ def echo_effect(audio: np.ndarray, sr: int) -> np.ndarray:
 _END_RE = re.compile(r"[.…]*\s*$")
 
 
-def angry_text(text: str) -> str:
-    """Remplace les points par des points d'exclamation : XTTS parle alors plus fort."""
-    text = re.sub(r"\.(\s|$)", r" !\1", text.strip())
+def exclaim(text: str) -> str:
+    """Termine les phrases par « ! » : le modèle hausse le ton (colère, cri)."""
+    text = re.sub(r"\.(\s|$)", r"!\1", text.strip())
     if not text.endswith(("!", "?")):
-        text = _END_RE.sub("", text) + " !"
+        text = _END_RE.sub("", text) + "!"
     return text
-
-
-def fear_text(text: str) -> str:
-    """Hésitations : le premier mot bégaie, les virgules deviennent des silences."""
-    text = text.strip()
-    m = re.match(r"([^\W\d_]+(?:['’][^\W\d_]+)?)", text)
-    if m and len(m.group(1)) >= 2:
-        word = m.group(1)
-        consonant = word[1].isalpha() and word[1].lower() not in "aeiouyéèêëàâîïôûù"
-        stem = word[:2] if consonant else word[:1]
-        text = f"{stem}... {text}"
-    text = text.replace(",", "...")
-    if not text.endswith(("!", "?", "…", "...")):
-        text = _END_RE.sub("", text) + "..."
-    return text
-
-
-def asmr_text(text: str) -> str:
-    return text.strip().replace("!", ".")
-
-
-def happy_text(text: str) -> str:
-    text = text.strip()
-    if not text.endswith(("!", "?")):
-        text = _END_RE.sub("", text) + " !"
-    return text
-
-
-def sad_text(text: str) -> str:
-    text = text.strip().replace("!", ".").replace(",", "...")
-    if not text.endswith(("?", "…", "...")):
-        text = _END_RE.sub("", text) + "..."
-    return text
-
-
-def surprised_text(text: str) -> str:
-    text = text.strip()
-    text = _END_RE.sub("", text.rstrip("!?")) + " ?!"
-    return "Oh ! " + text
-
-
-def cry_text(text: str) -> str:
-    return fear_text(sad_text(text))
-
-
-def shout_text(text: str) -> str:
-    text = re.sub(r"[.,;]+(\s|$)", r" !\1", text.strip())
-    if not text.endswith("!"):
-        text = _END_RE.sub("", text.rstrip("?")) + " !"
-    return text.replace(" !", " !!") if text.count("!") < 3 else text
 
 
 # --------------------------------------------------------------------------- catalogue
@@ -309,12 +139,18 @@ class Style:
     key: str
     label: str                       # nom affiché (français)
     aliases: tuple[str, ...] = ()
-    speed: float = 1.0               # multiplie la vitesse réglée dans les paramètres
+    emotion: bool = True             # jouée par le modèle (sinon : effet sonore)
+    # Émotions : comment le modèle la joue
+    prompt: str = ""                 # extrait d'acteur livré (assets/emotions/<prompt>_<m|f>.ogg)
+    exaggeration: float = 0.5        # intensité du jeu (0,25 calme .. 2 extrême)
+    cfg: float = 0.3                 # guidage : bas = suit davantage le jeu de l'extrait-guide
     temperature: float = 0.0         # ajouté à la température réglée
+    actor_voice: float = 0.0         # part de l'empreinte de l'acteur dans le jeu (0..1) ; le
+                                     # timbre reste toujours celui de la voix clonée
     text: Callable[[str], str] | None = None
-    effect: Effect | None = None              # sans extrait d'émotion
-    effect_with_sample: Effect | None = None  # avec un extrait d'émotion
-    emotion: bool = True             # accepte un extrait d'émotion propre à chaque voix
+    # Effets sonores
+    speed: float = 1.0               # multiplie la vitesse réglée dans les paramètres
+    effect: Effect | None = None
     names: tuple[str, ...] = field(init=False, default=())
 
     def __post_init__(self):
@@ -324,42 +160,23 @@ class Style:
 STYLES: dict[str, Style] = {
     s.key: s
     for s in (
-        Style(
-            "angry", "Énervée", ("colere", "enerve", "rage", "angery"),
-            speed=1.08, temperature=0.1, text=angry_text, effect=angry_effect,
-        ),
-        Style(
-            "fear", "Apeurée", ("peur", "scared", "afraid"),
-            speed=1.1, temperature=0.15, text=fear_text,
-            effect=fear_effect, effect_with_sample=light_fear_effect,
-        ),
-        Style(
-            "asmr", "Chuchotée (ASMR)", ("whisper", "chuchote", "chut"),
-            speed=0.9, temperature=-0.05, text=asmr_text,
-            effect=whisper_effect, effect_with_sample=light_whisper_effect,
-        ),
-        Style(
-            "happy", "Joyeuse", ("joie", "joyeux", "content", "heureux", "joy"),
-            speed=1.08, temperature=0.1, text=happy_text, effect=happy_effect,
-        ),
-        Style(
-            "sad", "Triste", ("triste", "tristesse"),
-            speed=0.85, temperature=-0.05, text=sad_text, effect=sad_effect,
-        ),
-        Style(
-            "surprised", "Surprise", ("surprise", "surpris", "wow"),
-            speed=1.05, temperature=0.1, text=surprised_text, effect=surprised_effect,
-        ),
-        Style(
-            "cry", "En pleurs", ("pleure", "pleurs", "crying", "sob"),
-            speed=0.88, temperature=0.15, text=cry_text,
-            effect=cry_effect, effect_with_sample=light_cry_effect,
-        ),
-        Style(
-            "shout", "Qui crie", ("crie", "cri", "yell", "scream"),
-            speed=1.05, temperature=0.1, text=shout_text, effect=shout_effect,
-        ),
-        # Effets sonores : appliqués tels quels, sans extrait.
+        Style("angry", "Énervée", ("colere", "enerve", "rage", "angery"),
+              prompt="angry", exaggeration=0.9, temperature=0.05, text=exclaim),
+        Style("fear", "Apeurée", ("peur", "scared", "afraid"),
+              prompt="fear", exaggeration=0.9, temperature=0.05),
+        Style("asmr", "Chuchotée (ASMR)", ("whisper", "chuchote", "chut"),
+              prompt="asmr", exaggeration=0.3),
+        Style("happy", "Joyeuse", ("joie", "joyeux", "content", "heureux", "joy"),
+              prompt="happy", exaggeration=0.9, temperature=0.05),
+        Style("sad", "Triste", ("triste", "tristesse"),
+              prompt="sad", exaggeration=0.7),
+        Style("surprised", "Surprise", ("surprise", "surpris", "wow"),
+              prompt="surprised", exaggeration=0.9, temperature=0.05),
+        Style("cry", "En pleurs", ("pleure", "pleurs", "crying", "sob"),
+              prompt="cry", exaggeration=1.2, temperature=0.05),
+        Style("shout", "Qui crie", ("crie", "cri", "yell", "scream"),
+              prompt="shout", exaggeration=1.5, temperature=0.05, text=exclaim),
+        # Effets sonores : appliqués au son, comme demandé.
         Style("robot", "Robot", ("robotique",), effect=robot_effect, emotion=False),
         Style("demon", "Démon", ("diable", "devil"), speed=0.92, effect=demon_effect, emotion=False),
         Style("helium", "Hélium", ("aigu", "chipmunk"), speed=1.08, effect=helium_effect, emotion=False),
@@ -404,20 +221,26 @@ LANGUAGE_ALIASES = {
     "tr": ("turc", "turkish", "turkce"),
     "ru": ("russe", "russian", "russkiy"),
     "nl": ("neerlandais", "dutch", "nederlands", "hollandais"),
-    "cs": ("tcheque", "czech", "cestina", "cz"),
     "ar": ("arabe", "arabic"),
-    "zh-cn": ("chinois", "chinese", "mandarin", "zh", "cn"),
-    "hu": ("hongrois", "hungarian", "magyar"),
+    "zh": ("chinois", "chinese", "mandarin", "zh-cn", "cn"),
     "ko": ("coreen", "korean", "kr"),
     "ja": ("japonais", "japanese", "jp"),
     "hi": ("hindi", "hindou"),
+    "da": ("danois", "danish", "dansk", "dk"),
+    "el": ("grec", "greek", "ellinika", "gr"),
+    "fi": ("finnois", "finnish", "suomi"),
+    "he": ("hebreu", "hebrew", "ivrit", "il"),
+    "ms": ("malais", "malay", "melayu", "indonesien", "indonesian", "indonesia", "id"),
+    "no": ("norvegien", "norwegian", "norsk", "nb"),
+    "sv": ("suedois", "swedish", "svenska", "se"),
+    "sw": ("swahili", "kiswahili"),
 }
 _LANG_LOOKUP = {_norm(code): code for code in LANGUAGE_ALIASES}
 _LANG_LOOKUP.update({_norm(a): code for code, names in LANGUAGE_ALIASES.items() for a in names})
 
 
 def find_language(word: str) -> str | None:
-    """Code de langue XTTS (« en », « zh-cn »...) à partir d'un code ou d'un nom."""
+    """Code de langue du modèle (« en », « zh »...) à partir d'un code ou d'un nom."""
     return _LANG_LOOKUP.get(_norm(word))
 
 
@@ -610,23 +433,44 @@ def apply_text(text: str, keys) -> str:
     return text
 
 
-def apply_effects(audio: np.ndarray, sr: int, keys, with_sample: set[str] | None = None) -> np.ndarray:
-    with_sample = with_sample or set()
-    # Les émotions d'abord, les effets sonores (écho, radio...) ensuite.
-    for s in sorted(get_styles(keys), key=lambda s: not s.emotion):
-        fx = s.effect_with_sample if s.key in with_sample else s.effect
-        if s.key in with_sample and s.effect_with_sample is None:
-            fx = None  # l'extrait suffit
-        if fx is not None:
-            audio = fx(audio, sr)
+def apply_effects(audio: np.ndarray, sr: int, keys) -> np.ndarray:
+    """Effets sonores seulement : les émotions sont déjà dans la voix."""
+    for s in get_styles(keys):
+        if not s.emotion and s.effect is not None:
+            audio = s.effect(audio, sr)
     return audio.astype(np.float32)
 
 
-def generation_params(speed: float, temperature: float, keys) -> tuple[float, float]:
+def effective_speed(speed: float, keys) -> float:
     for s in get_styles(keys):
         speed *= s.speed
-        temperature += s.temperature
-    return max(0.5, min(2.0, speed)), max(0.1, min(1.5, temperature))
+    return max(0.5, min(2.0, speed))
+
+
+def generation_params(temperature: float, expressiveness: float, keys, origin: str = "") -> dict:
+    """Réglages du modèle pour un morceau : intensité du jeu, guidage, température.
+
+    Sans émotion : l'intensité réglée par le streamer (copie des intonations de la voix).
+    Avec un extrait d'émotion propre à la voix, il porte déjà l'émotion : on pousse un
+    peu moins.
+    """
+    emotions = [s for s in get_styles(keys) if s.emotion]
+    ex, cfg, actor = float(expressiveness), 0.5, 0.0
+    if emotions:
+        first = emotions[0]
+        ex = max(s.exaggeration for s in emotions)
+        if origin == "voice":
+            ex = max(float(expressiveness), ex * 0.8)
+        cfg = first.cfg
+        temperature += first.temperature
+        if origin == "asset":  # l'extrait propre à la voix n'a pas besoin d'acteur
+            actor = first.actor_voice
+    return {
+        "exaggeration": round(max(0.25, min(2.0, ex)), 3),
+        "cfg_weight": round(max(0.0, min(1.0, cfg)), 3),
+        "temperature": round(max(0.3, min(1.2, float(temperature))), 3),
+        "actor_voice": round(max(0.0, min(1.0, actor)), 3),
+    }
 
 
 def describe(keys) -> str:

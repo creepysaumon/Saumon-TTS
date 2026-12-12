@@ -29,7 +29,7 @@ def test_prepare_sample_trims_and_normalizes(audio_factory, tmp_path):
     dst = tmp_path / "out.wav"
     duration = prepare_sample(str(src), str(dst))
     data, sr = sf.read(str(dst))
-    assert sr == 22050
+    assert sr == 24000
     assert 2.8 < duration < 3.4  # silences retirés
     assert 0.85 < np.abs(data).max() <= 0.91  # normalisé à 0,9
     assert sf.info(str(dst)).subtype == "PCM_16"
@@ -194,7 +194,7 @@ def test_delete_leaves_nothing_and_name_is_reusable(tmp_path, audio_factory, eng
     assert library.legacy_root == legacy
     v = library.create("Saumon", [str(audio_factory())], "fr", consent=True)
     engine.prepare_voice(v)
-    assert v.latents_path.exists()
+    assert v.cond_path.exists()
     library.set_style_samples("Saumon", "angry", [str(audio_factory("colere.wav", seconds=3.0))])
     (root / "saumon" / "styles" / "angry" / "latents.pt").write_bytes(b"cache")
     (root / "saumon.tmp").mkdir()                    # reste d'une opération interrompue
@@ -205,14 +205,14 @@ def test_delete_leaves_nothing_and_name_is_reusable(tmp_path, audio_factory, eng
     library.delete("SAUMON")
     assert sorted(p.name for p in root.iterdir()) == []
     assert not (legacy / "saumon").exists()
-    assert library.names() == [] and engine._latents == {}
+    assert library.names() == [] and engine._voices == {}
 
-    calls = len(fake_model.latent_calls)
+    calls = len(fake_model.analyze_calls)
     v2 = library.create("Saumon", [str(audio_factory("autre.wav", seconds=7.0))], "fr", consent=True)
     assert v2.folder == root / "saumon"              # même dossier, pas de « saumon_2 »
-    assert v2.styles_with_samples() == [] and not v2.latents_path.exists()
+    assert v2.styles_with_samples() == [] and not v2.cond_path.exists()
     engine.prepare_voice(v2)
-    assert len(fake_model.latent_calls) == calls + 1  # nouvelle analyse, pas l'ancien cache
+    assert len(fake_model.analyze_calls) == calls + 1  # nouvelle analyse, pas l'ancien cache
 
 
 def test_delete_also_removes_same_name_duplicates(library, audio_factory):

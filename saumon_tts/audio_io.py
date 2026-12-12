@@ -85,7 +85,7 @@ def load_mono(path: str, target_sr: int) -> np.ndarray:
     return np.ascontiguousarray(audio, dtype=np.float32)
 
 
-def prepare_sample(src: str, dst: str, sr: int = 22050, max_seconds: float = 60.0) -> float:
+def prepare_sample(src: str, dst: str, sr: int = 24000, max_seconds: float = 180.0) -> float:
     """Convertit un extrait (mp3...) en wav propre pour le clonage. Retourne la durée en s."""
     import librosa
     import soundfile as sf

@@ -1,15 +1,24 @@
 # PyTorch est installé à part par install.bat / install.sh selon la carte graphique
-# (NVIDIA CUDA, AMD ROCm, Intel XPU, Apple Metal ou CPU), ainsi que docopt :
-#   torch==2.8.0 torchaudio==2.8.0   (AMD sous Windows : 2.9.1 ROCm 7.2.1 + torchcodec, Python 3.12)
-coqui-tts==0.28.0
-# transformers >= 5.24 casse la génération de XTTS dans coqui-tts 0.28 (past_key_values à None)
+# (NVIDIA CUDA, AMD ROCm, Intel XPU, Apple Metal ou CPU) :
+#   torch==2.8.0 torchaudio==2.8.0   (AMD sous Windows : 2.9.1 ROCm 7.2.1, Python 3.12)
+# Le modèle de voix (Chatterbox) est installé sans ses dépendances figées
+# (requirements-modele.txt, avec --no-deps) : ses dépendances utiles sont ici.
 transformers==5.20.2
+huggingface-hub>=1.0
+safetensors>=0.5
+diffusers>=0.31
+omegaconf>=2.3
+einops>=0.7
+onnx>=1.16
+pyloudnorm>=0.1.1
+pykakasi==2.3.0
+spacy-pkuseg>=1.0.0
 PySide6>=6.7
 sounddevice>=0.4.6
 soundfile>=0.12.1
 numpy
+scipy
 librosa>=0.11
-six
 imageio-ffmpeg>=0.5
 certifi
 # Chat Kick (websocket public)

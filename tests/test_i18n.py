@@ -109,7 +109,7 @@ def test_rtl():
     assert not any(i18n.is_rtl(c) for c in ("fr", "en", "zh", "hi", "bn", "es", "pt", "id"))
 
 
-def test_speech_language_for_ui_exists_in_xtts():
+def test_speech_language_for_ui_exists_in_model():
     for code in i18n.UI_LANGUAGES:
         assert i18n.SPEECH_LANGUAGE_FOR_UI[code] in LANGUAGES
 

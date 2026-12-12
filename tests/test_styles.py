@@ -50,38 +50,52 @@ def test_parse_styles_limited_to_three():
 
 
 # --------------------------------------------------------------------------- texte et réglages
-def test_angry_text_adds_exclamations():
-    assert styles.angry_text("Tu as perdu.") == "Tu as perdu !"
-    assert styles.angry_text("Arrête") == "Arrête !"
-    assert styles.angry_text("Quoi ?") == "Quoi ?"
+def test_exclaim_for_anger_and_shout():
+    assert styles.exclaim("Tu as perdu.") == "Tu as perdu!"
+    assert styles.exclaim("Arrête") == "Arrête!"
+    assert styles.exclaim("Quoi ?") == "Quoi ?"
+    assert styles.apply_text("Tu as perdu.", ["angry"]) == "Tu as perdu!"
+    assert styles.apply_text("Tu as perdu.", ["shout"]) == "Tu as perdu!"
 
 
-def test_fear_text_hesitates():
-    out = styles.fear_text("Maman j'ai peur")
-    assert out.startswith("M... Maman") and out.endswith("...")
-    assert "..." in styles.fear_text("non, pas ça")
+def test_other_emotions_do_not_rewrite_text():
+    """Plus d'hésitations ou de « Oh ! » ajoutés : c'est le modèle qui joue l'émotion."""
+    for key in ("fear", "asmr", "happy", "sad", "surprised", "cry"):
+        assert styles.apply_text("Maman, j'ai peur.", [key]) == "Maman, j'ai peur."
 
 
-def test_other_texts():
-    assert styles.sad_text("Bonjour !").endswith("...")
-    assert styles.surprised_text("Quoi").startswith("Oh !") and styles.surprised_text("Quoi").endswith("?!")
-    assert "!" in styles.shout_text("viens ici")
-    assert "!" not in styles.asmr_text("Salut !")
+def test_every_emotion_has_a_guide_and_intensity():
     for key in EMOTIONS:
-        assert styles.apply_text("Bonjour le chat", [key]).strip()
+        s = styles.STYLES[key]
+        assert s.prompt and s.effect is None, key  # aucun traitement du son
+        assert 0.25 <= s.exaggeration <= 2.0
+    assert styles.STYLES["shout"].exaggeration > styles.STYLES["angry"].exaggeration
+    assert styles.STYLES["asmr"].exaggeration < 0.5
 
 
 def test_generation_params():
-    assert styles.generation_params(1.0, 0.7, []) == (1.0, 0.7)
-    speed, temp = styles.generation_params(1.0, 0.7, ["angry"])
-    assert speed > 1.0 and temp > 0.7
-    speed, _ = styles.generation_params(1.0, 0.7, ["asmr"])
-    assert speed < 1.0
-    assert styles.generation_params(2.0, 1.5, ["fear", "angry"]) == (2.0, 1.5)  # bornes
+    assert styles.generation_params(0.7, 0.5, []) == {
+        "exaggeration": 0.5, "cfg_weight": 0.5, "temperature": 0.7, "actor_voice": 0.0}
+    assert styles.generation_params(0.7, 0.8, ["robot"])["exaggeration"] == 0.8  # effet != émotion
+    p = styles.generation_params(0.7, 0.5, ["angry"])
+    assert p["exaggeration"] > 0.5 and p["temperature"] > 0.7 and p["cfg_weight"] < 0.5
+    # avec l'extrait propre à la voix, on pousse un peu moins
+    own = styles.generation_params(0.7, 0.5, ["angry"], "voice")
+    assert 0.5 <= own["exaggeration"] < p["exaggeration"]
+    # bornes
+    b = styles.generation_params(5.0, 9.0, ["shout", "angry"])
+    assert b["temperature"] == 1.2 and b["exaggeration"] <= 2.0
+
+
+def test_effective_speed():
+    assert styles.effective_speed(1.0, []) == 1.0
+    assert styles.effective_speed(1.0, ["angry"]) == 1.0  # une émotion ne touche pas la vitesse
+    assert styles.effective_speed(1.0, ["demon"]) < 1.0
+    assert styles.effective_speed(3.0, ["helium"]) == 2.0
 
 
 # --------------------------------------------------------------------------- effets
-@pytest.mark.parametrize("key", EMOTIONS + EFFECTS)
+@pytest.mark.parametrize("key", EFFECTS)
 def test_effects_produce_clean_audio(key):
     audio = speech()
     out = styles.apply_effects(audio, SAMPLE_RATE, [key])
@@ -92,26 +106,16 @@ def test_effects_produce_clean_audio(key):
     assert not np.allclose(out[: audio.size], audio)
 
 
+@pytest.mark.parametrize("key", EMOTIONS)
+def test_emotions_never_touch_the_sound(key):
+    audio = speech()
+    np.testing.assert_array_equal(styles.apply_effects(audio, SAMPLE_RATE, [key]), audio)
+
+
 @pytest.mark.parametrize("key", EMOTIONS + EFFECTS)
 def test_effects_handle_tiny_audio(key):
     out = styles.apply_effects(np.zeros(10, dtype=np.float32), SAMPLE_RATE, [key])
     assert np.isfinite(out).all()
-
-
-def _harmonicity(audio, sr=SAMPLE_RATE):
-    """Part d'énergie sur les harmoniques de 140 Hz (élevée = voix voisée)."""
-    spec = np.abs(np.fft.rfft(audio))
-    freqs = np.fft.rfftfreq(audio.size, 1 / sr)
-    harm = np.zeros_like(spec, dtype=bool)
-    for k in range(1, 12):
-        harm |= np.abs(freqs - 140 * k) < 5
-    return spec[harm].sum() / spec.sum()
-
-
-def test_whisper_removes_voicing():
-    audio = speech()
-    out = styles.whisper_effect(audio, SAMPLE_RATE)
-    assert _harmonicity(out) < _harmonicity(audio) / 3
 
 
 def test_pitch_effects_move_pitch():
@@ -130,14 +134,6 @@ def test_pitch_effects_move_pitch():
 def test_echo_adds_tail():
     audio = speech(0.5)
     assert styles.echo_effect(audio, SAMPLE_RATE).size > audio.size + SAMPLE_RATE
-
-
-def test_emotion_sample_lightens_effect():
-    audio = speech()
-    full = styles.apply_effects(audio, SAMPLE_RATE, ["angry"])
-    with_sample = styles.apply_effects(audio, SAMPLE_RATE, ["angry"], {"angry"})
-    assert not np.allclose(full, audio)
-    np.testing.assert_allclose(with_sample, audio)  # l'extrait suffit pour la colère
 
 
 def test_describe():
@@ -191,8 +187,8 @@ def test_parse_styles_normal_and_sound():
 
 # --------------------------------------------------------------------------- voix et langue
 @pytest.mark.parametrize("word,code", [
-    ("en", "en"), ("anglais", "en"), ("English", "en"), ("chinois", "zh-cn"), ("zh-cn", "zh-cn"),
-    ("mandarin", "zh-cn"), ("Español", "es"), ("japonais", "ja"), ("hindi", "hi"), ("klingon", None),
+    ("en", "en"), ("anglais", "en"), ("English", "en"), ("chinois", "zh"), ("zh-cn", "zh"),
+    ("mandarin", "zh"), ("Español", "es"), ("japonais", "ja"), ("hindi", "hi"), ("klingon", None),
 ])
 def test_find_language(word, code):
     assert styles.find_language(word) == code

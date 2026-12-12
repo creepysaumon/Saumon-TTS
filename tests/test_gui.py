@@ -182,7 +182,7 @@ def test_create_voice_from_mp3(window_factory, qapp, audio_factory, monkeypatch,
     assert "Ma Voix" in w.voice_table.item(0, 0).text()
     assert "★" in w.voice_table.item(0, 0).text()  # première voix = voix par défaut
     assert w.config["tts"]["default_voice"] == "Ma Voix"
-    assert fake_model.latent_calls  # voix analysée tout de suite
+    assert fake_model.analyze_calls  # voix analysée tout de suite
     assert w.test_voice.currentText() == "Ma Voix"
 
 
@@ -223,9 +223,9 @@ def test_delete_voice_then_recreate_same_name(window_factory, audio_factory, fak
     w.engine.load()
     w.engine.prepare_voice(v)
     w.config["tts"]["default_voice"] = "saumon"
-    assert w.engine._latents
+    assert w.engine._voices
     assert w.remove_voice("Saumon") is True
-    assert w.engine._latents == {} and w.config["tts"]["default_voice"] == ""
+    assert w.engine._voices == {} and w.config["tts"]["default_voice"] == ""
     assert list(w.library.root.iterdir()) == []
     assert json.loads(config_mod.CONFIG_PATH.read_text())["tts"]["default_voice"] == ""
     assert w.voice_table.rowCount() == 0 and w.test_voice.count() == 0
@@ -303,14 +303,18 @@ def test_pause_button(window_factory, qapp, audio_factory, fake_sd):
     assert fake_sd.wait_played(1)
 
 
-def test_license_refused_blocks_model(window_factory, monkeypatch):
+def test_no_license_to_accept_anymore(window_factory, monkeypatch):
+    """Le modèle est sous licence MIT : aucune fenêtre de licence."""
     w = window_factory(license_accepted=False)
-    monkeypatch.setattr(QMessageBox, "exec", lambda self: QMessageBox.No)
-    assert w.ensure_license() is False
-    assert not w.engine.loaded
-    monkeypatch.setattr(QMessageBox, "exec", lambda self: QMessageBox.Yes)
+    monkeypatch.setattr(QMessageBox, "exec", lambda self: pytest.fail("fenêtre de licence"))
     assert w.ensure_license() is True
-    assert json.loads(config_mod.CONFIG_PATH.read_text())["model"]["license_accepted"] is True
+
+
+def test_expressiveness_setting_saved(window_factory):
+    w = window_factory()
+    w.s_expr.setValue(0.8)
+    w.save_settings()
+    assert json.loads(config_mod.CONFIG_PATH.read_text())["audio"]["expressiveness"] == 0.8
 
 
 def test_connect_requires_channel(window_factory, dialogs):
@@ -351,7 +355,7 @@ def test_end_to_end_twitch_chat(window_factory, qapp, audio_factory, irc, fake_s
     irc.send("@badges= :bob!bob@bob.tmi.twitch.tv PRIVMSG #machaine :!tts Coucou")
     assert fake_sd.wait_played(2)
     time.sleep(0.3)
-    assert [c["text"] for c in fake_model.inference_calls] == ["Salut le stream", "Coucou"]
+    assert [c["text"] for c in fake_model.generate_calls] == ["Salut le stream", "Coucou"]
     assert len(fake_sd.played) == 2
     assert pump(qapp, lambda: "Alice (Truite) : Salut le stream" in w.events_view.toPlainText())
     assert "nightbot est ignoré" in w.events_view.toPlainText()
@@ -534,7 +538,7 @@ def test_test_tab_with_style(window_factory, qapp, audio_factory, fake_sd, fake_
     w.test_text.setPlainText("(angry) Tu as perdu.")
     w.test_speak()
     assert fake_sd.wait_played(1)
-    assert fake_model.inference_calls[-1]["text"] == "Tu as perdu !"
+    assert fake_model.generate_calls[-1]["text"] == "Tu as perdu!"
     assert pump(qapp, lambda: "Test (Saumon, énervée)" in w.events_view.toPlainText())
 
 
@@ -680,7 +684,7 @@ def test_multi_live_twitch_kick_tiktok(window_factory, qapp, audio_factory, irc,
             pusher.send_event("chatrooms.9.v2", "App\\Events\\ChatMessageEvent", kick_data(f"Kick{i}", f"!tts kick {i}"))
         assert fake_sd.wait_played(6)
         assert fake_sd.overlaps == 0
-        texts = sorted(c["text"] for c in fake_model.inference_calls)
+        texts = sorted(c["text"] for c in fake_model.generate_calls)
         assert texts == sorted([f"twitch {i}" for i in range(3)] + [f"kick {i}" for i in range(3)])
 
         # un modo Kick coupe une lecture lancée depuis Twitch

@@ -39,11 +39,12 @@ RTL_LANGUAGES = {"ar", "ur"}
 SOURCE_LANGUAGE = "fr"
 FALLBACK_LANGUAGE = "en"  # système dans une langue non disponible
 
-# Langue parlée par défaut (XTTS-v2) proposée pour une nouvelle voix, selon la
-# langue de l'interface. XTTS ne parle ni bengali, ni indonésien, ni ourdou.
+# Langue parlée par défaut proposée pour une nouvelle voix, selon la langue de
+# l'interface. Le modèle ne parle ni bengali, ni indonésien, ni ourdou : on propose
+# l'anglais, le malais (très proche de l'indonésien) et le hindi (proche de l'ourdou parlé).
 SPEECH_LANGUAGE_FOR_UI = {
-    "fr": "fr", "en": "en", "zh": "zh-cn", "hi": "hi", "es": "es",
-    "ar": "ar", "pt": "pt", "ur": "hi", "bn": "en", "id": "en",
+    "fr": "fr", "en": "en", "zh": "zh", "hi": "hi", "es": "es",
+    "ar": "ar", "pt": "pt", "ur": "hi", "bn": "en", "id": "ms",
 }
 
 _current = SOURCE_LANGUAGE

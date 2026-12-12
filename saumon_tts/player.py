@@ -108,7 +108,8 @@ class SpeechQueue:
                     req.text,
                     voice,
                     speed=float(audio_cfg.get("speed", 1.0)),
-                    temperature=float(audio_cfg.get("temperature", 0.7)),
+                    temperature=float(audio_cfg.get("temperature", 0.8)),
+                    expressiveness=float(audio_cfg.get("expressiveness", 0.5)),
                     get_voice=self.library.get,
                 )
             except Exception as exc:

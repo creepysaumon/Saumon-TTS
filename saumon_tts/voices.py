@@ -1,4 +1,4 @@
-"""Bibliothèque de voix clonées : config/voices/<slug>/{meta.json, sample_*.wav, latents.pt}."""
+"""Bibliothèque de voix clonées : config/voices/<slug>/{meta.json, sample_*.wav, voix.pt}."""
 
 from __future__ import annotations
 
@@ -20,10 +20,13 @@ from .paths import VOICES_DIR
 LANGUAGES = {
     "fr": "Français", "en": "Anglais", "es": "Espagnol", "de": "Allemand",
     "it": "Italien", "pt": "Portugais", "pl": "Polonais", "tr": "Turc",
-    "ru": "Russe", "nl": "Néerlandais", "cs": "Tchèque", "ar": "Arabe",
-    "zh-cn": "Chinois", "hu": "Hongrois", "ko": "Coréen", "ja": "Japonais",
-    "hi": "Hindi",
+    "ru": "Russe", "nl": "Néerlandais", "ar": "Arabe", "zh": "Chinois",
+    "ko": "Coréen", "ja": "Japonais", "hi": "Hindi", "da": "Danois", "el": "Grec",
+    "fi": "Finnois", "he": "Hébreu", "ms": "Malais", "no": "Norvégien",
+    "sv": "Suédois", "sw": "Swahili",
 }
+# Codes des anciennes versions (moteur XTTS) -> codes actuels ; cs/hu ne sont plus parlés.
+LEGACY_LANGUAGES = {"zh-cn": "zh", "cs": "en", "hu": "en"}
 
 MIN_TOTAL_SECONDS = 6.0
 
@@ -102,6 +105,11 @@ class Voice:
             return []
         return sorted(d.name for d in root.iterdir() if d.is_dir() and any(d.glob("*.wav")))
 
+    @property
+    def cond_path(self) -> Path:
+        """Cache de l'analyse de la voix par le modèle (recalculé si les extraits changent)."""
+        return self.folder / "voix.pt"
+
     def save(self) -> None:
         data = asdict(self)
         data.pop("folder")
@@ -125,7 +133,14 @@ class VoiceLibrary:
         for meta in sorted(self.root.glob("*/meta.json")):
             try:
                 data = json.loads(meta.read_text(encoding="utf-8"))
-                voices.append(Voice(folder=meta.parent, **data))
+                voice = Voice(folder=meta.parent, **data)
+                if voice.language in LEGACY_LANGUAGES:
+                    voice.language = LEGACY_LANGUAGES[voice.language]
+                    try:
+                        voice.save()
+                    except OSError:
+                        pass
+                voices.append(voice)
             except (OSError, json.JSONDecodeError, TypeError):
                 continue
         return sorted(voices, key=lambda v: v.name.lower())

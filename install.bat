@@ -102,21 +102,21 @@ echo       Pilote AMD Adrenalin 26.2.2 ou plus recent necessaire.
 %PIP% install --no-warn-script-location "%ROCM%/rocm_sdk_core-7.2.1-py3-none-win_amd64.whl" "%ROCM%/rocm_sdk_devel-7.2.1-py3-none-win_amd64.whl" "%ROCM%/rocm_sdk_libraries_custom-7.2.1-py3-none-win_amd64.whl" || goto :error
 %PIP% install --no-warn-script-location --no-build-isolation "%ROCM%/rocm-7.2.1.tar.gz" || goto :error
 %PIP% install --no-warn-script-location "%ROCM%/torch-2.9.1%%2Brocm7.2.1-cp312-cp312-win_amd64.whl" "%ROCM%/torchaudio-2.9.1%%2Brocm7.2.1-cp312-cp312-win_amd64.whl" || goto :error
-rem coqui-tts exige torchcodec a partir de PyTorch 2.9 (Saumon-TTS lit l'audio sans lui)
-%PIP% install --no-warn-script-location "torchcodec>=0.8,<0.9" || goto :error
 
 :deps
 echo [4/4] Installation des autres dependances...
-rem docopt n'existe qu'en source : compile sans isolation (limite du Python portable)
-%PIP% install --no-warn-script-location --no-build-isolation docopt==0.6.2 || goto :error
+rem Ancien moteur (XTTS) : plus utilise, on libere la place
+%PIP% uninstall -y coqui-tts coqui-tts-trainer >nul 2>nul
 %PIP% install --no-warn-script-location -r requirements.txt || goto :error
+rem Modele de voix : sans ses dependances figees (elles casseraient PyTorch)
+%PIP% install --no-warn-script-location --no-deps -r requirements-modele.txt || goto :error
 
 echo Creation du raccourci Saumon-TTS...
 %PS% "$s=(New-Object -ComObject WScript.Shell).CreateShortcut('%~dp0Saumon-TTS.lnk'); $s.TargetPath='%PYDIR%\pythonw.exe'; $s.Arguments='main.py'; $s.WorkingDirectory='%~dp0'; $s.IconLocation='%~dp0saumon_tts\assets\icon.ico'; $s.Description='Saumon-TTS'; $s.Save()"
 
 echo.
 echo Installation terminee. Lance l'application avec le raccourci Saumon-TTS ^(ou lancer.bat^)
-echo ^(le modele XTTS-v2, ~1,8 Go, sera telecharge au premier lancement^).
+echo ^(le modele de voix, ~3,2 Go, sera telecharge au premier lancement^).
 pause
 exit /b 0
 

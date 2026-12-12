@@ -39,9 +39,12 @@ SAYS = {
     "fr": "{user} dit : {text}", "en": "{user} says: {text}", "es": "{user} dice: {text}",
     "de": "{user} sagt: {text}", "it": "{user} dice: {text}", "pt": "{user} diz: {text}",
     "pl": "{user} mówi: {text}", "tr": "{user} diyor ki: {text}", "ru": "{user} говорит: {text}",
-    "nl": "{user} zegt: {text}", "cs": "{user} říká: {text}", "ar": "{user} يقول: {text}",
-    "zh-cn": "{user}说：{text}", "hu": "{user} azt mondja: {text}", "ko": "{user}님의 말: {text}",
+    "nl": "{user} zegt: {text}", "ar": "{user} يقول: {text}",
+    "zh": "{user}说：{text}", "ko": "{user}님의 말: {text}",
     "ja": "{user}さん：{text}", "hi": "{user} कहते हैं: {text}",
+    "da": "{user} siger: {text}", "el": "Ο/Η {user} λέει: {text}", "fi": "{user} sanoo: {text}",
+    "he": "{user} אומר/ת: {text}", "ms": "{user} berkata: {text}", "no": "{user} sier: {text}",
+    "sv": "{user} säger: {text}", "sw": "{user} anasema: {text}",
 }
 
 _URL_RE = re.compile(r"(https?://\S+|www\.\S+|\b\S+\.(com|fr|net|org|tv|gg|io|be|ly)\b\S*)", re.I)
