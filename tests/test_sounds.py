@@ -69,3 +69,128 @@ def test_fart_stays_natural(monkeypatch):
     for seed in range(20):
         audio = sounds.fart(SAMPLE_RATE, np.random.default_rng(seed))
         assert np.abs(audio).max() <= 0.9001
+
+
+# --------------------------------------------------------------------------- diversité
+# Tirages à graine fixe et mémoire neuve : le résultat est toujours le même, jamais au hasard.
+def draw(n, monkeypatch, double=0.0, triple=0.0):
+    """n pets à la suite, avec les enregistrements choisis pour chacun."""
+    monkeypatch.setattr(sounds, "DOUBLE_CHANCE", double)
+    monkeypatch.setattr(sounds, "TRIPLE_CHANCE", triple)
+    memory, rng, picked = sounds.Memory(), np.random.default_rng(1234), []
+    real = memory.pick
+
+    def pick(*args, **kwargs):
+        picked.append(real(*args, **kwargs))
+        return picked[-1]
+
+    memory.pick = pick
+    return [sounds.fart(SAMPLE_RATE, rng, memory=memory) for _ in range(n)], picked
+
+
+def spectrum(audio):
+    """Empreinte du timbre : énergie par bande de fréquences, sans tenir compte du volume."""
+    power = np.abs(np.fft.rfft(audio, 1 << 18)) ** 2
+    edges = np.geomspace(40, 11000, 17) / SAMPLE_RATE * (1 << 18)
+    bands = np.array([power[int(a):int(b)].sum() for a, b in zip(edges, edges[1:])])
+    return 10 * np.log10(bands / bands.sum() + 1e-6)
+
+
+def test_no_close_repeat(monkeypatch):
+    _, picked = draw(200, monkeypatch)
+    names = [s.path.name for s in picked]
+    files = sounds.sample_files("fart")
+    assert set(names) == {f.name for f in files}  # tous servent
+    away = len(files) * 3 // 5
+    assert all(len(set(names[i:i + away])) == away for i in range(len(names) - away))
+    counts = [names.count(f.name) for f in files]
+    assert max(counts) <= 2 * min(counts)  # et à peu près autant les uns que les autres
+
+
+def test_consecutive_farts_sound_different(monkeypatch):
+    """Le contenu change, pas seulement la durée : écart de timbre moyen par bande, en dB."""
+    audios, _ = draw(60, monkeypatch)
+    prints = [spectrum(a) for a in audios]
+    gaps = [np.abs(a - b).mean() for a, b in zip(prints, prints[1:])]
+    assert min(gaps) > 1.0 and np.median(gaps) > 4.0
+
+
+def test_same_recording_never_twice_identical():
+    sample = sounds._load(sounds.sample_files("fart")[0], SAMPLE_RATE)
+    rng = np.random.default_rng(5)
+    a, b = (sounds._variant(sample, SAMPLE_RATE, rng, float(rng.uniform(0.94, 1.06))) for _ in range(2))
+    assert a.size != b.size
+    assert abs(a.size / sample.audio.size - 1) < 0.5  # mais reconnaissable
+
+
+def test_same_seed_same_fart():
+    a, b = (sounds.fart(SAMPLE_RATE, np.random.default_rng(7), memory=sounds.Memory()) for _ in range(2))
+    assert np.array_equal(a, b)
+
+
+def test_double_and_triple(monkeypatch):
+    for chances, total in (({"double": 1.0}, 2), ({"triple": 1.0}, 3)):
+        audios, picked = draw(12, monkeypatch, **chances)
+        longest = sounds.MAX_BURST_SECONDS * SAMPLE_RATE
+        assert 12 < len(picked) <= 12 * total
+        assert all(a.size <= max(longest, sounds.MAX_SAMPLE_SECONDS * SAMPLE_RATE) for a in audios)
+    sounds_only_one = sounds.Memory()
+    calls = []
+    real = sounds_only_one.pick
+    sounds_only_one.pick = lambda *a, **k: calls.append(1) or real(*a, **k)
+    sounds.fart(SAMPLE_RATE, np.random.default_rng(0), memory=sounds_only_one, extra=0)
+    assert calls == [1]  # plus de place dans le message : pas de rafale
+
+
+def test_burst_stays_in_character():
+    """La suite d'une rafale vient de la même prise, ou d'un timbre voisin."""
+    def sample(name, brightness):
+        return sounds.Sample(sounds.Path(name), np.ones(10, np.float32), 0.5, brightness)
+
+    library = [sample("freesound_1_1.ogg", 8.0), sample("freesound_1_2.ogg", 12.0)]
+    library += [sample(f"autre{i}.ogg", 8.0 + i / 2) for i in range(8)]
+    for seed in range(10):
+        follow = sounds.Memory().pick(library, np.random.default_rng(seed), like=library[0])
+        assert follow.path.name in ("freesound_1_2.ogg", "autre0.ogg", "autre1.ogg")
+
+
+# --------------------------------------------------------------------------- qualité du signal
+def test_loudness_reference():
+    """Valeur de référence de l'UIT-R BS.1770 : un son pur de 997 Hz à fond fait -3,01 LUFS."""
+    t = np.arange(SAMPLE_RATE) / SAMPLE_RATE
+    assert abs(sounds.loudness(np.sin(2 * np.pi * 997 * t), SAMPLE_RATE) + 3.01) < 0.05
+
+
+def test_volume_follows_target(monkeypatch):
+    monkeypatch.setattr(sounds, "DOUBLE_CHANCE", 0.0)
+    monkeypatch.setattr(sounds, "TRIPLE_CHANCE", 0.0)
+    for seed in range(20):
+        audio = sounds.fart(SAMPLE_RATE, np.random.default_rng(seed), target=-20.0, memory=sounds.Memory())
+        level = sounds.loudness(audio, SAMPLE_RATE)
+        assert level < -18.4  # jamais plus fort que demandé
+        assert level > -21.6 or np.abs(audio).max() > 0.89  # moins fort seulement pour ne pas écrêter
+
+
+def test_no_click_at_the_edges():
+    for seed in range(20):
+        audio = sounds.fart(SAMPLE_RATE, np.random.default_rng(seed), memory=sounds.Memory())
+        assert abs(audio[0]) < 1e-4 and abs(audio[-1]) < 1e-4
+
+
+def test_varispeed_adds_no_artifact():
+    """Un son pur reste pur, juste plus aigu."""
+    t = np.arange(SAMPLE_RATE) / SAMPLE_RATE
+    out = sounds._varispeed(np.sin(2 * np.pi * 2000 * t).astype(np.float32), 1.05)
+    power = np.abs(np.fft.rfft(out * np.hanning(out.size))) ** 2
+    freqs = np.fft.rfftfreq(out.size, 1 / SAMPLE_RATE)
+    tone = np.abs(freqs - 2100) < 20
+    assert power[~tone].sum() < 1e-6 * power[tone].sum()
+
+
+def test_trim_keeps_the_sound():
+    sr = SAMPLE_RATE
+    burst = 0.5 * np.sin(2 * np.pi * 100 * np.arange(sr // 2) / sr).astype(np.float32)
+    silence = np.zeros(sr, np.float32)
+    out = sounds.trim(np.concatenate([silence, burst, silence]), sr)
+    assert burst.size <= out.size < burst.size + 0.04 * sr
+    assert np.abs(out).max() == np.abs(burst).max()
