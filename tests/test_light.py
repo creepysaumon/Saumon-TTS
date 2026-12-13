@@ -207,3 +207,62 @@ def test_sampling_is_sent_to_the_server(server, monkeypatch):
     model.speak("Bonjour", "fr", b"RIFF")
     assert {k: sent[k] for k in light.SAMPLING} == light.SAMPLING
     assert sent["temperature"] < 0.8
+
+
+# --------------------------------------------------------------------------- silences et phrases ratées
+def tone(seconds, level=0.3):
+    t = np.arange(int(light.SR * seconds)) / light.SR
+    return (level * np.sin(2 * np.pi * 220 * t)).astype(np.float32)
+
+
+def silence(seconds, noise=0.0):
+    return (np.random.default_rng(0).normal(0, 1, int(light.SR * seconds)) * noise).astype(np.float32)
+
+
+@pytest.mark.parametrize("noise", [0.0, 0.0001, 0.004])  # rien, souffle léger, souffle à -35 dB de la voix
+def test_silence_is_trimmed_around_the_voice(noise):
+    out = light.trim_silence(np.concatenate([silence(5, noise), tone(1), silence(3, noise)]))
+    assert 1.2 <= out.size / light.SR <= 1.75
+    assert abs(out[0]) < 1e-3 and abs(out[-1]) < 1e-3  # pas de « clic »
+
+
+def test_weak_consonants_are_kept():
+    """Un « s » ou un « f » 30 à 40 fois plus faible que la voyelle, au début et à la fin."""
+    weak = silence(0.18, 0.006)
+    wav = np.concatenate([silence(2), weak, tone(0.6), weak, silence(2)])
+    out = light.trim_silence(wav)
+    assert out.size / light.SR >= 0.96 + 0.2
+    voiced = wav[int(2 * light.SR): int(2.96 * light.SR)]
+    found = np.flatnonzero(out == voiced[500])[0] - 500  # un échantillon du bruit : valeur unique
+    assert np.array_equal(out[found: found + voiced.size], voiced)  # rien de modifié
+
+
+def test_pauses_inside_the_sentence_are_kept():
+    wav = np.concatenate([tone(0.5), silence(1.5), tone(0.5)])
+    assert light.trim_silence(wav).size == wav.size
+
+
+def test_nothing_to_trim():
+    for wav in (np.zeros(0, np.float32), np.zeros(100, np.float32), silence(1), tone(0.5)):
+        assert light.trim_silence(wav) is wav
+
+
+GOOD, MUTE, ENDLESS = tone(1), silence(6), np.concatenate([tone(1), silence(3), tone(2.9)])
+
+
+@pytest.mark.parametrize("takes, calls, seconds", [
+    ([GOOD], 1, 1), ([MUTE, GOOD], 2, 1), ([ENDLESS, GOOD], 2, 1),
+    ([MUTE, MUTE], 2, 0), ([MUTE, ENDLESS], 2, 4.5), ([ENDLESS, MUTE], 2, 4.5),  # blanc de 3 s raccourci
+])
+def test_failed_sentence_is_asked_again_once(server, monkeypatch, takes, calls, seconds):
+    model = server()
+    asked = []
+
+    def request(body):
+        asked.append(body)
+        return takes[len(asked) - 1]
+
+    monkeypatch.setattr(model, "_request", request)
+    wav = model.speak("Bonjour", "fr", b"RIFF")  # garde-fou : 6,8 s
+    assert len(asked) == calls and wav.size / light.SR == pytest.approx(seconds, abs=0.02)
+    assert not model.cpu  # une phrase ratée n'est pas une panne de la carte graphique
