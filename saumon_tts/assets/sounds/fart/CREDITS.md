@@ -28,5 +28,5 @@ normalisés.
 | freesound_854139.ogg | [Bathroom Fart](https://freesound.org/people/BipolarBad/sounds/854139/) | BipolarBad |
 | freesound_874487.ogg | [Fart - Close recording](https://freesound.org/people/Sadiquecat/sounds/874487/) | Sadiquecat |
 
-Tes propres sons : dépose des fichiers audio (mp3, wav, ogg...) dans `data/sounds/fart/`,
+Tes propres sons : dépose des fichiers audio (mp3, wav, ogg...) dans `config/sounds/fart/`,
 ils sont tirés au sort avec ceux-ci.
