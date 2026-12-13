@@ -17,7 +17,7 @@ import urllib.request
 from typing import Callable
 
 from .i18n import tr
-from .twitch_chat import CONNECTED, CONNECTING, DISCONNECTED, WAITING, ChatMessage  # noqa: F401
+from .twitch_chat import CONNECTED, CONNECTING, DISCONNECTED, WAITING, Backoff, ChatMessage  # noqa: F401
 
 log = logging.getLogger(__name__)
 
@@ -77,11 +77,14 @@ class ChatClientBase:
         self.on_status = on_status or (lambda s: None)
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
+        self._backoff = Backoff()
         self.state = DISCONNECTED
 
     def _status(self, text: str, state: str) -> None:
         """Change l'état (pastille de l'interface) puis prévient avec le texte."""
         self.state = state
+        if state == CONNECTED:
+            self._backoff.connected()
         self.on_status(text)
 
     @staticmethod
@@ -118,13 +121,11 @@ class ChatClientBase:
             log.exception("Erreur pendant le traitement d'un message")
 
     def _run(self) -> None:
-        backoff = 1.0
         while not self._stop.is_set():
             wait = None
             try:
                 self._status(tr("Connexion..."), CONNECTING)
                 self._connect_and_listen()
-                backoff = 1.0
             except OfflineError as exc:
                 wait = self.offline_retry_s
                 self._status(tr("{reason} : nouvel essai dans {seconds} s",
@@ -136,8 +137,7 @@ class ChatClientBase:
             if self._stop.is_set():
                 break
             if wait is None:
-                wait = backoff
-                backoff = min(backoff * 2, 60)
+                wait = self._backoff.next()
                 self._status(tr("Reconnexion dans {seconds} s...", seconds=f"{wait:.0f}"), WAITING)
             self._stop.wait(wait)
 

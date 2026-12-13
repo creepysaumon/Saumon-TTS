@@ -69,6 +69,10 @@ Une erreur au lancement passe par `startup.py` : une fenêtre (celle de Windows,
 - `load_config()` vérifie chaque réglage d'après son type dans `DEFAULT_CONFIG` (et `_LIMITS`, `_CHOICES`). Un réglage invalide revient à sa valeur par défaut, un fichier illisible est remplacé. Dans les deux cas, l'ancien fichier est d'abord copié (`config.abime-<date>.json`), et `config.NOTICES` dit à l'interface quoi annoncer. Un nouveau réglage numérique doit avoir ses bornes dans `_LIMITS`.
 - `VoiceLibrary.unreadable()` donne les voix dont la fiche est abîmée. Elles restent visibles dans la liste et ne sont jamais effacées sans confirmation.
 
+## Chats
+
+Chaque chat a son fil, qui se reconnecte tout seul. `Backoff` double l'attente à chaque échec (60 s au plus) et repart de 1 s après une connexion qui a tenu une minute. Une connexion morte sans prévenir est repérée en 75 s sur Twitch (rien reçu pendant 60 s, puis un `PING` resté 15 s sans réponse) et en 90 s sur Kick.
+
 ## File de lecture
 
 `player.py` a deux fils, synthèse et lecture, qui doivent vivre autant que l'appli : tout ce qui peut échouer pour un message reste dans `_prepare` et `_play`, dont les erreurs sont annoncées sans arrêter la boucle. `!ttsskip` marque le plus ancien message pas encore fini. S'il est en synthèse, le moteur l'abandonne entre deux phrases (`Cancelled`) : une phrase commencée va jusqu'au bout.
@@ -88,7 +92,7 @@ Au premier lancement, le script installe `pytest` dans le Python embarqué. Tu p
 
 Ce qui est couvert :
 - **Commandes du chat** : syntaxe, choix de la voix, permissions par rôle, délai par viewer, emotes, liens, mots interdits, utilisateurs ignorés, commande pour passer.
-- **Chat Twitch** : lecture des messages IRC, connexion anonyme, PING/PONG, reconnexion, contre un faux serveur.
+- **Chat Twitch** : lecture des messages IRC, connexion anonyme, PING/PONG, reconnexion, connexion morte, contre un faux serveur.
 - **Chats Kick, YouTube, TikTok** : rôles, emotes, connexion, reconnexion, live terminé, contre de faux serveurs (websocket Kick, pages et API YouTube, bibliothèque TikTokLive simulée).
 - **Multi-live** : Twitch + Kick en même temps vers la même file, sans superposition, et plusieurs chats qui ajoutent des messages au même instant.
 - **Voix** : lecture de nombreux formats audio et vidéo (m4a, opus, wma, mp4, mkv, webm...), nettoyage des silences, refus sans consentement, audio trop court, suppression.
