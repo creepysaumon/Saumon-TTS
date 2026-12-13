@@ -544,12 +544,70 @@ def test_other_engine_unloaded_when_gpu_is_small(monkeypatch, fake_model, fake_c
     from saumon_tts.engine import TTSEngine
 
     monkeypatch.setattr(torch.cuda, "mem_get_info", lambda: (free_gb * 2**30, 16 * 2**30))
+    monkeypatch.setattr(engine_mod.accel, "windows_memory_used", lambda: 0)
     monkeypatch.setattr(torch.cuda, "empty_cache", lambda: None)
     eng = TTSEngine("cuda")
     eng.device, eng._device_ready = "cuda", True
     eng._classic = fake_classic
     eng._make_room("expressif")
     assert (eng._classic is fake_classic) is kept
+
+
+@pytest.fixture
+def small_gpu(monkeypatch, engine, fake_light):
+    """Carte simulée : chaque moteur chargé occupe sa place ; small_gpu(Go) choisit sa taille."""
+    size = {"expressif": 6.5, "classique": 2.2, "leger": 0.8}
+    monkeypatch.setattr(engine_mod.accel, "release_memory", lambda torch, device: None)
+    engine.requested_device = engine.device = "cuda"
+    engine._model = engine._classic = None
+
+    def card(total):
+        def free(torch, device):
+            used = [e for e in size if engine.is_loaded(e) and not (e == "leger" and fake_light.cpu)]
+            return total - sum(size[e] for e in used)
+
+        monkeypatch.setattr(engine_mod.accel, "free_memory", free)
+        return engine
+
+    return card
+
+
+def test_big_engine_stops_the_light_one_only_if_needed(small_gpu, fake_classic, fake_light):
+    eng = small_gpu(9)
+    eng._classic, eng._light = fake_classic, fake_light
+    assert eng._make_room("expressif") and eng._classic is None and eng._light is fake_light
+    eng = small_gpu(7.5)
+    assert eng._make_room("expressif") and eng._light is None and fake_light.closed
+
+
+def test_light_engine_never_evicts_a_busy_one(small_gpu, fake_model, monkeypatch):
+    """Voix légères et expressives qui alternent : pas de rechargement de 5 Go à chaque message."""
+    created = []
+    monkeypatch.setattr(engine_mod.light, "LightModel",
+                        lambda s, d, cpu: created.append(cpu) or type("L", (), {"cpu": cpu})())
+    eng = small_gpu(7.0)
+    eng._model = fake_model
+    eng._last_used["expressif"] = engine_mod.time.monotonic()
+    eng.load_light()
+    assert created == [True] and eng._model is fake_model  # plus de place : sur le processeur
+    eng._light = None
+    eng._last_used["expressif"] -= engine_mod.IDLE_SECONDS + 1
+    eng.load_light()
+    assert created == [True, False] and eng._model is None
+
+
+@pytest.mark.parametrize("device", ["cpu", "mps"])
+def test_nothing_unloaded_when_free_memory_is_unknown(engine, fake_model, fake_classic, device):
+    engine.device = device
+    assert all(engine._make_room(e) for e in ("expressif", "classique", "leger"))
+    assert engine._model is fake_model and engine._classic is fake_classic
+
+
+def test_unused_engines_are_released(engine, fake_model, fake_light):
+    engine._light = fake_light
+    engine.release_unused({"expressif"})
+    assert engine._model is fake_model and engine._classic is None
+    assert engine._light is None and fake_light.closed
 
 
 # --------------------------------------------------------------------------- fin des phrases

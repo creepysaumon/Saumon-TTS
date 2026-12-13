@@ -96,3 +96,20 @@ def test_keep_full_speed():
     from saumon_tts import accel
 
     assert accel.keep_full_speed() is (sys.platform == "win32")
+
+
+@pytest.mark.parametrize("used, expected", [(0, 15.0), (13, 3.0)])
+def test_free_memory_counts_other_programs(monkeypatch, used, expected):
+    """Windows : le pilote annonce 15 Go libres alors qu'un jeu en occupe 13 sur 16."""
+    info = SimpleNamespace(mem_get_info=lambda: (15 * 2**30, 16 * 2**30))
+    monkeypatch.setattr(accel, "windows_memory_used", lambda: used * 2**30)
+    assert accel.free_memory(SimpleNamespace(cuda=info), "cuda") == expected
+
+
+def test_free_memory_unknown():
+    assert accel.free_memory(None, "cpu") is None and accel.free_memory(None, "mps") is None
+    assert accel.free_memory(SimpleNamespace(), "xpu") is None  # carte muette : pas de plantage
+
+
+def test_windows_counter_never_fails():
+    assert accel.windows_memory_used() >= 0

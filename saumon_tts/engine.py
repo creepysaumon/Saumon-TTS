@@ -16,7 +16,9 @@ import gc
 import logging
 import os
 import re
+import sys
 import threading
+import time
 from pathlib import Path
 
 import numpy as np
@@ -35,7 +37,8 @@ log = logging.getLogger(__name__)
 SAMPLE_RATE = OUTPUT_SR  # son produit par l'appli (le classique, à 24 kHz, est converti)
 CACHE_VERSION = 3  # 1 = XTTS (latents.pt), 2 = Chatterbox, 3 = VoxCPM2 (voix.pt)
 # Mémoire graphique à avoir de libre avant de charger un moteur (Go).
-VRAM_NEEDED = {ENGINE_EXPRESSIVE: 7.0, ENGINE_CLASSIC: 2.5}
+VRAM_NEEDED = {ENGINE_EXPRESSIVE: 7.0, ENGINE_CLASSIC: 2.5, ENGINE_LIGHT: 1.0}
+IDLE_SECONDS = 300  # un moteur qui n'a pas servi depuis peut laisser sa place au moteur léger
 PAUSE_SECONDS = 0.15  # silence après chaque morceau de phrase
 END_SECONDS = 0.25    # silence ajouté à la toute fin : la sortie audio peut couper les dernières ms
 EMOTIONS_DIR = ASSETS_DIR / "emotions"
@@ -141,6 +144,7 @@ class TTSEngine:
         self._pitches: dict[str, tuple[float, list[str]]] = {}
         self._light = None  # moteur léger (Qwen3-TTS), chargé à la demande
         self._light_refs: dict[str, tuple[bytes, list[str]]] = {}
+        self._last_used: dict[str, float] = {}  # moteur -> dernière phrase, ou chargement
         self._device_ready = False
         # Licence du moteur classique (non commerciale) acceptée : sinon, voix en expressif.
         self.classic_allowed = True
@@ -195,26 +199,52 @@ class TTSEngine:
                     self._load_expressive()
             return self.device
 
-    def _make_room(self, engine: str) -> None:
-        """Carte graphique trop petite pour les deux moteurs : on décharge l'autre (il sera
-        rechargé si une voix en a besoin)."""
-        other = self._classic if engine == ENGINE_EXPRESSIVE else self._model
-        if self.device != "cuda" or other is None:
-            return
-        import torch
-
-        free = torch.cuda.mem_get_info()[0] / 2**30
-        if free >= VRAM_NEEDED[engine]:
-            return
-        log.info("Mémoire graphique juste (%.1f Go libres) : l'autre moteur est déchargé.", free)
-        if engine == ENGINE_EXPRESSIVE:
+    def _unload(self, engine: str) -> None:
+        """Retire un moteur de la mémoire ; il sera rechargé si une voix en a besoin."""
+        if engine == ENGINE_LIGHT:
+            self._light.close()
+            self._light = None
+        elif engine == ENGINE_CLASSIC:
             self._classic = None
             self._classic_latents.clear()
         else:
             self._model = None
-        del other
         gc.collect()
-        torch.cuda.empty_cache()
+        if "torch" in sys.modules:
+            accel.release_memory(sys.modules["torch"], self.device)
+
+    def _free_memory(self) -> float | None:
+        import torch
+
+        return accel.free_memory(torch, self.device)
+
+    def _make_room(self, engine: str) -> bool:
+        """Libère la carte graphique avant d'y charger `engine`. Retourne False s'il n'y tient pas.
+
+        Les gros moteurs se remplacent l'un l'autre, et n'arrêtent le léger (0,8 Go) que si ça ne
+        suffit pas. Le léger, lui, ne retire qu'un moteur inutilisé depuis IDLE_SECONDS : un chat qui
+        alterne les voix rechargerait sinon plusieurs Go à chaque message."""
+        for other in (ENGINE_EXPRESSIVE, ENGINE_CLASSIC, ENGINE_LIGHT, None):
+            free = self._free_memory()
+            if free is None or free >= VRAM_NEEDED[engine]:
+                return True
+            if other in (None, engine) or not self.is_loaded(other):
+                continue
+            if other == ENGINE_LIGHT and self._light.cpu:
+                continue  # il n'occupe pas la carte
+            if engine == ENGINE_LIGHT and time.monotonic() - self._last_used.get(other, float("-inf")) < IDLE_SECONDS:
+                continue
+            log.info("Mémoire graphique juste (%.1f Go libres) : moteur %s déchargé.", free, other)
+            self._unload(other)
+        return False
+
+    def release_unused(self, used) -> None:
+        """Décharge les moteurs qui ne servent plus à aucune voix (`used` : ceux qui servent)."""
+        with self._lock:
+            for engine in (ENGINE_EXPRESSIVE, ENGINE_CLASSIC, ENGINE_LIGHT):
+                if engine not in used and self.is_loaded(engine):
+                    log.info("Plus aucune voix n'utilise le moteur %s : il est déchargé.", engine)
+                    self._unload(engine)
 
     def _load_expressive(self):
         if self._model is not None:
@@ -243,6 +273,7 @@ class TTSEngine:
             if self._classic is not None:
                 self._classic = self._classic.to("cpu")
         log.info("Moteur expressif chargé.")
+        self._last_used[ENGINE_EXPRESSIVE] = time.monotonic()
         remove_old_model()
         return self._model
 
@@ -305,7 +336,11 @@ class TTSEngine:
                 self._prepare_device()
                 server, model_dir = light.ensure_runtime_downloaded(), light.ensure_model_downloaded()
                 log.info("Chargement du moteur léger...")
-                self._light = light.LightModel(server, model_dir, cpu=self.requested_device == "cpu")
+                cpu = self.requested_device == "cpu"
+                if not cpu and not self._make_room(ENGINE_LIGHT):
+                    log.warning("Carte graphique pleine : le moteur léger démarre sur le processeur.")
+                    cpu = True
+                self._light = light.LightModel(server, model_dir, cpu=cpu)
                 log.info("Moteur léger chargé (%s).", "processeur" if self._light.cpu else "carte graphique")
             return self._light
 
@@ -346,6 +381,7 @@ class TTSEngine:
                     self._model = self._model.to("cpu")
                 self.device, self.device_label = "cpu", accel.describe(None, "cpu")
             log.info("Moteur classique chargé.")
+            self._last_used[ENGINE_CLASSIC] = time.monotonic()
             return self._classic
 
     def _classic_latent(self, key: str, paths: list[str], cache: Path | None):
@@ -528,6 +564,8 @@ class TTSEngine:
             v = voice_for(seg.voice)
             text = styles_mod.apply_text(seg.value, keys)
             lang = seg.lang or v.language
+            self._last_used[ENGINE_LIGHT if v.is_light else
+                            ENGINE_CLASSIC if self.uses_classic(v) else ENGINE_EXPRESSIVE] = time.monotonic()
             if v.is_light:
                 model, ref = self.load_light(), self._light_ref(v, keys)
                 for chunk in split_text(text):

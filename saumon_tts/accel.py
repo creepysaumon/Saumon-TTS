@@ -72,6 +72,63 @@ def _safe(fn) -> str:
         return ""
 
 
+def windows_memory_used() -> int:
+    """Octets occupés sur la carte graphique par tous les programmes, d'après les compteurs de
+    Windows (toutes marques). Avec plusieurs cartes : la plus occupée. 0 si on ne sait pas."""
+    import sys
+
+    if sys.platform != "win32":
+        return 0
+    import ctypes
+    from ctypes import wintypes
+
+    class Item(ctypes.Structure):  # PDH_FMT_COUNTERVALUE_ITEM_W, valeur entière
+        _fields_ = [("name", wintypes.LPWSTR), ("status", wintypes.DWORD), ("value", ctypes.c_longlong)]
+
+    query, counter = ctypes.c_void_p(), ctypes.c_void_p()
+    try:
+        pdh = ctypes.WinDLL("pdh")
+        if pdh.PdhOpenQueryW(None, None, ctypes.byref(query)):
+            return 0
+    except (OSError, AttributeError):
+        return 0
+    try:
+        path = "\\GPU Adapter Memory(*)\\Dedicated Usage"
+        if (pdh.PdhAddEnglishCounterW(query, path, None, ctypes.byref(counter))
+                or pdh.PdhCollectQueryData(query)):
+            return 0
+        size, count, large = wintypes.DWORD(0), wintypes.DWORD(0), 0x400  # PDH_FMT_LARGE
+        pdh.PdhGetFormattedCounterArrayW(counter, large, ctypes.byref(size), ctypes.byref(count), None)
+        if not size.value:
+            return 0
+        buffer = ctypes.create_string_buffer(size.value)
+        if pdh.PdhGetFormattedCounterArrayW(counter, large, ctypes.byref(size), ctypes.byref(count), buffer):
+            return 0
+        items = ctypes.cast(buffer, ctypes.POINTER(Item))
+        return max((items[i].value for i in range(count.value)), default=0)
+    finally:
+        pdh.PdhCloseQuery(query)
+
+
+def free_memory(torch, device: str) -> float | None:
+    """Mémoire graphique libre (Go), tous programmes compris. None si la carte ne le dit pas
+    (Apple : mémoire partagée avec le processeur) ou sans carte graphique."""
+    try:
+        if device in ("cuda", "xpu"):
+            free, total = getattr(torch, device).mem_get_info()
+            # Sous Windows, le pilote oublie les autres programmes (un jeu, le moteur léger).
+            return min(free, total - windows_memory_used()) / 2**30
+    except Exception as exc:  # certains GPU Intel ne savent pas répondre
+        log.info("Mémoire graphique libre inconnue : %s", exc)
+    return None
+
+
+def release_memory(torch, device: str) -> None:
+    """Rend à la carte la mémoire que PyTorch gardait en réserve."""
+    if device in ("cuda", "xpu"):
+        _safe(getattr(torch, device).empty_cache)
+
+
 def keep_full_speed() -> bool:
     """Windows bride les programmes en arrière-plan (mode « efficacité ») : pendant un stream,
     la synthèse devient deux fois plus lente. On demande à ne pas l'être, pour l'appli seule."""
