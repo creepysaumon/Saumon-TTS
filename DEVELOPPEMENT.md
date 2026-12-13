@@ -67,6 +67,7 @@ Une erreur au lancement passe par `startup.py` : une fenêtre (celle de Windows,
 
 - `config.json` et les `meta.json` s'écrivent avec `paths.write_text_atomic` : une coupure laisse l'ancien fichier intact.
 - `load_config()` vérifie chaque réglage d'après son type dans `DEFAULT_CONFIG` (et `_LIMITS`, `_CHOICES`). Un réglage invalide revient à sa valeur par défaut, un fichier illisible est remplacé. Dans les deux cas, l'ancien fichier est d'abord copié (`config.abime-<date>.json`), et `config.NOTICES` dit à l'interface quoi annoncer. Un nouveau réglage numérique doit avoir ses bornes dans `_LIMITS`.
+- `voices.voice_key()` dit si deux noms désignent la même voix, dans tous les alphabets. `slugify()` ne sert plus qu'à nommer les dossiers : sans lettre latine, il donnait « voix » pour tous les noms. `folder_name()` y ajoute une empreinte dans ce cas. Un dossier existant n'est jamais renommé.
 - `VoiceLibrary.unreadable()` donne les voix dont la fiche est abîmée. Elles restent visibles dans la liste et ne sont jamais effacées sans confirmation.
 
 ## Chats

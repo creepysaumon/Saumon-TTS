@@ -16,6 +16,7 @@ from __future__ import annotations
 import re
 import threading
 import time
+import unicodedata
 from dataclasses import dataclass, field
 from typing import Callable
 
@@ -24,7 +25,7 @@ from .styles import (
     is_tag, normalize_inline, parse_styles, segments, untag, used_styles,
 )
 from .twitch_chat import ChatMessage
-from .voices import slugify
+from .voices import find_name
 
 PERMISSION_LEVELS = {
     "everyone": "Tout le monde",
@@ -108,6 +109,34 @@ def contains_banned(text: str, banned: list[str]) -> bool:
     return any(w.strip() and w.strip().lower() in low for w in banned)
 
 
+# Écritures sans espaces entre les mots : chinois, japonais, coréen, thaï, lao, khmer, birman.
+_NO_SPACES_RE = re.compile(r"[\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]")
+
+
+def _cut_word(word: str, size: int) -> str:
+    """Les `size` premiers caractères, sans séparer une lettre de son accent ni couper un émoji."""
+    while 0 < size < len(word) and (
+            unicodedata.category(word[size])[0] == "M" or "\u200d" in (word[size], word[size - 1])
+            or "\U0001f3fb" <= word[size] <= "\U0001f3ff"):
+        size -= 1
+    return word[:size]
+
+
+def shorten(text: str, max_chars: int, tags: bool) -> str:
+    """Coupe entre deux mots. Un mot plus long que la limite, ou écrit sans espaces (chinois,
+    japonais...), est coupé à la limite. Les balises ne comptent pas et restent entières."""
+    kept, count = [], 0
+    for word in re.findall(r"\([^()]{1,40}\)(?!\S)|\S+", text):
+        size = 0 if tags and is_tag(word) else len(word) + 1
+        if count + size > max_chars + 1:
+            if len(word) > max_chars or _NO_SPACES_RE.search(word):
+                kept.append(_cut_word(word, max(0, max_chars - count)))
+            break
+        kept.append(word)
+        count += size
+    return " ".join(k for k in kept if k)
+
+
 def _speakable(text: str) -> bool:
     """Vrai s'il reste quelque chose à dire ou un bruitage à jouer (pas que des balises)."""
     return any(s.kind == "sound" or re.search(r"\w", s.value) for s in segments(text))
@@ -173,11 +202,8 @@ class CommandProcessor:
         allow_choice = cfg.get("allow_voice_choice", True)
         if allow_choice and ":" in body and not body.lstrip().startswith("("):
             candidate, _, rest = body.partition(":")
-            wanted = slugify(candidate.strip())
-            for name in voice_names:
-                if slugify(name) == wanted:
-                    voice, body = name, rest
-                    break
+            if name := find_name(voice_names, candidate):
+                voice, body = name, rest
         if allow_styles:
             more, body = parse_styles(body)
             styles += [s for s in more if s not in styles]
@@ -187,13 +213,8 @@ class CommandProcessor:
         if allow_styles:
             # Les variations du début sont remises en tête du texte : le moteur lit tout
             # le message, balises comprises, ex. « (fear) j'ai peur (fart) (normal) ouf ».
-            def resolve(name: str) -> str | None:
-                wanted = slugify(name)
-                return next((n for n in voice_names if slugify(n) == wanted), None)
-
-            body = normalize_inline(
-                " ".join(f"({k})" for k in styles) + " " + body, resolve if allow_choice else None
-            )
+            resolve = (lambda name: find_name(voice_names, name)) if allow_choice else None
+            body = normalize_inline(" ".join(f"({k})" for k in styles) + " " + body, resolve)
         else:  # variations désactivées : « (fart) » est lu comme un mot
             body = untag(body)
         text = clean_text(body, cfg)
@@ -203,15 +224,9 @@ class CommandProcessor:
             return None, tr("message de {user} filtré (mot interdit)", user=msg.display_name)
         max_chars = int(cfg.get("max_chars", 200))
         if max_chars > 0 and len(text) > max_chars:
-            # Les bruitages ne comptent pas dans la longueur et ne sont jamais coupés en deux.
-            kept, count = [], 0
-            for word in text.split(" "):
-                size = 0 if allow_styles and is_tag(word) else len(word) + 1
-                if count + size > max_chars + 1:
-                    break
-                kept.append(word)
-                count += size
-            text = " ".join(kept)
+            text = shorten(text, max_chars, allow_styles)
+            if not text or (allow_styles and not _speakable(text)):
+                return None, ""
         if cfg.get("read_username"):
             says = SAYS.get(self.get_voice_language(voice), SAYS["en"])
             text = says.format(user=msg.display_name, text=text)

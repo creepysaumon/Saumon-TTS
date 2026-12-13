@@ -103,6 +103,43 @@ def test_max_chars_cuts_on_word(proc, cfg):
     assert req.text.split() == ["mot"] * len(req.text.split())
 
 
+@pytest.mark.parametrize("text, expected", [
+    ("大家好欢迎来到直播间今天我们一起玩游戏", "大家好欢迎来到直播间"),       # pas d'espace : devenait vide
+    ("@bob 大家好欢迎来到直播间今天我们", "@bob 大家好欢迎"),
+    ("a" + "bcdefghij" * 5, "abcdefghij"),
+    ("salut " + "abcdefghij" * 5, "salut abcd"),
+    ("salut " + "abcdefgh", "salut"),                              # mot normal : jamais coupé
+    ("abcdefghi" + "é" + "fgh" * 5, "abcdefghi"),            # l'accent reste avec sa lettre
+    ("abcdefgh👨‍👩‍👧" + "x" * 9, "abcdefgh"),
+    ("(angry) " + "好" * 30, "(angry) " + "好" * 10),
+])
+def test_max_chars_with_long_words(proc, cfg, text, expected, monkeypatch):
+    monkeypatch.setattr("saumon_tts.commands.clean_text", lambda t, c: " ".join(t.split()))
+    cfg["tts"]["max_chars"] = 10
+    req, _ = proc.process(msg("!tts " + text))
+    assert req.text == expected
+
+
+def test_max_chars_keeps_a_voice_tag_whole(cfg):
+    cfg["tts"]["max_chars"] = 8
+    proc = CommandProcessor(lambda: cfg, lambda: ["Le Saumon", "Truite"])
+    req, _ = proc.process(msg("!tts salut (vox:le saumon) toi et les autres"))
+    assert req.text == "salut (vox:Le Saumon)"
+
+
+def test_nothing_left_after_the_cut(proc, cfg):
+    cfg["tts"]["max_chars"] = 3
+    assert proc.process(msg("!tts ... bonjour"))[0] is None
+
+
+def test_non_latin_voice_chosen_in_chat(cfg):
+    proc = CommandProcessor(lambda: cfg, lambda: ["Saumon", "Саша", "Миша"])
+    cfg["tts"]["default_voice"] = "Saumon"
+    assert proc.process(msg("!tts миша: привет"))[0].voice == "Миша"
+    req, _ = proc.process(msg("!tts внимание: привет"))
+    assert (req.voice, req.text) == ("Saumon", "внимание: привет")
+
+
 def test_links_removed(proc):
     req, _ = proc.process(msg("!tts regarde https://exemple.com/x et www.site.fr et truc.tv/abc fin"))
     assert req.text == "regarde et et fin"

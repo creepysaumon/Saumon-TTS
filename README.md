@@ -128,7 +128,7 @@ Les rôles sont reconnus partout pour les permissions et `!ttsskip` : streamer, 
 | `!tts voix inconnue: texte` | voix inexistante : tout le texte est lu avec la voix par défaut |
 | `!ttsskip` | (modos et toi) passe le message en cours : celui qu'on entend, ou celui qui se prépare si rien ne joue |
 
-Le nom de voix ne tient pas compte des majuscules ni des accents.
+Le nom de voix ne tient pas compte des majuscules ni des accents. Il peut être écrit dans n'importe quel alphabet (`!tts Саша: ...`).
 
 ### Variations de voix
 Des variations entre parenthèses, au début ou n'importe où dans le message. Chacune change la voix pour la suite du message, `(normal)` remet la voix normale :
@@ -165,7 +165,7 @@ Dans l'onglet *Chat*, le bouton **📋 Manuel des commandes pour ton bot...** af
 ### Paramètres
 - Commande TTS (`!tts`) et commande pour passer (`!ttsskip`), variations de voix activées ou non.
 - Qui peut utiliser le TTS : tout le monde, abonnés, VIP, modérateurs, ou toi seul.
-- Longueur max., délai entre deux messages d'un même viewer, taille max. de la file.
+- Longueur max. (un message trop long est coupé entre deux mots ; un texte sans espaces, comme le chinois ou le japonais, est coupé à la limite), délai entre deux messages d'un même viewer, taille max. de la file.
 - Lire le pseudo avant le message, ignorer emotes et liens, utilisateurs ignorés (les bots sont ignorés par défaut), mots interdits.
 - **Sortie audio** : choisis un périphérique précis, par exemple un câble audio virtuel (VB-Cable) pour l'envoyer à OBS séparément. Sinon, capture simplement la sortie du bureau dans OBS.
 - Volume, vitesse, expressivité (température, moteur classique seulement : plus bas = plus stable, plus haut = plus vivant).

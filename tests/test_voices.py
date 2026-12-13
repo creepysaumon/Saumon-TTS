@@ -8,7 +8,7 @@ import pytest
 import soundfile as sf
 
 from saumon_tts.audio_io import load_mono, prepare_sample
-from saumon_tts.voices import MIN_TOTAL_SECONDS, VoiceLibrary, slugify
+from saumon_tts.voices import MIN_TOTAL_SECONDS, VoiceLibrary, find_name, folder_name, slugify, voice_key
 
 
 # --------------------------------------------------------------------------- audio
@@ -66,7 +66,52 @@ def test_slugify(name, slug):
     assert slugify(name) == slug
 
 
+@pytest.mark.parametrize("a, b, same", [
+    ("Bob l'Éponge", "bob l'eponge", True), ("Bob 🐟", "bob", True), ("Саша", "САША", True),
+    ("Саша", "Миша", False), ("小明", "小红", False), ("Йод", "Иод", False), ("की", "का", False),
+    ("علي", "عمر", False), ("🐟🐟", "🦊", False), ("🐟", "🐟 ", True), ("Voix", "Саша", False),
+])
+def test_voice_key(a, b, same):
+    assert (voice_key(a) == voice_key(b)) is same
+
+
+@pytest.mark.parametrize("name", ["Saumon", "Bob l'Éponge", "  Ça va ?  ", "Bob 🐟", "DJ 2000"])
+def test_latin_folders_keep_their_usual_name(name):
+    assert folder_name(name) == slugify(name)
+
+
+def test_find_name():
+    names = ["Saumon", "Саша", "Миша", "Bob Ω", "Voix"]
+    assert find_name(names, " саша ") == "Саша" and find_name(names, "МИША") == "Миша"
+    assert find_name(names, "bob") == "Bob Ω"  # comme avant
+    assert find_name(names, "привет") is None  # désignait la première voix non latine
+    assert find_name(names, "voix") == "Voix" and find_name(names[:3], "voix") is None
+    assert find_name(["Bob Ω", "Bob Б"], "bob") is None
+
+
 # --------------------------------------------------------------------------- bibliothèque
+def test_non_latin_voices_live_side_by_side(library, audio_factory):
+    src = [str(audio_factory())]
+    made = [library.create(n, src, "ru", consent=True) for n in ("Саша", "Миша", "小明")]
+    assert len({v.folder for v in made}) == 3
+    assert all(v.folder.name.isascii() for v in made)
+    with pytest.raises(ValueError, match="existe"):
+        library.create("САША", src, "ru", consent=True)
+    library.delete("Саша")
+    assert library.names() == ["Миша", "小明"] and all(v.folder.exists() for v in made[1:])
+
+
+def test_existing_non_latin_folder_keeps_its_name(library, audio_factory):
+    """Voix créée par une version précédente, dans « voix »."""
+    src = [str(audio_factory())]
+    old = library.create("Саша", src, "ru", consent=True)
+    old.folder.rename(library.root / "voix")
+    new = library.create("Миша", src, "ru", consent=True)
+    assert library.get("Саша").folder.name == "voix"
+    library.delete("Миша")
+    assert library.get("Саша").folder.is_dir() and not new.folder.exists()
+
+
 def test_create_voice(library, audio_factory):
     files = [str(audio_factory("a.mp3", seconds=4)), str(audio_factory("b.wav", seconds=5))]
     v = library.create("  Le Saumon  ", files, "fr", consent=True)

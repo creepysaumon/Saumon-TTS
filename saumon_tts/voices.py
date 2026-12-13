@@ -7,6 +7,7 @@ config/voices/<slug>/originaux/, au même endroit relatif.
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import logging
 import os
@@ -85,6 +86,38 @@ def slugify(name: str) -> str:
     s = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
     s = re.sub(r"[^a-zA-Z0-9]+", "_", s).strip("_").lower()
     return s or "voix"
+
+
+def voice_key(name: str) -> str:
+    """Identité d'une voix : deux noms de même clé désignent la même voix. Majuscules, accents
+    latins, ponctuation et émojis ne comptent pas ; toutes les écritures (« Саша », « 小明 ») oui."""
+    out: list[str] = []
+    for c in unicodedata.normalize("NFKD", name).casefold():
+        if unicodedata.combining(c) and (not out or out[-1].isascii()):
+            continue  # accent sur une lettre latine ; ailleurs, il change souvent le mot
+        out.append(c if unicodedata.category(c)[0] in "LNM" else "_")
+    key = re.sub(r"_+", "_", "".join(out)).strip("_")
+    return key or re.sub(r"\s", "", name)  # que des émojis
+
+
+def folder_name(name: str) -> str:
+    """Dossier d'une nouvelle voix : lisible, et propre à ce nom même s'il n'est pas en lettres latines."""
+    key = voice_key(name)
+    if key.isascii():
+        return slugify(name)
+    return f"{slugify(name)}_u{hashlib.sha1(key.encode()).hexdigest()[:8]}"
+
+
+def find_name(names: list[str], wanted: str) -> str | None:
+    """Voix désignée dans le chat. « bob » trouve aussi « Bob Ω », s'il n'y a pas d'hésitation."""
+    key = voice_key(wanted)
+    for name in names:
+        if voice_key(name) == key:
+            return name
+    if not re.fullmatch(r"[a-z0-9_]+", key):
+        return None
+    close = [n for n in names if slugify(n) == key and re.search(r"[a-z0-9]", voice_key(n))]
+    return close[0] if len(close) == 1 else None
 
 
 ENGINE_EXPRESSIVE = "expressif"
@@ -236,9 +269,9 @@ class VoiceLibrary:
         return [v.name for v in self.list()]
 
     def get(self, name: str) -> Voice | None:
-        key = slugify(name)
+        key = voice_key(name)
         for v in self.list():
-            if slugify(v.name) == key:
+            if voice_key(v.name) == key:
                 return v
         return None
 
@@ -259,12 +292,12 @@ class VoiceLibrary:
         if self.get(name):
             raise ValueError(tr("Une voix « {name} » existe déjà.", name=name))
 
-        folder = self.root / slugify(name)
+        folder = self.root / folder_name(name)
         if folder.exists() and not (folder / "meta.json").exists():
             remove_tree(folder)  # reste d'une voix supprimée : on repart de zéro
         n = 2
         while folder.exists():
-            folder = self.root / f"{slugify(name)}_{n}"
+            folder = self.root / f"{folder_name(name)}_{n}"
             n += 1
         folder.mkdir(parents=True)
         if engine not in ENGINES:
@@ -383,7 +416,7 @@ class VoiceLibrary:
     def _leftovers(self, name: str, folder: Path | None) -> list[Path]:
         """Tout ce qui appartient à cette voix : son dossier, ses dossiers temporaires,
         un doublon de même nom et l'ancienne copie dans data/voices/."""
-        key = slugify(name)
+        key, usual = voice_key(name), folder_name(name)
         found: list[Path] = []
         for root in (self.root, self.legacy_root):
             if root is None or not root.is_dir():
@@ -393,16 +426,18 @@ class VoiceLibrary:
                     continue
                 base = d.name[:-4] if d.name.endswith(".tmp") else d.name
                 same_folder = folder is not None and base == folder.name
-                same_name = False
+                same_name, owner = False, None
                 meta = d / "meta.json"
                 if meta.is_file():
                     try:
-                        same_name = slugify(_read_card(meta)["name"]) == key
+                        owner = voice_key(_read_card(meta)["name"])
+                        same_name = owner == key
                     except (OSError, ValueError, TypeError):
                         pass  # fiche abîmée : ses extraits ne s'effacent que si l'utilisateur le demande
-                elif base == key or re.fullmatch(re.escape(key) + r"_\d+", base):
+                elif base == usual or re.fullmatch(re.escape(usual) + r"_\d+", base):
                     same_name = True  # dossier sans meta.json : reste d'une suppression ratée
-                if same_folder or same_name:
+                # « voix » dans l'ancien emplacement peut être une tout autre voix.
+                if same_name or (same_folder and (owner is None or d == folder)):
                     found.append(d)
         return found
 

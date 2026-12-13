@@ -41,7 +41,7 @@ from .twitch_chat import CONNECTED, CONNECTING, DISCONNECTED, WAITING, ChatMessa
 from .youtube_chat import YouTubeChatClient
 from .voices import (
     ENGINE_CLASSIC, ENGINE_EXPRESSIVE, ENGINE_LIGHT, ENGINES, LANGUAGES, VoiceLibrary, remove_tree,
-    slugify,
+    voice_key,
 )
 
 log = logging.getLogger(__name__)
@@ -1022,7 +1022,7 @@ class MainWindow(QMainWindow):
         except OSError as exc:
             log.warning("Suppression de la voix « %s » : %s", name, exc)
             error = str(exc)
-        if slugify(self.config["tts"].get("default_voice", "")) == slugify(name):
+        if voice_key(self.config["tts"].get("default_voice", "")) == voice_key(name):
             self.config["tts"]["default_voice"] = ""
             save_config(self.config)
         self._refresh_voices()
