@@ -165,8 +165,14 @@ class FakeLight:
     """Imite light.LightModel (Qwen3-TTS dans llama-server)."""
 
     def __init__(self):
+        from saumon_tts.accel import CardRetry
+
         self.calls: list[dict] = []
         self.cpu = self.closed = False
+        self.retry = CardRetry()
+
+    def try_card(self):
+        self.cpu = False
 
     def speak(self, text, language, ref):
         self.calls.append({"text": text, "language": language, "ref": ref})

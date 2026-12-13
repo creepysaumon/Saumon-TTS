@@ -201,10 +201,152 @@ def test_error_on_cpu_is_raised(engine, fake_model, voice):
 
 def test_error_on_both_gpu_and_cpu_is_raised(engine, fake_model, voice):
     _on_gpu(engine, fake_model)
-    fake_model.fail_on = "boum"
-    with pytest.raises(RuntimeError):
+
+    def fail(*a, **k):
+        raise RuntimeError("CUDA error: device-side assert triggered" if fake_model.device == "xpu" else "échec simulé")
+
+    fake_model.generate = fail
+    with pytest.raises(RuntimeError, match="échec simulé"):
         engine.synthesize("boum", voice)
     assert engine.device == "cpu"
+
+
+@pytest.mark.parametrize("error", [
+    FileNotFoundError("D:/cuda/extrait.wav"), ConnectionError("getaddrinfo failed"), ValueError("texte vide"),
+    engine_mod.accel.DownloadError("modèle : CUDA"),
+])
+def test_other_errors_stay_on_the_card(engine, fake_model, voice, error):
+    """Fichier absent, internet coupé... : la carte n'y est pour rien."""
+    changes = _on_gpu(engine, fake_model)
+    real = fake_model.generate
+
+    def fail(*a, **k):
+        raise error
+
+    fake_model.generate = fail
+    for _ in range(3):
+        with pytest.raises(type(error)):
+            engine.synthesize("Bonjour", voice)
+    fake_model.generate = real
+    assert engine.synthesize("Bonjour", voice).size
+    assert engine.device == fake_model.device == "xpu" and changes == []
+
+
+def test_unknown_error_falls_back_only_the_second_time(engine, fake_model, voice):
+    """Pilotes AMD ou Intel au message inconnu : pas de moteur bloqué pour autant."""
+    _on_gpu(engine, fake_model)
+    real = fake_model.generate
+
+    def generate(*a, **k):
+        if fake_model.device == "xpu":
+            raise RuntimeError("internal failure 0x1f")
+        return real(*a, **k)
+
+    fake_model.generate = generate
+    with pytest.raises(RuntimeError):
+        engine.synthesize("Un", voice)
+    assert engine.device == "xpu"
+    assert engine.synthesize("Deux", voice).size and engine.device == "cpu"
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    """Horloge qu'on avance à la main."""
+    from types import SimpleNamespace
+
+    now = SimpleNamespace(t=1000.0)
+    monkeypatch.setattr(engine_mod.accel, "time", SimpleNamespace(monotonic=lambda: now.t))
+    return now
+
+
+@pytest.fixture
+def reload_on(engine, fake_model, monkeypatch):
+    """_load_expressive recharge le faux modèle sur le périphérique en cours."""
+    loads = []
+
+    def load():
+        if engine._model is None:
+            loads.append(engine.device)
+            engine._model = fake_model.to(engine.device)
+        return engine._model
+
+    monkeypatch.setattr(engine, "_load_expressive", load)
+    return loads
+
+
+def test_card_is_tried_again_later(engine, fake_model, voice, clock, reload_on, monkeypatch):
+    changes = _on_gpu(engine, fake_model)
+    real, broken = fake_model.generate, [True]
+
+    def generate(*a, **k):
+        if fake_model.device == "xpu" and broken[0]:
+            raise RuntimeError("XPU out of memory")
+        return real(*a, **k)
+
+    fake_model.generate = generate
+    free = [8.0]
+    monkeypatch.setattr(engine_mod.accel, "free_memory", lambda torch, device: free[0])
+    engine.synthesize("Un", voice)
+    assert engine.device == "cpu"
+    clock.t += 119
+    engine.synthesize("Deux", voice)
+    assert engine.device == "cpu" and reload_on == []
+    clock.t += 2  # toujours en panne : un essai, puis deux fois plus d'attente
+    assert engine.synthesize("Trois", voice).size
+    assert engine.device == "cpu" and reload_on == ["xpu"]
+    clock.t += 200
+    engine.synthesize("Quatre", voice)
+    assert reload_on == ["xpu"]
+    broken[0], free[0] = False, 1.0
+    clock.t += 50  # un jeu occupe la carte : rien n'est rechargé
+    engine.synthesize("Cinq", voice)
+    assert engine.device == "cpu" and reload_on == ["xpu"]
+    free[0] = 8.0
+    clock.t += 121
+    engine.synthesize("Six", voice)
+    assert engine.device == fake_model.device == "xpu" and reload_on == ["xpu", "xpu"]
+    assert engine._card_retry.delay == 120 and len(changes) == 4
+
+
+def test_missing_operation_is_not_tried_again(engine, fake_model, voice, clock, reload_on):
+    _on_gpu(engine, fake_model)
+    fake_model.broken_devices = {"xpu"}
+    engine.synthesize("Un", voice)
+    clock.t += 1e6
+    engine.synthesize("Deux", voice)
+    assert engine.device == "cpu" and reload_on == []
+
+
+def test_model_lost_with_the_driver_is_reloaded(engine, fake_model, voice, reload_on):
+    """Pilote redémarré : le modèle ne peut même plus quitter la carte."""
+    _on_gpu(engine, fake_model)
+    real_to, real = fake_model.to, fake_model.generate
+    lost = [True]
+
+    def to(device):
+        if lost.pop() if lost else False:
+            raise RuntimeError("CUDA error: unknown error")
+        return real_to(device)
+
+    def generate(*a, **k):
+        if fake_model.device == "xpu":
+            raise RuntimeError("CUDA error: unknown error")
+        return real(*a, **k)
+
+    fake_model.to, fake_model.generate = to, generate
+    assert engine.synthesize("Bonjour", voice).size
+    assert reload_on == ["cpu"]
+
+
+def test_classic_comes_back_to_the_card(engine, fake_classic, classic_voice, clock, monkeypatch):
+    from saumon_tts import classic
+
+    monkeypatch.setattr(classic, "ensure_model_downloaded", lambda: "dir")
+    monkeypatch.setattr(classic, "ClassicModel", lambda d, dev: fake_classic.to(dev))
+    monkeypatch.setattr(engine_mod.accel, "free_memory", lambda torch, device: None)
+    engine.device, engine._card = "cpu", "xpu"
+    engine.synthesize("Bonjour", classic_voice)
+    assert fake_classic.device == "xpu" and engine._card is None
 
 
 # --------------------------------------------------------------------------- émotions
@@ -584,7 +726,8 @@ def test_light_engine_never_evicts_a_busy_one(small_gpu, fake_model, monkeypatch
     """Voix légères et expressives qui alternent : pas de rechargement de 5 Go à chaque message."""
     created = []
     monkeypatch.setattr(engine_mod.light, "LightModel",
-                        lambda s, d, cpu: created.append(cpu) or type("L", (), {"cpu": cpu})())
+                        lambda s, d, cpu: created.append(cpu) or type(
+                            "L", (), {"cpu": cpu, "retry": engine_mod.accel.CardRetry()})())
     eng = small_gpu(7.0)
     eng._model = fake_model
     eng._last_used["expressif"] = engine_mod.time.monotonic()
@@ -594,6 +737,27 @@ def test_light_engine_never_evicts_a_busy_one(small_gpu, fake_model, monkeypatch
     eng._last_used["expressif"] -= engine_mod.IDLE_SECONDS + 1
     eng.load_light()
     assert created == [True, False] and eng._model is None
+
+
+def test_light_engine_returns_when_the_card_is_free(small_gpu, fake_light, light_voice, clock, fake_model):
+    eng = small_gpu(7.0)
+    eng._model, fake_light.cpu = fake_model, True  # carte pleine au démarrage
+    eng._last_used["expressif"] = engine_mod.time.monotonic()
+    eng._light = fake_light
+    fake_light.retry.postpone()
+    eng.synthesize("Un", light_voice)
+    assert fake_light.cpu
+    clock.t += 121
+    eng.synthesize("Deux", light_voice)
+    assert fake_light.cpu  # toujours pleine
+    eng._model = None
+    clock.t += 121
+    eng.synthesize("Trois", light_voice)
+    assert not fake_light.cpu
+    fake_light.cpu, eng.requested_device = True, "cpu"  # processeur choisi dans les réglages
+    clock.t += 1e6
+    eng.synthesize("Quatre", light_voice)
+    assert fake_light.cpu
 
 
 @pytest.mark.parametrize("device", ["cpu", "mps"])

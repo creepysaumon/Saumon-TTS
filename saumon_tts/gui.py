@@ -386,6 +386,7 @@ class MainWindow(QMainWindow):
         self.engine = TTSEngine(self.config["model"].get("device", "auto"))
         self.engine.on_device_change = lambda label: self.bridge.model_status.emit(
             tr("Modèle : le GPU a échoué, passage sur {device}", device=label)
+            if self.engine.device == "cpu" else tr("Modèle : prêt sur {device}", device=label)
         )
         self.queue = SpeechQueue(self.engine, self.library, lambda: self.config, self.bridge.event.emit)
         self.processor = CommandProcessor(lambda: self.config, self.library.names, self._voice_language)

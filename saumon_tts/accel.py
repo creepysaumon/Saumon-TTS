@@ -9,6 +9,10 @@ from __future__ import annotations
 
 import logging
 import os
+import re
+import time
+
+from .download import DownloadError
 
 log = logging.getLogger(__name__)
 
@@ -63,6 +67,53 @@ def describe(torch, device: str) -> str:
     else:
         return "Processeur (lent)"
     return f"{kind} : {name}" if name else kind
+
+
+# Ce que disent les pilotes et PyTorch quand c'est la carte, et non le message, qui pose problème.
+_CARD_WORDS = re.compile(
+    r"\b(cuda|cudnn|cublas|cufft|nvrtc|nccl|rocm|hip|hipblas|miopen|rocblas|hsa|xpu|sycl|onednn|oneapi|level.?zero|"
+    r"ur_result|mps|metal|opencl|gpu|device.side|device lost|out of memory|invalid buffer size|"
+    r"pi_error)\w*|not (currently )?implemented for|could not run '", re.IGNORECASE)
+_MISSING_OP = re.compile(r"not (currently )?implemented for|could not run '", re.IGNORECASE)
+
+
+def card_problem(exc: BaseException) -> str:
+    """« absente » : la carte ne sait pas faire ce calcul, inutile d'insister ; « carte » : panne,
+    mémoire pleine, pilote redémarré... ; « inconnue » : erreur de calcul sans cause claire ; « non » :
+    la carte n'y est pour rien (fichier, connexion, réglage...)."""
+    if isinstance(exc, NotImplementedError) or (isinstance(exc, RuntimeError) and _MISSING_OP.search(str(exc))):
+        return "absente"
+    if type(exc).__name__ in ("OutOfMemoryError", "AcceleratorError"):
+        return "carte"
+    if isinstance(exc, (OSError, ImportError, DownloadError)) or type(exc).__module__.startswith("soundfile"):
+        return "non"  # même si un nom de fichier contient « cuda »
+    if _CARD_WORDS.search(str(exc)):  # Metal signale aussi ses limites par des TypeError
+        return "carte"
+    return "inconnue" if type(exc) is RuntimeError else "non"
+
+
+class CardRetry:
+    """Quand réessayer la carte graphique après une panne : 2 minutes, puis de moins en moins
+    souvent (un essai recharge le moteur et retarde un message). Jamais, si un calcul y manque."""
+
+    FIRST, MAX = 120, 1800  # secondes
+
+    def __init__(self):
+        self.delay, self._next = self.FIRST, 0.0
+
+    def failed(self, for_good: bool = False) -> None:
+        self._next = float("inf") if for_good else time.monotonic() + self.delay
+        self.delay = min(self.MAX, self.delay * 2)
+
+    def postpone(self) -> None:
+        """Carte occupée par un autre programme : on repassera, sans compter une panne."""
+        self._next = time.monotonic() + self.FIRST
+
+    def ready(self) -> bool:
+        return time.monotonic() >= self._next
+
+    def worked(self) -> None:
+        self.delay = self.FIRST
 
 
 def _safe(fn) -> str:

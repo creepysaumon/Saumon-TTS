@@ -150,9 +150,12 @@ class TTSEngine:
         self._light_refs: dict[str, tuple[bytes, list[str]]] = {}
         self._last_used: dict[str, float] = {}  # moteur -> dernière phrase, ou chargement
         self._device_ready = False
+        self._card: str | None = None  # carte graphique mise de côté après une panne
+        self._card_retry = accel.CardRetry()
+        self._odd_errors = 0  # erreurs de calcul sans cause claire, à la suite
         # Licence du moteur classique (non commerciale) acceptée : sinon, voix en expressif.
         self.classic_allowed = True
-        # Appelé (avec le nouveau libellé) si le GPU échoue et qu'on passe au processeur.
+        # Appelé (avec le nouveau libellé) si le GPU échoue, et quand on y revient.
         self.on_device_change = None
 
     @property
@@ -197,10 +200,9 @@ class TTSEngine:
             for engine in engines:
                 if engine == ENGINE_LIGHT:
                     self.load_light()
-                elif engine == ENGINE_CLASSIC:
-                    self.load_classic()
                 else:
-                    self._load_expressive()
+                    self._with_cpu_fallback(
+                        self.load_classic if engine == ENGINE_CLASSIC else self._load_expressive)
             return self.device
 
     def _unload(self, engine: str) -> None:
@@ -266,16 +268,7 @@ class TTSEngine:
                         self.device_label)
             device = "cpu"
         log.info("Chargement du moteur expressif sur %s...", accel.describe(torch, device))
-        try:
-            self._model = ExpressiveModel(model_dir, device)
-        except Exception as exc:
-            if device == "cpu":
-                raise
-            log.warning("Le GPU refuse le modèle (%s) : passage sur le processeur.", exc)
-            self.device, self.device_label = "cpu", accel.describe(torch, "cpu")
-            self._model = ExpressiveModel(model_dir, "cpu")
-            if self._classic is not None:
-                self._classic = self._classic.to("cpu")
+        self._model = ExpressiveModel(model_dir, device)  # si la carte refuse : voir _with_cpu_fallback
         log.info("Moteur expressif chargé.")
         self._last_used[ENGINE_EXPRESSIVE] = time.monotonic()
         remove_old_model()
@@ -336,6 +329,12 @@ class TTSEngine:
     def load_light(self):
         """Démarre Qwen3-TTS (télécharge ~870 Mo la première fois) pour les voix « léger »."""
         with self._lock:
+            if self._light is not None and self._light.cpu and self.requested_device != "cpu":
+                if self._light.retry.ready():  # carte pleine ou en panne tout à l'heure
+                    if self._make_room(ENGINE_LIGHT):
+                        self._light.try_card()
+                    else:
+                        self._light.retry.postpone()
             if self._light is None:
                 self._prepare_device()
                 server, model_dir = light.ensure_runtime_downloaded(), light.ensure_model_downloaded()
@@ -345,6 +344,8 @@ class TTSEngine:
                     log.warning("Carte graphique pleine : le moteur léger démarre sur le processeur.")
                     cpu = True
                 self._light = light.LightModel(server, model_dir, cpu=cpu)
+                if cpu:
+                    self._light.retry.postpone()
                 log.info("Moteur léger chargé (%s).", "processeur" if self._light.cpu else "carte graphique")
             return self._light
 
@@ -374,16 +375,7 @@ class TTSEngine:
 
             model_dir = classic.ensure_model_downloaded()
             log.info("Chargement du moteur classique sur %s...", self.device_label)
-            try:
-                self._classic = classic.ClassicModel(model_dir, self.device)
-            except Exception as exc:
-                if self.device == "cpu":
-                    raise
-                log.warning("Le GPU refuse le moteur classique (%s) : passage sur le processeur.", exc)
-                self._classic = classic.ClassicModel(model_dir, "cpu")
-                if self._model is not None:
-                    self._model = self._model.to("cpu")
-                self.device, self.device_label = "cpu", accel.describe(None, "cpu")
+            self._classic = classic.ClassicModel(model_dir, self.device)  # voir _with_cpu_fallback
             log.info("Moteur classique chargé.")
             self._last_used[ENGINE_CLASSIC] = time.monotonic()
             return self._classic
@@ -458,31 +450,79 @@ class TTSEngine:
             self._pitches[key] = cached
         return cached[0]
 
-    def _fall_back_to_cpu(self, exc: Exception) -> None:
-        """Certaines opérations manquent sur ROCm, XPU ou Metal : on finit sur le CPU."""
-        log.warning(
-            "Échec sur %s (%s: %s) : passage sur le processeur.", self.device_label, type(exc).__name__, exc
-        )
-        if self._model is not None:
-            self._model = self._model.to("cpu")
-        if self._classic is not None:
-            self._classic = self._classic.to("cpu")
-            self._classic_latents = {k: (tuple(t.cpu() for t in lat), n)
-                                     for k, (lat, n) in self._classic_latents.items()}
-        self.device, self.device_label = "cpu", accel.describe(None, "cpu")
+    def _set_device(self, device: str) -> None:
+        self.device = device
+        self.device_label = accel.describe(sys.modules.get("torch"), device)
         if self.on_device_change:
             self.on_device_change(self.device_label)
 
+    def _fall_back_to_cpu(self) -> None:
+        def move(thing):
+            try:
+                return thing.to("cpu")
+            except Exception as exc:  # pilote redémarré : ce qui était sur la carte est perdu
+                log.warning("Modèle perdu avec la carte (%s) : il sera relu sur le disque.", exc)
+                return None
+
+        self._card = self.device
+        if self._model is not None:
+            self._model = move(self._model)
+        if self._classic is not None:
+            self._classic = move(self._classic)
+        self._classic_latents.clear()  # relus sur le disque, à côté des extraits
+        self._set_device("cpu")
+
+    def _back_to_card(self, voice: Voice) -> None:
+        """Après une panne, réessaie la carte de temps en temps : un jeu fermé ou un pilote
+        remis d'aplomb ne doivent pas laisser la synthèse lente jusqu'à la relance de l'appli."""
+        engine = self._engine_of(voice)
+        if self._card is None or engine == ENGINE_LIGHT or not self._card_retry.ready():
+            return
+        free = accel.free_memory(sys.modules.get("torch"), self._card)
+        if free is not None and free < VRAM_NEEDED[engine]:
+            self._card_retry.postpone()
+            return
+        log.info("Nouvel essai de la carte graphique.")
+        for loaded in (ENGINE_EXPRESSIVE, ENGINE_CLASSIC):
+            if self.is_loaded(loaded):
+                self._unload(loaded)  # rechargé sur la carte quand une voix en a besoin
+        card, self._card = self._card, None
+        self._set_device(card)
+
+    def _is_card_failure(self, exc: Exception) -> bool:
+        """Vrai si l'erreur vient de la carte : on finit alors sur le processeur, pour un temps.
+
+        Une erreur de calcul inconnue (pilotes AMD et Intel surtout) ne compte qu'à la deuxième
+        d'affilée : la première peut venir du message lui-même."""
+        problem = accel.card_problem(exc)
+        self._odd_errors = self._odd_errors + 1 if problem == "inconnue" else 0
+        if problem == "non" or (problem == "inconnue" and self._odd_errors < 2):
+            return False
+        self._odd_errors = 0
+        self._card_retry.failed(for_good=problem == "absente")
+        return True
+
     def _with_cpu_fallback(self, fn):
         try:
-            return fn()
+            result = fn()
+            self._odd_errors = 0
+            if self.device != "cpu":
+                self._card_retry.worked()
+            return result
         except (Cancelled, light.LightError):
             raise  # le léger a déjà essayé le processeur ; les autres moteurs restent sur la carte
         except Exception as exc:
-            if self.device == "cpu":
+            if self.device == "cpu" or not self._is_card_failure(exc):
                 raise
-            self._fall_back_to_cpu(exc)
-            return fn()
+            log.warning("Échec sur %s (%s: %s) : passage sur le processeur.",
+                        self.device_label, type(exc).__name__, exc)
+        # Hors du « except » : l'erreur ne retient plus ce qui occupait la carte.
+        self._fall_back_to_cpu()
+        return fn()
+
+    def _engine_of(self, voice: Voice) -> str:
+        return (ENGINE_LIGHT if voice.is_light else
+                ENGINE_CLASSIC if self.uses_classic(voice) else ENGINE_EXPRESSIVE)
 
     def prepare_voice(self, voice: Voice) -> None:
         with self._lock:
@@ -490,11 +530,16 @@ class TTSEngine:
                 self.load_light()
                 self._light_ref(voice)
                 return
+            self._back_to_card(voice)
             if self.uses_classic(voice):
                 self._with_cpu_fallback(lambda: self._classic_voice(voice))
                 return
-            self._load_expressive()
-            self._with_cpu_fallback(lambda: self._get_cond(voice))
+
+            def prepare():
+                self._load_expressive()
+                self._get_cond(voice)
+
+            self._with_cpu_fallback(prepare)
 
     def forget_voice(self, voice: Voice) -> None:
         prefix = str(voice.folder)
@@ -521,6 +566,7 @@ class TTSEngine:
         """
         segs = styles_mod.segments(text, styles or [])
         with self._lock:
+            self._back_to_card(voice)
             pieces = self._with_cpu_fallback(
                 lambda: self._synthesize(segs, voice, temperature, get_voice, cancelled)
             )
@@ -575,8 +621,7 @@ class TTSEngine:
             v = voice_for(seg.voice)
             text = styles_mod.apply_text(seg.value, keys)
             lang = seg.lang or v.language
-            self._last_used[ENGINE_LIGHT if v.is_light else
-                            ENGINE_CLASSIC if self.uses_classic(v) else ENGINE_EXPRESSIVE] = time.monotonic()
+            self._last_used[self._engine_of(v)] = time.monotonic()
             if v.is_light:
                 model, ref = self.load_light(), self._light_ref(v, keys)
                 for chunk in sentences(text):

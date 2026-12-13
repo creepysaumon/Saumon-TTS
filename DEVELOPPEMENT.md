@@ -46,6 +46,7 @@ saumon_tts/          code source
   - Testés et écartés : cache KV en q8_0 (0,1 Go de moins, un peu plus lent), moitié des couches sur le processeur (0,43 Go, un quart plus lent sur les phrases longues). Flash Attention est déjà active par défaut.
   - Avant de changer un de ces réglages, écoute ou retranscris le son : plusieurs combinaisons sont rapides, sobres et inaudibles.
 - **Partage de la carte** (`TTSEngine._make_room`) : avant de charger un moteur, l'appli regarde la mémoire libre, jeux compris (`accel.free_memory` : sous Windows, PyTorch ne compte pas les autres programmes). Elle décharge d'abord l'autre gros moteur, puis le léger si ça ne suffit pas. Le léger ne retire qu'un moteur inutilisé depuis 5 minutes ; sinon il démarre sur le processeur. Un moteur qui ne sert plus à aucune voix est déchargé. Sans mesure possible (Apple, processeur), rien n'est déchargé d'office.
+- **Panne de la carte** : `accel.card_problem` distingue une vraie erreur de la carte (mémoire pleine, pilote, calcul absent) du reste, d'après le type et le texte de l'erreur. Seule la première fait passer les moteurs sur le processeur (`TTSEngine._fall_back_to_cpu`). Une `RuntimeError` au texte inconnu ne compte qu'à la deuxième d'affilée. `CardRetry` décide quand réessayer ; jamais si un calcul manque. Les mots reconnus pour AMD, Intel et Apple n'ont pas été vérifiés sur de vraies cartes.
 - `voxcpm` est installé avec `--no-deps` (`requirements-modele.txt`) : ses dépendances utiles sont dans `requirements.txt`.
 
 - **Fin des phrases** : VoxCPM2 s'arrête souvent au milieu de la dernière syllabe. `LateStop` retarde son signal de fin de 3 pas (0,48 s), puis `trim_tail` coupe au premier vrai silence. L'appli ajoute 0,25 s de silence après chaque message (`END_SECONDS`).
@@ -93,6 +94,7 @@ Ce qui est couvert :
 - **Voix** : lecture de nombreux formats audio et vidéo (m4a, opus, wma, mp4, mkv, webm...), nettoyage des silences, refus sans consentement, audio trop court, suppression.
 - **Nettoyage** (séparateur simulé) : décision, originaux, retour en arrière, voix existantes nettoyées une seule fois, échec sans conséquence, voix supprimée pendant le nettoyage.
 - **Moteur léger** (faux serveur) : repli sur le processeur, redémarrage, extrait imité, silences retirés sans couper les consonnes faibles, phrase ratée redemandée une fois, empreintes des téléchargements.
+- **Panne de la carte graphique** : erreurs reconnues, retour sur la carte après un délai, carte occupée par un jeu, modèle perdu avec le pilote.
 - **Moteur** : fin des phrases jouée en entier, découpage du texte, cache des voix, téléchargement du modèle sans jeton Hugging Face.
 - **File de lecture** : ordre, volume, sortie audio, passer (pendant la lecture, la synthèse ou la pause), vider, pause, erreurs qui n'arrêtent pas la file.
 - **Mise à jour** : choix de la bonne archive, vérification SHA-256, remplacement du code sans toucher à config/, data/ ni python/, détection des dépendances modifiées, coupure à chaque étape puis reprise, disque plein.

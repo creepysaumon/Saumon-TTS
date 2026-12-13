@@ -33,6 +33,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .accel import CardRetry
 from .i18n import tr
 from .paths import DATA_DIR, MODELS_DIR
 
@@ -47,6 +48,7 @@ CONTEXT = 2048      # une phrase de 250 caractères et son garde-fou en demanden
 UBATCH = 64         # tampon de calcul : 77 Mo au lieu de 617 avec la valeur du serveur (512)
 MAX_THREADS = 8     # au-delà, pas plus rapide : autant laisser le processeur au jeu
 START_TIMEOUT = 120
+RETRY_TIMEOUT = 30  # nouvel essai de la carte, pendant que des messages attendent
 SPEAK_TIMEOUT = 300
 # Tirage plus sage que celui du serveur (0.8 / 40 / 0.95) : la voix s'envole moins dans les aigus.
 SAMPLING = {"temperature": 0.6, "top_k": 30, "top_p": 0.85, "repeat_penalty": 1.05}
@@ -95,6 +97,10 @@ def threads() -> int:
 
 class LightError(RuntimeError):
     """Panne du moteur léger, processeur compris : les autres moteurs ne sont pas concernés."""
+
+
+class NotTheCard(LightError):
+    """Panne où la carte graphique n'est pour rien : programme introuvable ou bloqué, demande refusée."""
 
 
 def light_language(code: str | None) -> str:
@@ -302,11 +308,25 @@ class LightModel:
 
     def __init__(self, server: Path, model_dir: Path, cpu: bool = False):
         self.server, self.model_dir, self.cpu = Path(server), Path(model_dir), cpu
+        self.retry = CardRetry()  # quand réessayer la carte, une fois sur le processeur
         self._process: subprocess.Popen | None = None
         self._job = None
         atexit.register(self.close)
         try:
             self._start()
+        except NotTheCard:
+            raise
+        except Exception as exc:
+            self._use_cpu(exc)
+
+    def try_card(self) -> None:
+        """Après une panne ou une carte pleine : redémarre sur la carte (processeur si elle échoue)."""
+        self.cpu = False
+        try:
+            self._start(RETRY_TIMEOUT)
+            log.info("Moteur léger : de retour sur la carte graphique.")
+        except NotTheCard:
+            raise
         except Exception as exc:
             self._use_cpu(exc)
 
@@ -321,7 +341,7 @@ class LightModel:
         # tourne sur le processeur. Pas sur Mac, où la carte et le processeur partagent leur mémoire.
         return cmd if sys.platform == "darwin" else cmd + ["--no-mmproj-offload"]
 
-    def _start(self) -> None:
+    def _start(self, timeout: float = START_TIMEOUT) -> None:
         self.close()
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
@@ -329,12 +349,15 @@ class LightModel:
         self._key = secrets.token_hex(16)  # seule l'appli peut parler au serveur
         self._url = f"http://127.0.0.1:{port}"
         flags = {"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {}
-        with open(DATA_DIR / "moteur-leger.log", "wb") as out:
-            self._process = subprocess.Popen(
-                self.command(port), stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
-                cwd=str(self.server.parent), env={**os.environ, **SERVER_ENV, "LLAMA_API_KEY": self._key}, **flags)
+        try:
+            with open(DATA_DIR / "moteur-leger.log", "wb") as out:
+                self._process = subprocess.Popen(
+                    self.command(port), stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
+                    cwd=str(self.server.parent), env={**os.environ, **SERVER_ENV, "LLAMA_API_KEY": self._key}, **flags)
+        except OSError as exc:  # effacé ou bloqué, souvent par un antivirus
+            raise NotTheCard(f"{self.server.name} : {exc}") from exc
         self._job = _die_with_us(self._process)
-        end = time.monotonic() + START_TIMEOUT
+        end = time.monotonic() + timeout
         while time.monotonic() < end:
             if self._process.poll() is not None:
                 raise LightError(f"llama-server : code {self._process.returncode}, voir data/moteur-leger.log")
@@ -351,6 +374,7 @@ class LightModel:
             raise LightError(str(exc)) from exc
         log.warning("Moteur léger : échec sur la carte graphique (%s), passage sur le processeur.", exc)
         self.cpu = True
+        self.retry.failed()
         try:
             self._start()
         except Exception as again:
@@ -374,7 +398,8 @@ class LightModel:
             with urllib.request.urlopen(request, timeout=SPEAK_TIMEOUT) as answer:
                 return np.frombuffer(answer.read(), dtype="<f4").astype(np.float32)
         except urllib.error.HTTPError as exc:
-            raise LightError(f"{exc} {exc.read()[:300].decode('utf-8', 'replace')}") from exc
+            kind = NotTheCard if exc.code < 500 else LightError
+            raise kind(f"{exc} {exc.read()[:300].decode('utf-8', 'replace')}") from exc
 
     def speak(self, text: str, language: str | None, ref: bytes) -> np.ndarray:
         """Une phrase -> signal float32 à 24 kHz, avec la voix de l'extrait `ref` (wav)."""
@@ -388,7 +413,12 @@ class LightModel:
         try:
             if self._process is None or self._process.poll() is not None:
                 self._start()  # le serveur s'est arrêté entre deux messages
-            return self._good_take(body)
+            wav = self._good_take(body)
+            if not self.cpu:
+                self.retry.worked()
+            return wav
+        except NotTheCard:
+            raise
         except Exception as exc:
             self._use_cpu(exc)
             try:

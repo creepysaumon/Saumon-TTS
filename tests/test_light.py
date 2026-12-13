@@ -71,6 +71,27 @@ def test_falls_back_to_cpu(server, broken):
     assert model.cpu
 
 
+def test_card_is_tried_again_after_a_failure(server, monkeypatch):
+    model = server(gpu="die")
+    model.speak("Bonjour", "fr", b"RIFF")
+    assert model.cpu and not model.retry.ready() and model.retry.delay == 240
+    monkeypatch.setattr(model, "command", lambda port, real=model.command: [
+        "ok" if a == "die" else a for a in real(port)])
+    model.try_card()  # appelé par le moteur quand model.retry.ready()
+    assert model.speak("Bonjour", "fr", b"RIFF").size == 700
+    assert not model.cpu and model.retry.delay == 120
+
+
+def test_missing_program_is_not_a_card_failure(server):
+    """llama-server effacé par un antivirus : rien à gagner sur le processeur."""
+    model = server()
+    model.close()
+    model.command = lambda port: [str(model.server.parent / "absent.exe")]
+    with pytest.raises(light.LightError):
+        model.speak("Bonjour", "fr", b"RIFF")
+    assert not model.cpu
+
+
 def test_error_when_cpu_fails_too(server):
     with pytest.raises(light.LightError):
         server(gpu="crash", cpu="crash")
