@@ -103,6 +103,43 @@ def test_max_chars_cuts_on_word(proc, cfg):
     assert req.text.split() == ["mot"] * len(req.text.split())
 
 
+@pytest.mark.parametrize("text, expected", [
+    ("大家好欢迎来到直播间今天我们一起玩游戏", "大家好欢迎来到直播间"),       # pas d'espace : devenait vide
+    ("@bob 大家好欢迎来到直播间今天我们", "@bob 大家好欢迎"),
+    ("a" + "bcdefghij" * 5, "abcdefghij"),
+    ("salut " + "abcdefghij" * 5, "salut abcd"),
+    ("salut " + "abcdefgh", "salut"),                              # mot normal : jamais coupé
+    ("abcdefghi" + "é" + "fgh" * 5, "abcdefghi"),            # l'accent reste avec sa lettre
+    ("abcdefgh👨‍👩‍👧" + "x" * 9, "abcdefgh"),
+    ("(angry) " + "好" * 30, "(angry) " + "好" * 10),
+])
+def test_max_chars_with_long_words(proc, cfg, text, expected, monkeypatch):
+    monkeypatch.setattr("saumon_tts.commands.clean_text", lambda t, c: " ".join(t.split()))
+    cfg["tts"]["max_chars"] = 10
+    req, _ = proc.process(msg("!tts " + text))
+    assert req.text == expected
+
+
+def test_max_chars_keeps_a_voice_tag_whole(cfg):
+    cfg["tts"]["max_chars"] = 8
+    proc = CommandProcessor(lambda: cfg, lambda: ["Le Saumon", "Truite"])
+    req, _ = proc.process(msg("!tts salut (vox:le saumon) toi et les autres"))
+    assert req.text == "salut (vox:Le Saumon)"
+
+
+def test_nothing_left_after_the_cut(proc, cfg):
+    cfg["tts"]["max_chars"] = 3
+    assert proc.process(msg("!tts ... bonjour"))[0] is None
+
+
+def test_non_latin_voice_chosen_in_chat(cfg):
+    proc = CommandProcessor(lambda: cfg, lambda: ["Saumon", "Саша", "Миша"])
+    cfg["tts"]["default_voice"] = "Saumon"
+    assert proc.process(msg("!tts миша: привет"))[0].voice == "Миша"
+    req, _ = proc.process(msg("!tts внимание: привет"))
+    assert (req.voice, req.text) == ("Saumon", "внимание: привет")
+
+
 def test_links_removed(proc):
     req, _ = proc.process(msg("!tts regarde https://exemple.com/x et www.site.fr et truc.tv/abc fin"))
     assert req.text == "regarde et et fin"
@@ -130,7 +167,48 @@ def test_repeated_chars_shortened():
 
 def test_contains_banned_ignores_empty_entries():
     assert not contains_banned("bonjour", ["", "  "])
-    assert contains_banned("BONJOUR", ["jour"])
+    assert not contains_banned("BONJOUR", ["jour"]) and contains_banned("bon JOUR", ["jour"])
+
+
+@pytest.mark.parametrize("word, text", [
+    ("con", "quel con!"), ("con", "(con)"), ("con", "les cons"), ("con", "CÔN"), ("con", "c.o.n"), ("con", "c o n"),
+    ("merde", "m3rde"), ("merde", "mer-de"), ("merde", "m e r d e"), ("merde", "meeerde"), ("merde", "mérdé"),
+    ("merde", "mer\u200bde"), ("merde", "ｍｅｒｄｅ"), ("élève", "eleve"), ("eleve", "élève"), ("cœur", "coeur"),
+    ("con*", "content"), ("*con", "faucon"), ("*jour*", "toujours"), ("ta gueule", "ta  gueule !"),
+    ("peut-être", "peut être"), ("88", "oui 88"), ("f*ck", "f*ck you"), ("c++", "le c++"), ("笨蛋", "你是笨蛋吗"),
+    ("바보", "바보야"), ("дурак", "ты ДУРАК"), ("غبي", "أنت غبي"), ("कुत्ता", "तू कुत्ता है"), ("😀", "a😀b"),
+])
+def test_banned(word, text):
+    assert contains_banned(text, [word])
+
+
+@pytest.mark.parametrize("word, text", [
+    ("con", "content du contrat"), ("con", "faucon"), ("con", "c'est on"), ("sale", "la salle"), ("cul", "calcul"),
+    ("es", "il a 35 ans"), ("88", "1988"), ("jour", "bonjour"), ("कर", "करना"), ("कर", "करा"), ("कर", "किर"),
+    ("*", "bonjour"), ("**", "bonjour"), ("pute", "ordinateur"), ("merde", "mer de sable"), ("c++", "c'est bon"),
+])
+def test_not_banned(word, text):
+    assert not contains_banned(text, [word])
+
+
+def test_banned_is_fast_on_hostile_text():
+    import time
+
+    start = time.perf_counter()
+    for text in ("a" * 500, "a-" * 250, "a." * 250 + "!", "-" * 500, "a " * 250, "4@a" * 160):
+        contains_banned(text, ["aaaaaaaaaa", "*aba*", "ab ab ab", "aaab", "bonjour"])
+    assert time.perf_counter() - start < 1
+
+
+@pytest.mark.parametrize("name, read", [
+    ("GrosMerdeux", False), ("xX_Merde_Xx", False), ("Merde59", False), ("M3rde", False), ("con59", False),
+    ("Falcon", True), ("Constance", True), ("Marie", True),
+])
+def test_banned_name_is_not_read(proc, cfg, name, read):
+    """Le message est lu, sans le pseudo."""
+    cfg["tts"].update(banned_words=["merde", "con"], read_username=True)
+    text = proc.process(msg("!tts bonjour", user=name))[0].text
+    assert "bonjour" in text and (name.lower() in text.lower()) is read
 
 
 def test_strip_emotes_positions():

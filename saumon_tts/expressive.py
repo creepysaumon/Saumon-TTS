@@ -18,6 +18,8 @@ from pathlib import Path
 
 import numpy as np
 
+from .download import File
+
 log = logging.getLogger(__name__)
 
 SR = 24000          # extraits des voix
@@ -32,11 +34,17 @@ TAIL_STEPS = 3       # pas générés après le signal de fin du modèle, qui ar
 MIN_STEPS = 3        # le modèle ignore lui-même un signal de fin dans ses tout premiers pas
 
 REPO_ID = "openbmb/VoxCPM2"
+REVISION = "7936080b41163874f38610f46f438e2c0757f9fd"  # version figée
 MODEL_FILES = (
-    "config.json", "model.safetensors", "audiovae.pth", "tokenizer.json", "tokenizer_config.json",
-    "special_tokens_map.json", "tokenization_voxcpm2.py",
+    File("config.json", 4336, "405f0dcd92f7feba6011ed4eac5c8d4f74cba9712f07fd5cfa3063bbdd95402c"),
+    File("tokenizer.json", 3676772, "f8984687e4a92a3503d521396d454b7d68e9fdaab2a0288eb3536c7c1aa4bc20"),
+    File("tokenizer_config.json", 5059, "e78a3ebb48a0b9437efd1823b6b726c823da89e49dd8bcc90c02419d9baa772b"),
+    File("special_tokens_map.json", 1632, "068594063e37662c02b21acf42ebb334ef6a74fb810e68a2368f88f08351de76"),
+    File("tokenization_voxcpm2.py", 2895, "84489ea32b6ee0cae22ed5480cacb6df85c46624c3119be9a2021c3649a12729"),
+    File("audiovae.pth", 376951122, "94b5d51e107e0507d4acc976cfdadb64edd6fd06d1f751dadbf2fd1594274bf1"),
+    File("model.safetensors", 4580080592, "f7f964cfa9da23653baec6e6f7750719977ad944ed9f95fe52fe3a620506891d"),
 )
-REQUIRED_FILES = MODEL_FILES[:5]
+REQUIRED_FILES = ("config.json", "model.safetensors", "audiovae.pth", "tokenizer.json", "tokenizer_config.json")
 DEVICES = ("cuda", "mps", "cpu")  # « cuda » couvre NVIDIA et AMD (ROCm) ; pas les GPU Intel
 
 # Langues proposées par l'appli (toutes parlées par VoxCPM2), codes ISO 639-1.

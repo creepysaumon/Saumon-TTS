@@ -135,6 +135,23 @@ def test_output_devices_listed(window_factory):
     assert "Câble virtuel (FakeAPI)" in items and "Micro (FakeAPI)" not in items
 
 
+def test_old_output_number_becomes_a_name(window_factory):
+    w = window_factory(audio={"output_device": 2})
+    assert w.s_device.currentText() == "Câble virtuel (FakeAPI)"
+    saved = json.loads(config_mod.CONFIG_PATH.read_text(encoding="utf-8"))
+    assert saved["audio"]["output_device"] == "Câble virtuel (FakeAPI)"
+
+
+def test_unplugged_output_is_kept_then_found_again(window_factory, fake_sd):
+    w = window_factory(audio={"output_device": "Casque (FakeAPI)"})
+    assert w.s_device.currentText() == "Casque (FakeAPI) (introuvable)"
+    assert w.s_device.currentData() == "Casque (FakeAPI)"
+    fake_sd.plugged = ["Casque", "Haut-parleurs"]
+    w.refresh_outputs()
+    assert w.s_device.currentText() == "Casque (FakeAPI)"
+    assert w.s_device.findText("Câble virtuel (FakeAPI)") < 0
+
+
 def test_settings_saved(window_factory, audio_factory):
     w = window_factory()
     add_voice(w, audio_factory, "Saumon")
@@ -145,7 +162,7 @@ def test_settings_saved(window_factory, audio_factory):
     w.s_max_chars.setValue(120)
     w.s_ignored.setText("BotA, botb ,")
     w.s_banned.setText("zut, flûte")
-    w.s_device.setCurrentIndex(w.s_device.findData(2))
+    w.s_device.setCurrentIndex(w.s_device.findData("Câble virtuel (FakeAPI)"))
     w.s_volume.setValue(50)
     w.save_settings()
     saved = json.loads(config_mod.CONFIG_PATH.read_text(encoding="utf-8"))
@@ -155,7 +172,7 @@ def test_settings_saved(window_factory, audio_factory):
     assert saved["tts"]["max_chars"] == 120
     assert saved["tts"]["ignored_users"] == ["bota", "botb"]
     assert saved["tts"]["banned_words"] == ["zut", "flûte"]
-    assert saved["audio"]["output_device"] == 2
+    assert saved["audio"]["output_device"] == "Câble virtuel (FakeAPI)"
     assert saved["audio"]["volume"] == 0.5
     assert "!parle" in w.syntax_label.text()
 
@@ -277,6 +294,55 @@ def test_classic_licence_refused_keeps_expressive(window_factory, audio_factory,
     choose_engine(w, 0, "classique")
     assert w.library.get("Gadget").engine == "expressif"
     assert w.voice_table.cellWidget(0, 2).currentData() == "expressif"  # la liste revient en arrière
+
+
+def test_voice_created_offline_is_announced_as_created(window_factory, qapp, audio_factory, monkeypatch, dialogs):
+    """Moteur impossible à télécharger : la voix existe, il ne faut pas dire le contraire."""
+    import socket
+    import urllib.error
+
+    from saumon_tts import download
+
+    def offline(url, *a, **k):
+        raise urllib.error.URLError(socket.gaierror(11001, "getaddrinfo failed"))
+
+    def fake_exec(dlg):
+        dlg.name.setText("Saumon")
+        dlg.files.append(str(audio_factory()))
+        dlg.clean.setChecked(False)
+        dlg.consent.setChecked(True)
+        return QDialog.Accepted
+
+    def load(self, engines=()):
+        download.fetch("https://exemple.invalid/m.bin", config_mod.CONFIG_PATH.parent / "m.bin", "0" * 64)
+
+    monkeypatch.setattr(download.urllib.request, "urlopen", offline)
+    monkeypatch.setattr(gui_mod.NewVoiceDialog, "exec", fake_exec)
+    w = window_factory()
+    monkeypatch.setattr(TTSEngine, "load", load)
+    monkeypatch.setattr(TTSEngine, "is_loaded", lambda self, engine: False)
+    w.new_voice()
+    assert pump(qapp, lambda: dialogs)
+    kind, title, text = dialogs[-1]
+    assert kind == "information" and title == "Voix « Saumon » créée"
+    assert "pas de connexion internet" in text and "getaddrinfo" not in text and "enregistrée" in text
+    assert w.library.names() == ["Saumon"] and w.config["tts"]["default_voice"] == "Saumon"
+    assert "pas de connexion internet" in w.model_label.text()
+
+
+def test_engine_changed_offline_is_explained(window_factory, qapp, audio_factory, monkeypatch, dialogs):
+    w = window_factory()
+    add_voice(w, audio_factory, "Saumon")
+
+    def broken(self, engines=()):
+        raise OSError("[Errno 11001] getaddrinfo failed")
+
+    monkeypatch.setattr(TTSEngine, "load", broken)
+    monkeypatch.setattr(TTSEngine, "is_loaded", lambda self, engine: False)
+    w.set_voice_engine("Saumon", "expressif")
+    assert pump(qapp, lambda: any("pas encore prêt" in d[2] for d in dialogs))
+    assert not any(d[1] == "Extrait non ajouté" for d in dialogs)
+    assert w.library.get("Saumon").engine == "expressif"
 
 
 def test_create_voice_error_shown(window_factory, qapp, tmp_path, monkeypatch, dialogs):
@@ -512,6 +578,22 @@ def test_compute_choice_saved(window_factory, device):
     w.s_compute.setCurrentIndex(w.s_compute.findData(device))
     w.save_settings()
     assert json.loads(config_mod.CONFIG_PATH.read_text(encoding="utf-8"))["model"]["device"] == device
+
+
+def test_download_progress_shown_then_removed(window_factory, qapp):
+    from saumon_tts import download
+
+    w = window_factory()
+    assert pump(qapp, lambda: not w._model_loading)
+    qapp.processEvents()
+    w.bridge.model_status.emit("Modèle : chargement...")
+    qapp.processEvents()
+    download.on_progress(42, 4_580_080_592)
+    qapp.processEvents()
+    assert w.model_label.text() == "Modèle : téléchargement, 42 % de 4.6 Go"
+    download.on_progress(None, 0)
+    qapp.processEvents()
+    assert w.model_label.text() == "Modèle : chargement..."
 
 
 def test_gpu_fallback_shown_in_status(window_factory, qapp):

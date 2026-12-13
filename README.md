@@ -118,7 +118,7 @@ Ta personnalisation (dossier `config/`) et le modèle (dossier `data/`) sont con
 | Instagram | — | impossible pour l'instant : Instagram ne laisse pas les applis lire le chat d'un live (seulement les comptes pro via une appli Meta validée) |
 
 Les rôles sont reconnus partout pour les permissions et `!ttsskip` : streamer, modérateurs (Twitch, Kick, YouTube, TikTok), VIP/OG (Twitch, Kick), abonnés et membres (Twitch, Kick, YouTube, TikTok). Le délai entre deux messages d'un même viewer est compté par plateforme.
-- Boutons : **Pause**, **Passer** (coupe le message en cours), **Vider la file**, et la case **TTS activé**.
+- Boutons : **Pause**, **Passer** (coupe le message en cours, ou abandonne celui qui se prépare), **Vider la file**, et la case **TTS activé**.
 
 ### Syntaxe dans le chat
 | Message | Effet |
@@ -126,9 +126,9 @@ Les rôles sont reconnus partout pour les permissions et `!ttsskip` : streamer, 
 | `!tts Salut tout le monde` | lu avec la voix par défaut |
 | `!tts saumon: Salut tout le monde` | lu avec la voix « Saumon » |
 | `!tts voix inconnue: texte` | voix inexistante : tout le texte est lu avec la voix par défaut |
-| `!ttsskip` | (modos et toi) coupe le message en cours |
+| `!ttsskip` | (modos et toi) passe le message en cours : celui qu'on entend, ou celui qui se prépare si rien ne joue |
 
-Le nom de voix ne tient pas compte des majuscules ni des accents.
+Le nom de voix ne tient pas compte des majuscules ni des accents. Il peut être écrit dans n'importe quel alphabet (`!tts Саша: ...`).
 
 ### Variations de voix
 Des variations entre parenthèses, au début ou n'importe où dans le message. Chacune change la voix pour la suite du message, `(normal)` remet la voix normale :
@@ -165,12 +165,13 @@ Dans l'onglet *Chat*, le bouton **📋 Manuel des commandes pour ton bot...** af
 ### Paramètres
 - Commande TTS (`!tts`) et commande pour passer (`!ttsskip`), variations de voix activées ou non.
 - Qui peut utiliser le TTS : tout le monde, abonnés, VIP, modérateurs, ou toi seul.
-- Longueur max., délai entre deux messages d'un même viewer, taille max. de la file.
+- Longueur max. (un message trop long est coupé entre deux mots ; un texte sans espaces, comme le chinois ou le japonais, est coupé à la limite), délai entre deux messages d'un même viewer, taille max. de la file.
 - Lire le pseudo avant le message, ignorer emotes et liens, utilisateurs ignorés (les bots sont ignorés par défaut), mots interdits.
-- **Sortie audio** : choisis un périphérique précis, par exemple un câble audio virtuel (VB-Cable) pour l'envoyer à OBS séparément. Sinon, capture simplement la sortie du bureau dans OBS.
+- **Mots interdits** : ce sont des mots entiers, « con » ne bloque pas « content ». Les accents, la ponctuation, les pluriels et les lettres remplacées (« m3rde », « mer-de ») sont reconnus. Ajoute une étoile pour bloquer tous les mots qui commencent pareil : `idiot*`. Un pseudo qui contient un mot interdit n'est pas lu, mais son message l'est.
+- **Sortie audio** : choisis un périphérique précis, par exemple un câble audio virtuel (VB-Cable) pour l'envoyer à OBS séparément. Sinon, capture simplement la sortie du bureau dans OBS. L'application retient l'appareil par son nom et le retrouve même si tu branches autre chose entre-temps. **Actualiser** relit la liste sans relancer. Si l'appareil choisi est débranché, la voix sort sur la sortie du système et un message te prévient.
 - Volume, vitesse, expressivité (température, moteur classique seulement : plus bas = plus stable, plus haut = plus vivant).
 - Mise à jour : version installée, recherche d'une nouvelle version, vérification au démarrage (voir *Mise à jour* plus haut).
-- Calcul : automatique (le meilleur GPU disponible : NVIDIA, AMD, Intel ou Apple), un GPU précis, ou le processeur. La barre d'état indique l'accélérateur utilisé (ex. « Modèle : prêt sur GPU AMD (ROCm) : Radeon RX 7900 XTX »). Si une opération échoue sur le GPU, la synthèse repasse automatiquement sur le processeur et la barre d'état le signale.
+- Calcul : automatique (le meilleur GPU disponible : NVIDIA, AMD, Intel ou Apple), un GPU précis, ou le processeur. La barre d'état indique l'accélérateur utilisé (ex. « Modèle : prêt sur GPU AMD (ROCm) : Radeon RX 7900 XTX »). Si la carte graphique tombe en panne ou manque de mémoire, la synthèse passe sur le processeur et la barre d'état le signale. L'application réessaie la carte au bout de 2 minutes, puis de moins en moins souvent (30 minutes au plus). Une autre erreur (fichier absent, internet coupé...) ne change pas de périphérique.
 
 ### Langues
 - **Langue de l'interface** (Paramètres) : *Automatique* prend la langue de l'ordinateur si elle est disponible, sinon l'anglais. Le changement s'applique au redémarrage (l'application propose de redémarrer). L'arabe et l'ourdou s'affichent de droite à gauche.
@@ -190,6 +191,8 @@ Certains antivirus se méfient quand même des scripts qui téléchargent des fi
 ## Dépannage
 - **« Modèle : prêt sur Processeur » alors que j'ai une carte graphique** : mets à jour le pilote de ta carte (NVIDIA, AMD Adrenalin ou Intel), puis relance `install.bat` (il remplace PyTorch si la carte détectée a changé). Vérifie aussi dans la table plus haut que ta carte est prise en charge.
 - **Carte AMD sous Windows, erreur de DLL manquante** : installe le [Visual C++ Redistributable x64](https://aka.ms/vs/17/release/vc_redist.x64.exe). Désactive aussi Smart App Control s'il bloque ROCm.
+- **Téléchargement d'un moteur coupé** : l'application reprend où elle en était, même après avoir été fermée. Le pourcentage s'affiche dans la barre d'état. S'il n'y a pas assez de place sur le disque, elle le dit avant de commencer.
+- **« ton antivirus le bloque sans doute »** : l'antivirus a effacé un morceau du moteur léger. L'application le réinstalle une fois toute seule ; s'il disparaît de nouveau, ajoute le dossier indiqué aux exclusions de l'antivirus, puis attends 10 minutes ou relance l'application.
 - **Fichier audio illisible** : vérifie qu'il se lit dans un lecteur multimédia ; sinon convertis-le en wav (Audacity, par exemple).
 - **Message « réglages illisibles » ou « réglages invalides » au lancement** : le fichier `config/config.json` était abîmé. L'application repart avec des réglages sains et garde l'ancien fichier à côté, sous le nom `config.abime-<date>.json`.
 - **Une voix apparaît avec ⚠ et « fiche illisible »** : ses extraits sont intacts dans `config/voices/`. Crée une nouvelle voix avec ces fichiers, puis supprime celle qui est abîmée.

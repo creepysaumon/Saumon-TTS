@@ -226,11 +226,14 @@ def test_model_download_is_verified(separator_module, monkeypatch):
     import hashlib
     import io
 
-    monkeypatch.setattr(separator_module.urllib.request, "urlopen", lambda *a, **k: io.BytesIO(b"modele"))
+    from saumon_tts import download
+
+    monkeypatch.setattr(separator_module, "MODEL_SIZE", 6)
+    monkeypatch.setattr(download.urllib.request, "urlopen", lambda *a, **k: io.BytesIO(b"modele"))
     with pytest.raises(RuntimeError, match="incomplet"):
         separator_module.ensure_model_downloaded()
     assert list(separator_module.MODEL_PATH.parent.iterdir()) == []
     monkeypatch.setattr(separator_module, "MODEL_SHA256", hashlib.sha256(b"modele").hexdigest())
     assert separator_module.ensure_model_downloaded().read_bytes() == b"modele"
-    monkeypatch.setattr(separator_module.urllib.request, "urlopen", None)
+    monkeypatch.setattr(download.urllib.request, "urlopen", None)
     separator_module.ensure_model_downloaded()  # déjà là : aucun accès au réseau

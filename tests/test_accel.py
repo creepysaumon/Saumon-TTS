@@ -113,3 +113,43 @@ def test_free_memory_unknown():
 
 def test_windows_counter_never_fails():
     assert accel.windows_memory_used() >= 0
+
+
+@pytest.mark.parametrize("error, expected", [
+    (RuntimeError("CUDA error: an illegal memory access was encountered"), "carte"),
+    (RuntimeError("cuDNN error: CUDNN_STATUS_EXECUTION_FAILED"), "carte"),
+    (RuntimeError("HIP error: the operation cannot be performed"), "carte"),
+    (RuntimeError("level_zero backend failed with error: 20 (UR_RESULT_ERROR_DEVICE_LOST)"), "carte"),
+    (RuntimeError("Invalid buffer size: 12.00 GiB"), "carte"),
+    (TypeError("Cannot convert a MPS Tensor to float64 dtype"), "carte"),
+    (NotImplementedError("The operator 'aten::x' is not currently implemented"), "absente"),
+    (RuntimeError('"addmm_impl" not implemented for \'Half\''), "absente"),
+    (RuntimeError("tensor a (3) must match tensor b (4)"), "inconnue"),
+    (FileNotFoundError("C:/gpu/voix.wav"), "non"), (ConnectionResetError("cuda"), "non"),
+    (accel.DownloadError("cuda"), "non"), (AssertionError("400 tokens"), "non"), (KeyError("xx"), "non"),
+])
+def test_card_problem(error, expected):
+    assert accel.card_problem(error) == expected
+
+
+def test_card_problem_out_of_memory():
+    import torch
+
+    assert accel.card_problem(torch.OutOfMemoryError("plein")) == "carte"
+
+
+def test_retry_delay_grows_up_to_30_minutes(monkeypatch):
+    now = [0.0]
+    monkeypatch.setattr(accel, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    retry, waits = accel.CardRetry(), []
+    for _ in range(7):
+        retry.failed()
+        start = now[0]
+        while not retry.ready():
+            now[0] += 10
+        waits.append(now[0] - start)
+    assert waits == [120, 240, 480, 960, 1800, 1800, 1800]
+    retry.worked()
+    retry.failed(for_good=True)
+    now[0] += 1e9
+    assert not retry.ready()

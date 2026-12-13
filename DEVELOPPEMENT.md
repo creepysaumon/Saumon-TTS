@@ -35,7 +35,7 @@ saumon_tts/          code source
 
 ## Moteurs de voix
 
-- **Classique** (`saumon_tts/classic.py`) : XTTS-v2. Le timbre et le ton sont calculés sur 60 s d'extraits au plus, puis gardés dans `latents.pt`, dans le dossier de la voix. Pour une émotion, il prend le ton de l'extrait d'émotion de la voix. S'il n'y en a pas, il ajoute l'écart entre un acteur ému et le même acteur neutre (`saumon_tts/assets/emotions/`).
+- **Classique** (`saumon_tts/classic.py`) : XTTS-v2. Le timbre et le ton sont calculés sur 60 s d'extraits au plus, puis gardés dans `latents.pt`, dans le dossier de la voix. Pour une émotion, il prend le ton de l'extrait d'émotion de la voix. S'il n'y en a pas, il ajoute l'écart entre un acteur ému et le même acteur neutre (`saumon_tts/assets/emotions/`). Une phrase est limitée à 5 s + 4 fois le débit normal, comme pour le moteur léger, et redemandée une fois si elle atteint cette limite ou si elle est muette. Sur 50 phrases enregistrées le 12/12/2026, la plus lente qui soit normale faisait 5,6 caractères par seconde ; la limite coupe sous 3,75 environ. Pour un texte de plus de 70 caractères, c'est la limite du modèle (25 s) qui joue.
 - **Expressif** (`saumon_tts/expressive.py`) : VoxCPM2. La référence est le passage de 60 s le plus parlé et le plus vivant des extraits, gardée dans `voix.pt`. L'émotion est une courte consigne écrite entre parenthèses devant le texte (« en colère, crie »). Les parenthèses tapées dans le chat sont donc retirées avant la synthèse.
 - **Léger** (`saumon_tts/light.py`) : Qwen3-TTS 0.6B Base, fichiers GGUF publiés par mradermacher (Q8_0). Il tourne dans `llama-server`, le programme officiel de llama.cpp (version figée, variante Vulkan ou Metal), téléchargé avec le modèle dans `data/models/qwen3tts/` ; toutes les empreintes SHA-256 sont vérifiées. Le serveur écoute sur 127.0.0.1 avec une clé tirée au hasard et s'arrête avec l'appli ; son journal est `data/moteur-leger.log`. La référence est le passage de 15 s le plus posé des extraits (et le tirage est plus sage que celui du serveur, voir `SAMPLING`, pour éviter les envolées dans les aigus), ou l'extrait de l'émotion demandée s'il existe. Le modèle rate parfois une phrase (muette, ou sans fin jusqu'au garde-fou de durée) : elle est redemandée une seule fois, et les silences autour de la voix sont retirés (`trim_silence`). En cas de panne sur la carte, il redémarre sur le processeur sans toucher aux autres moteurs.
 - `saumon_tts/engine.py` choisit le moteur de chaque voix, charge les modèles à la demande et repasse sur le processeur si le GPU échoue. Toute l'application sort du son à 48 kHz.
@@ -46,6 +46,10 @@ saumon_tts/          code source
   - Testés et écartés : cache KV en q8_0 (0,1 Go de moins, un peu plus lent), moitié des couches sur le processeur (0,43 Go, un quart plus lent sur les phrases longues). Flash Attention est déjà active par défaut.
   - Avant de changer un de ces réglages, écoute ou retranscris le son : plusieurs combinaisons sont rapides, sobres et inaudibles.
 - **Partage de la carte** (`TTSEngine._make_room`) : avant de charger un moteur, l'appli regarde la mémoire libre, jeux compris (`accel.free_memory` : sous Windows, PyTorch ne compte pas les autres programmes). Elle décharge d'abord l'autre gros moteur, puis le léger si ça ne suffit pas. Le léger ne retire qu'un moteur inutilisé depuis 5 minutes ; sinon il démarre sur le processeur. Un moteur qui ne sert plus à aucune voix est déchargé. Sans mesure possible (Apple, processeur), rien n'est déchargé d'office.
+- **Panne de la carte** : `accel.card_problem` distingue une vraie erreur de la carte (mémoire pleine, pilote, calcul absent) du reste, d'après le type et le texte de l'erreur. Seule la première fait passer les moteurs sur le processeur (`TTSEngine._fall_back_to_cpu`). Une `RuntimeError` au texte inconnu ne compte qu'à la deuxième d'affilée. `CardRetry` décide quand réessayer ; jamais si un calcul manque. Les mots reconnus pour AMD, Intel et Apple n'ont pas été vérifiés sur de vraies cartes.
+- **Sortie audio** : enregistrée sous la forme « nom (système audio) », car les numéros de PortAudio changent à chaque branchement. Un ancien réglage par numéro est converti au lancement. PortAudio ne lit la liste qu'à son démarrage : `SpeechQueue._restart_sound` le redémarre (0,05 s), jamais pendant une lecture.
+- **Messages d'erreur** (`saumon_tts/errors.py`) : l'interface affiche `explain(exc)`, une phrase simple et traduite ; le détail technique va dans le journal avec `log.exception`.
+- **Téléchargements** (`saumon_tts/download.py`) : un seul mécanisme pour les quatre modèles et `llama-server`. Version figée (numéro de révision et empreinte SHA-256 dans le code), reprise avec l'en-tête `Range`, place vérifiée avant de commencer. Pour changer de version d'un modèle, change la révision, les tailles et les empreintes ensemble. Les modèles déjà installés ne sont pas retéléchargés. `llama-server` est réinstallé s'il manque un de ses fichiers utiles (liste dans `fichiers.json`, écrite à l'installation).
 - `voxcpm` est installé avec `--no-deps` (`requirements-modele.txt`) : ses dépendances utiles sont dans `requirements.txt`.
 
 - **Fin des phrases** : VoxCPM2 s'arrête souvent au milieu de la dernière syllabe. `LateStop` retarde son signal de fin de 3 pas (0,48 s), puis `trim_tail` coupe au premier vrai silence. L'appli ajoute 0,25 s de silence après chaque message (`END_SECONDS`).
@@ -66,7 +70,16 @@ Une erreur au lancement passe par `startup.py` : une fenêtre (celle de Windows,
 
 - `config.json` et les `meta.json` s'écrivent avec `paths.write_text_atomic` : une coupure laisse l'ancien fichier intact.
 - `load_config()` vérifie chaque réglage d'après son type dans `DEFAULT_CONFIG` (et `_LIMITS`, `_CHOICES`). Un réglage invalide revient à sa valeur par défaut, un fichier illisible est remplacé. Dans les deux cas, l'ancien fichier est d'abord copié (`config.abime-<date>.json`), et `config.NOTICES` dit à l'interface quoi annoncer. Un nouveau réglage numérique doit avoir ses bornes dans `_LIMITS`.
+- `voices.voice_key()` dit si deux noms désignent la même voix, dans tous les alphabets. `slugify()` ne sert plus qu'à nommer les dossiers : sans lettre latine, il donnait « voix » pour tous les noms. `folder_name()` y ajoute une empreinte dans ce cas. Un dossier existant n'est jamais renommé.
 - `VoiceLibrary.unreadable()` donne les voix dont la fiche est abîmée. Elles restent visibles dans la liste et ne sont jamais effacées sans confirmation.
+
+## Chats
+
+Chaque chat a son fil, qui se reconnecte tout seul. `Backoff` double l'attente à chaque échec (60 s au plus) et repart de 1 s après une connexion qui a tenu une minute. Une connexion morte sans prévenir est repérée en 75 s sur Twitch (rien reçu pendant 60 s, puis un `PING` resté 15 s sans réponse) et en 90 s sur Kick.
+
+## File de lecture
+
+`player.py` a deux fils, synthèse et lecture, qui doivent vivre autant que l'appli : tout ce qui peut échouer pour un message reste dans `_prepare` et `_play`, dont les erreurs sont annoncées sans arrêter la boucle. `!ttsskip` marque le plus ancien message pas encore fini. S'il est en synthèse, le moteur l'abandonne entre deux phrases (`Cancelled`) : une phrase commencée va jusqu'au bout.
 
 ## Traductions
 
@@ -82,15 +95,17 @@ Les tests vérifient l'appli sans jouer de son ni télécharger le modèle : la 
 Au premier lancement, le script installe `pytest` dans le Python embarqué. Tu peux passer des options à pytest, par exemple `tests.bat -k twitch` pour ne lancer que les tests du chat.
 
 Ce qui est couvert :
-- **Commandes du chat** : syntaxe, choix de la voix, permissions par rôle, délai par viewer, emotes, liens, mots interdits, utilisateurs ignorés, commande pour passer.
-- **Chat Twitch** : lecture des messages IRC, connexion anonyme, PING/PONG, reconnexion, contre un faux serveur.
+- **Commandes du chat** : syntaxe, choix de la voix, permissions par rôle, délai par viewer, emotes, liens, mots interdits (contournements, faux positifs, pseudos), utilisateurs ignorés, commande pour passer.
+- **Chat Twitch** : lecture des messages IRC, connexion anonyme, PING/PONG, reconnexion, connexion morte, contre un faux serveur.
 - **Chats Kick, YouTube, TikTok** : rôles, emotes, connexion, reconnexion, live terminé, contre de faux serveurs (websocket Kick, pages et API YouTube, bibliothèque TikTokLive simulée).
 - **Multi-live** : Twitch + Kick en même temps vers la même file, sans superposition, et plusieurs chats qui ajoutent des messages au même instant.
 - **Voix** : lecture de nombreux formats audio et vidéo (m4a, opus, wma, mp4, mkv, webm...), nettoyage des silences, refus sans consentement, audio trop court, suppression.
 - **Nettoyage** (séparateur simulé) : décision, originaux, retour en arrière, voix existantes nettoyées une seule fois, échec sans conséquence, voix supprimée pendant le nettoyage.
-- **Moteur léger** (faux serveur) : repli sur le processeur, redémarrage, extrait imité, silences retirés sans couper les consonnes faibles, phrase ratée redemandée une fois, empreintes des téléchargements.
-- **Moteur** : fin des phrases jouée en entier, découpage du texte, cache des voix, téléchargement du modèle sans jeton Hugging Face.
-- **File de lecture** : ordre, volume, sortie audio, passer, vider, pause, erreurs.
+- **Moteur léger** (faux serveur) : repli sur le processeur, redémarrage, extrait imité, silences retirés sans couper les consonnes faibles, phrase ratée redemandée une fois.
+- **Téléchargements** (site local) : reprise après une coupure ou une fermeture, empreintes, disque plein, avancement, moteur léger abîmé par un antivirus.
+- **Panne de la carte graphique** : erreurs reconnues, retour sur la carte après un délai, carte occupée par un jeu, modèle perdu avec le pilote.
+- **Moteur** : fin des phrases jouée en entier, découpage du texte, cache des voix.
+- **File de lecture** : ordre, volume, sortie audio, passer (pendant la lecture, la synthèse ou la pause), vider, pause, erreurs qui n'arrêtent pas la file.
 - **Mise à jour** : choix de la bonne archive, vérification SHA-256, remplacement du code sans toucher à config/, data/ ni python/, détection des dépendances modifiées, coupure à chaque étape puis reprise, disque plein.
 - **Lancement** : message et journal quand un composant manque.
 - **Fichiers abîmés** : `config.json` et fiches de voix coupés, vides, mal encodés ou aux valeurs invalides ; coupure pendant l'enregistrement.
@@ -98,6 +113,10 @@ Ce qui est couvert :
 - **Interface** : réglages enregistrés, création de voix, onglet Tester, et un scénario complet du chat Twitch jusqu'au son.
 
 Sur GitHub, les tests tournent aussi automatiquement sur Windows et Linux à chaque push sur `main` et à chaque pull request (onglet *Actions*). Ceux de macOS se lancent à la main depuis cet onglet.
+
+## Versions des dépendances
+
+Toutes les versions sont figées dans `requirements*.txt`, y compris celles des dépendances indirectes, et les modèles le sont dans le code (`expressive.py`, `classic.py`, `light.py`, `separator.py`). Pour les mettre à jour, installe les nouvelles versions dans un dossier à part, lance les tests, écoute chaque moteur, puis recopie les numéros. Vérifie que chaque paquet existe pour Python 3.11 et 3.12 (cartes AMD sous Windows), Windows, Linux et macOS. Un changement de `requirements.txt` relance `install.bat` chez les utilisateurs à la mise à jour suivante.
 
 ## Publier une version
 

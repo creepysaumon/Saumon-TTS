@@ -36,6 +36,7 @@ from pathlib import Path
 from typing import Callable
 
 from . import __version__, pending
+from .errors import explain
 from .i18n import tr
 
 log = logging.getLogger(__name__)
@@ -142,7 +143,7 @@ def fetch_latest_release(platform: str = sys.platform) -> ReleaseInfo:
         with _open(API_LATEST) as resp:
             data = json.loads(resp.read().decode("utf-8"))
     except Exception as exc:
-        raise UpdateError(tr("Impossible de joindre GitHub ({error}).", error=exc)) from exc
+        raise UpdateError(tr("Impossible de joindre GitHub ({error}).", error=explain(exc))) from exc
     return release_from_json(data, platform)
 
 
@@ -163,7 +164,7 @@ def download(url: str, dest: Path, progress: Callable[[int, int], None] | None =
                 if progress:
                     progress(done, total)
     except Exception as exc:
-        raise UpdateError(tr("Téléchargement impossible ({error}).", error=exc)) from exc
+        raise UpdateError(tr("Téléchargement impossible ({error}).", error=explain(exc))) from exc
     return dest
 
 
@@ -255,12 +256,12 @@ def apply_update(archive: Path, root: Path = APP_ROOT, platform: str = sys.platf
             pending.stage(new, root, files, obsolete, needs_install)
         except OSError as exc:  # disque plein, dossier protégé : l'application n'a pas changé
             shutil.rmtree(root / pending.STAGE_DIR, ignore_errors=True)
-            raise UpdateError(tr("Mise à jour non installée, rien n'a été modifié ({error}).", error=exc)) from exc
+            raise UpdateError(tr("Mise à jour non installée, rien n'a été modifié ({error}).", error=explain(exc))) from exc
     try:
         pending.finish(root)
     except OSError as exc:
         raise UpdateError(tr("Un fichier de l'application est bloqué ({error}). Ferme Saumon-TTS puis relance-le : "
-                             "la mise à jour se terminera toute seule.", error=exc)) from exc
+                             "la mise à jour se terminera toute seule.", error=explain(exc))) from exc
     return UpdateResult(old_version, new_version, needs_install)
 
 

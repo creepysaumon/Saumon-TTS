@@ -46,7 +46,7 @@ DEFAULT_CONFIG: dict = {
         "banned_words": [],
     },
     "audio": {
-        "output_device": None,    # None = périphérique par défaut du système
+        "output_device": None,    # nom de la sortie ; None = celle du système
         "volume": 0.9,
         "speed": 1.0,
         "temperature": 0.8,       # moteur classique seulement

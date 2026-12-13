@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
     QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget,
 )
 
-from . import __version__, i18n, pending, styles, updater
+from . import __version__, download, i18n, pending, styles, updater
 from . import cleanup
 from . import config as config_mod
 from .audio_io import AUDIO_EXTENSIONS, VIDEO_EXTENSIONS
@@ -30,18 +30,19 @@ from . import classic as classic_mod
 from . import engine as engine_mod
 from . import light as light_mod
 from .engine import TTSEngine
+from .errors import explain
 from .i18n import tr
 from .manual import MAX_CHARS, build_manual
 from . import paths
 from .paths import ASSETS_DIR, CONFIG_DIR, LOG_PATH
-from .player import SpeechQueue, list_output_devices
+from .player import SpeechQueue, find_output, list_output_devices
 from .kick_chat import KickChatClient
 from .tiktok_chat import TikTokChatClient
 from .twitch_chat import CONNECTED, CONNECTING, DISCONNECTED, WAITING, ChatMessage, TwitchChatClient
 from .youtube_chat import YouTubeChatClient
 from .voices import (
     ENGINE_CLASSIC, ENGINE_EXPRESSIVE, ENGINE_LIGHT, ENGINES, LANGUAGES, VoiceLibrary, remove_tree,
-    slugify,
+    voice_key,
 )
 
 log = logging.getLogger(__name__)
@@ -111,7 +112,9 @@ class Bridge(QObject):
     log_line = Signal(str)
     chat_status = Signal(str, str, str, object)  # plateforme, texte, état, client
     model_status = Signal(str)
-    voice_created = Signal(str, str)  # nom, erreur ("" si ok)
+    download = Signal(int, str)       # pour cent (-1 : fini), taille en Go
+    voice_created = Signal(str, str, str)  # nom, erreur ("" si ok), moteur pas encore prêt (idem)
+    engine_changed = Signal(str, str)      # message, moteur pas encore prêt ("" si ok)
     update_checked = Signal(object, str, bool)  # ReleaseInfo ou None, erreur, demandé par l'utilisateur
     update_progress = Signal(str)
     update_done = Signal(object, str)  # UpdateResult ou None, erreur
@@ -386,7 +389,12 @@ class MainWindow(QMainWindow):
         self.engine = TTSEngine(self.config["model"].get("device", "auto"))
         self.engine.on_device_change = lambda label: self.bridge.model_status.emit(
             tr("Modèle : le GPU a échoué, passage sur {device}", device=label)
+            if self.engine.device == "cpu" else tr("Modèle : prêt sur {device}", device=label)
         )
+        signal = self.bridge.download  # pas `self` : la fenêtre ne doit pas être retenue par ce module
+        download.on_progress = lambda percent, total: signal.emit(
+            -1 if percent is None else percent, f"{total / download.GB:.1f}")
+        self._model_status = ""  # dernier état annoncé, à remettre après un téléchargement
         self.queue = SpeechQueue(self.engine, self.library, lambda: self.config, self.bridge.event.emit)
         self.processor = CommandProcessor(lambda: self.config, self.library.names, self._voice_language)
         self.chats: dict = {}  # plateforme -> client de chat connecté (plusieurs à la fois)
@@ -429,8 +437,10 @@ class MainWindow(QMainWindow):
         self.bridge.event.connect(self._on_event)
         self.bridge.log_line.connect(self.log_view.appendPlainText)
         self.bridge.chat_status.connect(self._on_chat_status)
-        self.bridge.model_status.connect(self.model_label.setText)
+        self.bridge.model_status.connect(self._on_model_status)
+        self.bridge.download.connect(self._on_download)
         self.bridge.voice_created.connect(self._on_voice_created)
+        self.bridge.engine_changed.connect(self._on_engine_changed)
         self.bridge.update_checked.connect(self._on_update_checked)
         self.bridge.update_progress.connect(self._on_update_progress)
         self.bridge.update_done.connect(self._on_update_done)
@@ -695,14 +705,13 @@ class MainWindow(QMainWindow):
             edit.setAlignment(Qt.AlignLeft)
 
         self.s_device = QComboBox()
-        self.s_device.addItem(tr("Périphérique par défaut du système"), None)
-        try:
-            for idx, name in list_output_devices():
-                self.s_device.addItem(name, idx)
-        except Exception as exc:
-            log.error("Impossible de lister les sorties audio : %s", exc)
-        i = self.s_device.findData(a.get("output_device"))
-        self.s_device.setCurrentIndex(max(0, i))
+        self._fill_outputs(a.get("output_device"), convert=True)
+        refresh_btn = QPushButton(tr("Actualiser"))
+        refresh_btn.setToolTip(tr("Relit la liste après avoir branché ou débranché un appareil"))
+        refresh_btn.clicked.connect(self.refresh_outputs)
+        device_row = QHBoxLayout()
+        device_row.addWidget(self.s_device, 1)
+        device_row.addWidget(refresh_btn)
         self.s_volume = QSpinBox(maximum=150, suffix=" %")
         self.s_volume.setValue(int(round(float(a.get("volume", 0.9)) * 100)))
         self.s_speed = QDoubleSpinBox(minimum=0.5, maximum=2.0, singleStep=0.1)
@@ -729,6 +738,8 @@ class MainWindow(QMainWindow):
         f1.addRow("", self.s_strip_emotes)
         f1.addRow("", self.s_strip_links)
         f1.addRow(tr("Utilisateurs ignorés"), self.s_ignored)
+        self.s_banned.setToolTip(tr("Mots entiers, séparés par des virgules. Accents, ponctuation et chiffres à la place "
+                                    "des lettres sont reconnus. Ajoute * pour le début d'un mot : « idiot* »."))
         f1.addRow(tr("Mots interdits"), self.s_banned)
 
         g0 = QGroupBox(tr("Langue de l'interface"))
@@ -744,7 +755,7 @@ class MainWindow(QMainWindow):
 
         g2 = QGroupBox(tr("Audio et modèle"))
         f2 = QFormLayout(g2)
-        f2.addRow(tr("Sortie audio"), self.s_device)
+        f2.addRow(tr("Sortie audio"), device_row)
         f2.addRow(tr("Volume"), self.s_volume)
         f2.addRow(tr("Vitesse"), self.s_speed)
         f2.addRow(tr("Expressivité (température, moteur classique)"), self.s_temp)
@@ -829,6 +840,17 @@ class MainWindow(QMainWindow):
             used.add(ENGINE_EXPRESSIVE)
         return [e for e in (ENGINE_LIGHT, ENGINE_CLASSIC, ENGINE_EXPRESSIVE) if e in used]
 
+    def _on_model_status(self, text: str):
+        self._model_status = text
+        self.model_label.setText(text)
+
+    def _on_download(self, percent: int, size: str):
+        if percent >= 0:
+            self.model_label.setText(tr("Modèle : téléchargement, {percent} % de {size} Go",
+                                        percent=percent, size=size))
+        elif self._model_status:
+            self.model_label.setText(self._model_status)
+
     def load_model_async(self):
         engines = [e for e in self._engines_in_use() if not self.engine.is_loaded(e)]
         if not engines or self._model_loading:
@@ -846,7 +868,7 @@ class MainWindow(QMainWindow):
                 )
             except Exception as exc:
                 log.exception("Chargement du modèle impossible")
-                self.bridge.model_status.emit(tr("Modèle : erreur ({error})", error=exc))
+                self.bridge.model_status.emit(tr("Modèle : erreur ({error})", error=explain(exc)))
             finally:
                 self._model_loading = False
 
@@ -856,9 +878,9 @@ class MainWindow(QMainWindow):
     def _release_unused_engines(self):
         """Après la suppression d'une voix ou un changement de moteur : rend la mémoire inutile."""
         used = self._engines_in_use()
-        if not self._model_loading and any(self.engine.is_loaded(e) for e in ENGINE_LABELS if e not in used):
-            # à part : une phrase en cours garde le moteur occupé
-            threading.Thread(target=self.engine.release_unused, args=(used,), daemon=True).start()
+        if self._model_loading or any(self.engine.is_loaded(e) for e in ENGINE_LABELS if e not in used):
+            # à part : une phrase ou un chargement en cours garde le moteur occupé
+            threading.Thread(target=self.engine.release_unused, args=(self._engines_in_use,), daemon=True).start()
 
     def _refresh_voices(self):
         self._release_unused_engines()
@@ -951,6 +973,7 @@ class MainWindow(QMainWindow):
         self.voice_busy.setText(tr("Création de « {name} »...", name=name))
 
         def work():
+            voice = None
             try:
                 with self._cleaning_allowed(cleaner):
                     voice = self.library.create(name, files, language, consent=True, engine=engine,
@@ -960,10 +983,14 @@ class MainWindow(QMainWindow):
                          voice.engine)
                 self.load_model_blocking(voice.engine)
                 self.engine.prepare_voice(voice)
-                self.bridge.voice_created.emit(voice.name, "")
+                self.bridge.voice_created.emit(voice.name, "", "")
             except Exception as exc:
-                log.exception("Création de voix impossible")
-                self.bridge.voice_created.emit(name, str(exc) or type(exc).__name__)
+                if voice is None:
+                    log.exception("Création de voix impossible")
+                    self.bridge.voice_created.emit(name, explain(exc), "")
+                else:  # elle est bien là : seul son moteur manque
+                    log.exception("Préparation de la voix impossible")
+                    self.bridge.voice_created.emit(voice.name, "", explain(exc))
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -975,7 +1002,14 @@ class MainWindow(QMainWindow):
             self.engine.load([engine])
             self.bridge.model_status.emit(tr("Modèle : prêt sur {device}", device=self.engine.device_label))
 
-    def _on_voice_created(self, name: str, error: str):
+    def _show_not_ready(self, title: str, error: str) -> None:
+        self._on_model_status(tr("Modèle : erreur ({error})", error=error.splitlines()[-1]))
+        QMessageBox.information(
+            self, title, tr("Son moteur n'est pas encore prêt : {error}", error=error) + "\n\n"
+            + tr("La voix est bien enregistrée. Elle se préparera toute seule à sa première phrase, une fois "
+                 "le problème réglé."))
+
+    def _on_voice_created(self, name: str, error: str, not_ready: str):
         self.voice_busy.setText("")
         if error:
             QMessageBox.warning(self, tr("Voix non créée"), error)
@@ -983,7 +1017,10 @@ class MainWindow(QMainWindow):
             if not self.config["tts"].get("default_voice"):
                 self.config["tts"]["default_voice"] = name
                 save_config(self.config)
-            self.statusBar().showMessage(tr("Voix « {name} » prête", name=name), 5000)
+            if not_ready:
+                self._show_not_ready(tr("Voix « {name} » créée", name=name), not_ready)
+            else:
+                self.statusBar().showMessage(tr("Voix « {name} » prête", name=name), 5000)
         self._refresh_voices()
 
     def delete_voice(self):
@@ -1021,7 +1058,7 @@ class MainWindow(QMainWindow):
         except OSError as exc:
             log.warning("Suppression de la voix « %s » : %s", name, exc)
             error = str(exc)
-        if slugify(self.config["tts"].get("default_voice", "")) == slugify(name):
+        if voice_key(self.config["tts"].get("default_voice", "")) == voice_key(name):
             self.config["tts"]["default_voice"] = ""
             save_config(self.config)
         self._refresh_voices()
@@ -1067,7 +1104,7 @@ class MainWindow(QMainWindow):
                 ), "")
             except Exception as exc:
                 log.exception("Ajout de l'extrait impossible")
-                self.bridge.style_saved.emit("", str(exc) or type(exc).__name__)
+                self.bridge.style_saved.emit("", explain(exc))
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -1133,7 +1170,7 @@ class MainWindow(QMainWindow):
             voice = self.library.clean(name, self.cleaner, self.engine.lock)
         except Exception as exc:
             log.exception("Nettoyage de « %s » impossible : extraits d'origine gardés", name)
-            self.bridge.voice_cleaned.emit("", str(exc) or type(exc).__name__, manual)
+            self.bridge.voice_cleaned.emit("", explain(exc), manual)
             return None
         if voice is None:  # supprimée pendant le nettoyage
             return None
@@ -1170,7 +1207,7 @@ class MainWindow(QMainWindow):
                 self._prepare_cleaned(voice)
             except Exception as exc:
                 log.exception("Retour aux extraits d'origine impossible")
-                self.bridge.voice_cleaned.emit("", str(exc) or type(exc).__name__, True)
+                self.bridge.voice_cleaned.emit("", explain(exc), True)
             self.bridge.cleaning.emit("")
 
         threading.Thread(target=work, name="voice-restore", daemon=True).start()
@@ -1213,13 +1250,21 @@ class MainWindow(QMainWindow):
             try:
                 self.load_model_blocking(engine)
                 self.engine.prepare_voice(voice)
-                self.bridge.style_saved.emit(message, "")
+                self.bridge.engine_changed.emit(message, "")
             except Exception as exc:
                 log.exception("Changement de moteur")
-                self.bridge.style_saved.emit("", str(exc) or type(exc).__name__)
+                self.bridge.engine_changed.emit(message, explain(exc))
 
         threading.Thread(target=work, daemon=True).start()
         return True
+
+    def _on_engine_changed(self, message: str, not_ready: str):
+        self.voice_busy.setText("")
+        if not_ready:
+            self._show_not_ready(message, not_ready)
+        else:
+            self.statusBar().showMessage(message, 6000)
+        self._refresh_voices()
 
     def set_default_voice(self):
         name = self._selected_voice()
@@ -1349,7 +1394,7 @@ class MainWindow(QMainWindow):
                 log.exception("Connexion automatique à %s impossible", PLATFORMS[platform][0])
                 self.chats.pop(platform, None)
                 self.chat_states.pop(platform, None)
-                self.chat_status_labels[platform].setText(str(exc) or type(exc).__name__)
+                self.chat_status_labels[platform].setText(explain(exc))
                 self._refresh_chat_row(platform)
 
     def disconnect_platform(self, platform: str) -> None:
@@ -1468,6 +1513,40 @@ class MainWindow(QMainWindow):
         self.syntax_label.setText(txt)
 
     # ---------------------------------------------------------------- settings
+    def _fill_outputs(self, selected: str | int | None, convert: bool = False) -> None:
+        """Liste des sorties audio, enregistrées par leur nom : les numéros changent à chaque branchement."""
+        try:
+            devices = list_output_devices()
+        except Exception as exc:
+            log.error("Impossible de lister les sorties audio : %s", exc)
+            devices = []
+        found = find_output(selected, devices)
+        if convert and found and selected != found[1]:  # ancien réglage : un numéro
+            log.info("Sortie audio %r enregistrée par son nom : %s", selected, found[1])
+            self.config["audio"]["output_device"] = found[1]
+            save_config(self.config)
+        self.s_device.clear()
+        self.s_device.addItem(tr("Périphérique par défaut du système"), None)
+        for _, name in devices:
+            if self.s_device.findData(name) < 0:
+                self.s_device.addItem(name, name)
+        if found is None and selected not in (None, ""):  # gardée : elle sera peut-être rebranchée
+            self.s_device.addItem(tr("{name} (introuvable)", name=selected), selected)
+        self.s_device.setCurrentIndex(max(0, self.s_device.findData(found[1] if found else selected)))
+
+    def refresh_outputs(self) -> None:
+        try:
+            done = self.queue.refresh_outputs()
+        except Exception as exc:
+            log.exception("Liste des sorties audio")
+            self.statusBar().showMessage("❌ " + explain(exc), 8000)
+            return
+        if not done:
+            self.statusBar().showMessage(tr("Un message est en cours de lecture : réessaie juste après."), 6000)
+            return
+        self._fill_outputs(self.s_device.currentData())
+        self.statusBar().showMessage(tr("Liste des sorties audio à jour."), 4000)
+
     def save_settings(self):
         t, a, m = self.config["tts"], self.config["audio"], self.config["model"]
         command = self.s_command.text().strip()
@@ -1537,7 +1616,7 @@ class MainWindow(QMainWindow):
                 self.bridge.update_checked.emit(info, "", manual)
             except Exception as exc:
                 log.warning("Vérification de mise à jour impossible : %s", exc)
-                self.bridge.update_checked.emit(None, str(exc), manual)
+                self.bridge.update_checked.emit(None, explain(exc), manual)
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -1601,7 +1680,7 @@ class MainWindow(QMainWindow):
                 self.bridge.update_done.emit(result, "")
             except Exception as exc:
                 log.exception("Mise à jour impossible")
-                self.bridge.update_done.emit(None, str(exc) or type(exc).__name__)
+                self.bridge.update_done.emit(None, explain(exc))
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -1671,7 +1750,7 @@ class MainWindow(QMainWindow):
         except Exception as exc:
             log.exception("Relance impossible")
             QMessageBox.warning(
-                self, tr("Relance impossible"), f"{exc}\n\n" + tr("Relance Saumon-TTS à la main.")
+                self, tr("Relance impossible"), f"{explain(exc)}\n\n" + tr("Relance Saumon-TTS à la main.")
             )
             return
         self.close()
