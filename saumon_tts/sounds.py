@@ -1,10 +1,13 @@
-"""Bruitages insérés dans le message : « !tts salut (fart) ça va ».
+"""Bruitages insérés dans le message : « !tts salut (fart) ça va (burp) ».
 
 Les pets sont de vrais enregistrements : ceux fournis avec le logiciel
 (saumon_tts/assets/sounds/fart/, domaine public CC0, voir CREDITS.md) et ceux que le
 streamer dépose dans config/sounds/fart/. À chaque lecture, un enregistrement qui n'a pas
 servi récemment est tiré au hasard et à peine retouché (hauteur et vitesse ensemble, volume,
 parfois la longueur), pour rester naturel. De temps en temps, deux ou trois s'enchaînent.
+
+Les rots suivent le même principe (assets/sounds/burp/ et config/sounds/burp/) ; les doubles et
+triples réunissent toujours des rots de la même personne.
 
 Le placement dans la phrase (silences, volume par rapport à la voix) est dans mix.py.
 """
@@ -29,10 +32,11 @@ log = logging.getLogger(__name__)
 MAX_SOUNDS_PER_MESSAGE = 5
 BUILTIN_SOUNDS_DIR = ASSETS_DIR / "sounds"
 USER_SOUNDS_DIR = _USER_SOUNDS_DIR
-for _name in ("fart",):
+for _name in ("fart", "burp"):
     (USER_SOUNDS_DIR / _name).mkdir(parents=True, exist_ok=True)
 
-SOUND_ALIASES = {"fart": "fart", "pet": "fart", "prout": "fart", "proute": "fart"}
+SOUND_ALIASES = {"fart": "fart", "pet": "fart", "prout": "fart", "proute": "fart",
+                 "burp": "burp", "belch": "burp", "rot": "burp", "roter": "burp"}
 
 
 # --------------------------------------------------------------------------- pet
@@ -138,8 +142,9 @@ class Sample:
 
     @property
     def source(self) -> str:
-        """Enregistrement d'origine : « freesound_663636_2 » et « ..._3 » viennent de la même prise."""
-        m = re.fullmatch(r"(freesound_\d+)_\d+", self.path.stem)
+        """Enregistrement d'origine : « freesound_663636_2 » et « ..._3 » viennent de la même prise,
+        « voix12-1_... » et « voix12-2_... » de la même personne."""
+        m = re.fullmatch(r"(freesound_\d+)_\d+", self.path.stem) or re.match(r"(voix\d+)-\d", self.path.stem)
         return m.group(1) if m else str(self.path)
 
 
@@ -338,12 +343,13 @@ def _variant(sample: Sample, sr: int, rng, factor: float) -> np.ndarray:
 
 def recorded(
     name: str, sr: int, rng: np.random.Generator | None, synth, *,
-    target: float = DEFAULT_LOUDNESS, extra: int = 2, memory: Memory | None = None,
+    target: float = DEFAULT_LOUDNESS, extra: int = 2, memory: Memory | None = None, pitch: float = 0.06,
 ) -> np.ndarray:
     """Un enregistrement de ce bruitage tiré au hasard, à peine transformé.
 
     synth(sr, rng) : son de secours s'il n'y a aucun enregistrement. target : volume voulu, en
-    LUFS. extra : sons supplémentaires permis à la suite (doubles, triples).
+    LUFS. extra : sons supplémentaires permis à la suite (doubles, triples). pitch : écart de
+    hauteur et de vitesse permis.
     """
     rng = rng or np.random.default_rng()
     memory = memory or _memories.setdefault(name, Memory())
@@ -352,7 +358,7 @@ def recorded(
         return to_loudness(synth(sr, rng), sr, target)
     target += float(rng.uniform(-1.5, 1.5))
     first = memory.pick(samples, rng)
-    factor = float(rng.uniform(0.94, 1.06))  # à peine plus grave ou aigu
+    factor = float(rng.uniform(1 - pitch, 1 + pitch))  # à peine plus grave ou aigu
     parts = [to_loudness(_variant(first, sr, rng, factor), sr, target)]
     draw = rng.random()
     more = 2 if draw < TRIPLE_CHANCE else 1 if draw < TRIPLE_CHANCE + DOUBLE_CHANCE else 0
@@ -377,7 +383,54 @@ def fart(sr: int = 24000, rng: np.random.Generator | None = None, **options) -> 
     return recorded("fart", sr, rng, synth_fart, **options)
 
 
-GENERATORS = {"fart": fart}
+BURP_DOUBLE, BURP_TRIPLE = 0.10, 0.02
+BURP_GAP = (0.15, 0.6)  # secondes entre deux rots d'une série
+BURP_PITCH = 0.054  # avec la dérive de _varispeed (1,5 % de chaque côté) : ±7 % au plus
+BURP_SERIES_SECONDS = 1.5  # un rot plus long reste seul
+
+
+def _no_burp(sr: int, rng) -> np.ndarray:
+    """Aucun rot de synthèse n'est convaincant : sans enregistrement, un court silence."""
+    log.warning("Aucun enregistrement de rot utilisable.")
+    return np.zeros(int(0.1 * sr), np.float32)
+
+
+def burp(
+    sr: int = 24000, rng: np.random.Generator | None = None, *,
+    target: float = DEFAULT_LOUDNESS, extra: int = 2, memory: Memory | None = None,
+) -> np.ndarray:
+    """Un vrai rot, ou parfois deux ou trois de la même personne."""
+    rng = rng or np.random.default_rng()
+    memory = memory or _memories.setdefault("burp", Memory())
+    draw = rng.random()
+    count = min(1 + extra, 3 if draw < BURP_TRIPLE else 2 if draw < BURP_TRIPLE + BURP_DOUBLE else 1)
+    if count > 1:
+        people: dict[str, list[Sample]] = {}
+        for sample in (_load(p, sr) for p in sample_files("burp")):
+            if sample is not None and sample.seconds <= BURP_SERIES_SECONDS:
+                people.setdefault(sample.source, []).append(sample)
+        pool = [s for group in people.values() if len(group) >= count for s in group]
+        if pool:
+            return _burp_series(sr, rng, target, memory, pool, count)
+    return recorded("burp", sr, rng, _no_burp, target=target, extra=0, memory=memory, pitch=BURP_PITCH)
+
+
+def _burp_series(sr: int, rng, target: float, memory: Memory, pool: list[Sample], count: int) -> np.ndarray:
+    target += float(rng.uniform(-1.5, 1.5))
+    factor = float(rng.uniform(1 - BURP_PITCH, 1 + BURP_PITCH))
+    parts: list[np.ndarray] = []
+    for _ in range(count):
+        sample = memory.pick(pool, rng)
+        pool = [s for s in pool if s.source == sample.source and s.path != sample.path]
+        near = float(np.clip(factor * rng.uniform(0.98, 1.02), 1 - BURP_PITCH, 1 + BURP_PITCH))
+        if parts:
+            parts.append(np.zeros(int(rng.uniform(*BURP_GAP) * sr), np.float32))
+        parts.append(to_loudness(_variant(sample, sr, rng, near), sr, target))
+        target -= float(rng.uniform(0.5, 3.0))  # la suite est un peu moins forte
+    return np.concatenate(parts)
+
+
+GENERATORS = {"fart": fart, "burp": burp}
 
 
 def make_sound(name: str, sr: int = 24000, rng: np.random.Generator | None = None, **options) -> np.ndarray:

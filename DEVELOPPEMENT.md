@@ -28,6 +28,7 @@ config/              personnalisation de l'utilisateur (jamais dans git) :
   voices/            voix (un dossier par voix : extraits wav, cache, styles/ = extraits d'émotion,
                      originaux/ = extraits d'avant nettoyage)
   sounds/fart/       bruits de pet ajoutés (mp3, wav...), en plus de ceux fournis
+  sounds/burp/       rots ajoutés, de la même façon
 data/models/         modèles de voix téléchargés (se retéléchargent tout seuls)
 data/saumon-tts.log  journal
 saumon_tts/          code source
@@ -55,6 +56,11 @@ saumon_tts/          code source
 - `voxcpm` est installé avec `--no-deps` (`requirements-modele.txt`) : ses dépendances utiles sont dans `requirements.txt`.
 
 - **Fin des phrases** : VoxCPM2 s'arrête souvent au milieu de la dernière syllabe. `LateStop` retarde son signal de fin de 3 pas (0,48 s), puis `trim_tail` coupe au premier vrai silence. L'appli ajoute 0,25 s de silence après chaque message (`END_SECONDS`).
+
+## Rots
+
+- `burp()` s'appuie sur `recorded()`, comme les pets, avec ses propres réglages (`BURP_...`). Un rot double ou triple réunit des enregistrements de la même personne, reconnue au début du nom de fichier (`voix12-3_...`). Sans enregistrement utilisable, la phrase est lue sans bruitage : il n'y a pas de rot de synthèse.
+- **Ajouter un rot** : licence CC0 vérifiée et ligne dans `CREDITS.md` (un test le contrôle). Le bruit de fond doit être au moins 50 dB sous le rot (pondération A). On coupe, on filtre sous 60 Hz et on met des fondus courts, mais on ne débruite pas : si ça ne suffit pas, on écarte l'enregistrement.
 
 ## Nettoyage des extraits
 

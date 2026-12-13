@@ -225,6 +225,7 @@
  "TTS : {example}": "TTS: {example}",
  "Choisir la voix : {example}": "Elegir la voz: {example}",
  "Pet : {sound}": "Pedo: {sound}",
+ "Rot : {sound}": "Eructo: {sound}",
  "{normal} = voix normale": "{normal} = voz normal",
  "Exemple : {example}": "Ejemplo: {example}",
  "Modos : {command} coupe la lecture": "Mods: {command} corta la lectura",

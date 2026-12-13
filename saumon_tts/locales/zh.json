@@ -225,6 +225,7 @@
  "TTS : {example}": "TTS：{example}",
  "Choisir la voix : {example}": "选择声音：{example}",
  "Pet : {sound}": "放屁：{sound}",
+ "Rot : {sound}": "打嗝：{sound}",
  "{normal} = voix normale": "{normal} = 正常声音",
  "Exemple : {example}": "示例：{example}",
  "Modos : {command} coupe la lecture": "管理员：{command} 停止播放",
