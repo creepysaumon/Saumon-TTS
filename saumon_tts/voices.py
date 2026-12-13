@@ -14,6 +14,7 @@ import re
 import shutil
 import stat
 import sys
+import threading
 import time
 import unicodedata
 from dataclasses import asdict, dataclass, field, fields
@@ -24,6 +25,10 @@ from .i18n import tr
 from .paths import VOICES_DIR, retry, write_text_atomic
 
 log = logging.getLogger(__name__)
+
+# Windows refuse de remplacer un fichier en cours de lecture : les fils de l'appli (interface,
+# chats, synthèse) lisent et écrivent les meta.json chacun leur tour.
+_CARD_LOCK = threading.Lock()
 
 LANGUAGES = {
     "fr": "Français", "en": "Anglais", "es": "Espagnol", "de": "Allemand",
@@ -159,12 +164,15 @@ class Voice:
     def save(self) -> None:
         data = asdict(self)
         data.pop("folder")
-        write_text_atomic(self.folder / "meta.json", json.dumps(data, indent=2, ensure_ascii=False))
+        with _CARD_LOCK:
+            write_text_atomic(self.folder / "meta.json", json.dumps(data, indent=2, ensure_ascii=False))
 
 
 def _read_card(meta: Path) -> dict:
     """Contenu de meta.json. Lève OSError, ValueError ou TypeError s'il est inutilisable."""
-    data = json.loads(retry(lambda: meta.read_text(encoding="utf-8-sig"), 3))
+    with _CARD_LOCK:
+        text = retry(lambda: meta.read_text(encoding="utf-8-sig"), 3)
+    data = json.loads(text)
     if not isinstance(data, dict):
         raise TypeError("meta.json : objet attendu")
     samples, duration = data.get("samples", []), data.get("duration", 0.0)
