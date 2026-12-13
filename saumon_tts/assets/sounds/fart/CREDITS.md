@@ -20,7 +20,6 @@ fin (`_1`, `_2`...) : plusieurs pets tirés du même enregistrement.
 | freesound_645339.ogg | [Nasty fart](https://freesound.org/people/SamsterBirdies/sounds/645339/) | SamsterBirdies |
 | freesound_663636_1.ogg | [FART SOUND 50](https://freesound.org/people/frenkfurth/sounds/663636/) | frenkfurth |
 | freesound_663636_3.ogg | [FART SOUND 50](https://freesound.org/people/frenkfurth/sounds/663636/) | frenkfurth |
-| freesound_663636_4.ogg | [FART SOUND 50](https://freesound.org/people/frenkfurth/sounds/663636/) | frenkfurth |
 | freesound_732936_1.ogg | [Blubberfreak Fart 23](https://freesound.org/people/Blubberfreak/sounds/732936/) | Blubberfreak |
 | freesound_732936_2.ogg | [Blubberfreak Fart 23](https://freesound.org/people/Blubberfreak/sounds/732936/) | Blubberfreak |
 | freesound_756475.ogg | [Short Fart 3](https://freesound.org/people/BipolarBad/sounds/756475/) | BipolarBad |
