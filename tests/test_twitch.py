@@ -251,6 +251,85 @@ def test_stop(server, client_factory):
     assert c.statuses[-1] == "Déconnecté"
 
 
+def test_wait_is_reset_after_a_stable_connection(monkeypatch):
+    from types import SimpleNamespace
+
+    from saumon_tts import twitch_chat
+
+    now = [0.0]
+    monkeypatch.setattr(twitch_chat, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    backoff = twitch_chat.Backoff()
+    assert [backoff.next() for _ in range(8)] == [1, 2, 4, 8, 16, 32, 60, 60]
+    backoff.connected()
+    now[0] += 10  # coupé aussitôt : on continue d'espacer
+    assert backoff.next() == 60
+    backoff.connected()
+    now[0] += 3600
+    backoff.connected()  # nouvel état « connecté » sans coupure : la durée compte depuis le début
+    assert backoff.next() == 1
+
+
+@pytest.mark.parametrize("platform", ["twitch", "kick"])
+def test_run_waits_less_after_a_long_connection(monkeypatch, platform):
+    """Boucle complète : trois échecs, une connexion d'une heure, puis une coupure."""
+    from types import SimpleNamespace
+
+    from saumon_tts import twitch_chat
+    from saumon_tts.kick_chat import KickChatClient
+
+    now = [0.0]
+    monkeypatch.setattr(twitch_chat, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    client = (TwitchChatClient if platform == "twitch" else KickChatClient)("chan", lambda m: None)
+    waits, tries = [], []
+
+    def connect():
+        tries.append(1)
+        if len(tries) == 4:
+            client._status("Connecté", twitch_chat.CONNECTED)
+            now[0] += 3600
+        raise ConnectionError("coupé")
+
+    def wait(seconds):
+        waits.append(seconds)
+        if len(waits) == 5:
+            client._stop.set()
+
+    client._connect_and_listen = connect
+    client._stop.wait = wait
+    client._run()
+    assert waits == [1, 2, 4, 1, 2]
+
+
+def test_dead_connection_is_noticed(server, client_factory, monkeypatch):
+    """Plus rien n'arrive, sans coupure annoncée : on interroge Twitch, puis on se reconnecte."""
+    from saumon_tts import twitch_chat
+
+    monkeypatch.setattr(twitch_chat, "QUIET_SECONDS", 0.3)
+    monkeypatch.setattr(twitch_chat, "ANSWER_SECONDS", 0.3)
+    c = client_factory()
+    c.start()
+    server.expect("JOIN")
+    assert server.expect("PING") == "PING :saumon-tts"
+    assert server.expect("JOIN", timeout=8)
+    assert len(server.connections) == 2
+
+
+def test_quiet_chat_stays_connected(server, client_factory, monkeypatch):
+    from saumon_tts import twitch_chat
+
+    monkeypatch.setattr(twitch_chat, "QUIET_SECONDS", 0.2)
+    monkeypatch.setattr(twitch_chat, "ANSWER_SECONDS", 2)
+    c = client_factory()
+    c.start()
+    server.expect("JOIN")
+    for _ in range(3):
+        server.expect("PING")
+        server.send(":tmi.twitch.tv PONG tmi.twitch.tv :saumon-tts")
+    server.send(":a!a@a PRIVMSG #machaine :toujours là")
+    assert c.messages.get(timeout=5).text == "toujours là"
+    assert len(server.connections) == 1
+
+
 def test_empty_channel_refused():
     with pytest.raises(ValueError):
         TwitchChatClient("  #  ", lambda m: None).start()

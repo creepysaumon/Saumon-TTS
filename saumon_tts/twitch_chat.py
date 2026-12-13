@@ -17,6 +17,8 @@ log = logging.getLogger(__name__)
 
 HOST = "irc.chat.twitch.tv"
 PORT = 6697
+QUIET_SECONDS = 60   # rien reçu depuis : on demande à Twitch s'il est toujours là
+ANSWER_SECONDS = 15  # sans réponse au bout de ce délai : connexion morte
 
 _TAG_ESCAPES = {"\\:": ";", "\\s": " ", "\\\\": "\\", "\\r": "\r", "\\n": "\n"}
 
@@ -101,6 +103,30 @@ CONNECTED = "connected"         # le chat est lu
 WAITING = "waiting"             # pas en live / coupé : nouvel essai automatique bientôt
 
 
+class Backoff:
+    """Attente avant de se reconnecter : 1 s, puis le double à chaque échec, jusqu'à 60 s. Une
+    connexion qui a tenu STABLE secondes remet le compteur à zéro : après des heures de live, une
+    coupure ne fait plus attendre une minute à cause des coupures précédentes."""
+
+    STABLE, MAX = 60, 60.0
+
+    def __init__(self):
+        self.delay = 1.0
+        self._since: float | None = None  # connecté depuis
+
+    def connected(self) -> None:
+        if self._since is None:
+            self._since = time.monotonic()
+
+    def next(self) -> float:
+        """Connexion perdue ou refusée : durée de l'attente."""
+        if self._since is not None and time.monotonic() - self._since >= self.STABLE:
+            self.delay = 1.0
+        self._since = None
+        delay, self.delay = self.delay, min(self.delay * 2, self.MAX)
+        return delay
+
+
 class TwitchChatClient:
     """Thread qui reste connecté au chat et appelle on_message pour chaque message."""
 
@@ -122,10 +148,13 @@ class TwitchChatClient:
         self._stop = threading.Event()
         self._sock: socket.socket | None = None
         self._thread: threading.Thread | None = None
+        self._backoff = Backoff()
         self.state = DISCONNECTED
 
     def _status(self, text: str, state: str) -> None:
         self.state = state
+        if state == CONNECTED:
+            self._backoff.connected()
         self.on_status(text)
 
     def start(self) -> None:
@@ -157,21 +186,19 @@ class TwitchChatClient:
         self._sock.sendall((text + "\r\n").encode("utf-8"))
 
     def _run(self) -> None:
-        backoff = 1.0
         while not self._stop.is_set():
             try:
                 self._status(tr("Connexion à {channel}...", channel=f"#{self.channel}"), CONNECTING)
                 self._connect_and_listen()
-                backoff = 1.0
             except (OSError, ValueError) as exc:
                 if self._stop.is_set():
                     break
                 log.warning("Chat Twitch : %s", exc)
             if self._stop.is_set():
                 break
-            self._status(tr("Reconnexion dans {seconds} s...", seconds=f"{backoff:.0f}"), WAITING)
-            self._stop.wait(backoff)
-            backoff = min(backoff * 2, 60)
+            wait = self._backoff.next()
+            self._status(tr("Reconnexion dans {seconds} s...", seconds=f"{wait:.0f}"), WAITING)
+            self._stop.wait(wait)
 
     def _connect_and_listen(self) -> None:
         raw = socket.create_connection((self.host, self.port), timeout=10)
@@ -185,18 +212,35 @@ class TwitchChatClient:
             self._sock = ctx.wrap_socket(raw, server_hostname=self.host)
         else:
             self._sock = raw
-        self._sock.settimeout(360)  # Twitch envoie un PING environ toutes les 5 min
+        try:
+            self._listen()
+        finally:
+            self._sock.close()
+
+    def _listen(self) -> None:
+        self._sock.settimeout(QUIET_SECONDS)
         nick = f"justinfan{random.randint(10000, 99999)}"
         self._send("CAP REQ :twitch.tv/tags twitch.tv/commands")
         self._send("PASS SCHMOOPIIE")
         self._send(f"NICK {nick}")
         self._send(f"JOIN #{self.channel}")
 
-        buffer = ""
+        buffer, asked = "", False
         while not self._stop.is_set():
-            data = self._sock.recv(4096)
+            try:
+                data = self._sock.recv(4096)
+            except TimeoutError:  # chat calme, ou connexion morte (Wi-Fi coupé, PC sorti de veille...)
+                if asked:
+                    raise ConnectionError("Twitch ne répond plus") from None
+                asked = True
+                self._send("PING :saumon-tts")
+                self._sock.settimeout(ANSWER_SECONDS)
+                continue
             if not data:
                 raise ConnectionError("connexion fermée par Twitch")
+            if asked:
+                asked = False
+                self._sock.settimeout(QUIET_SECONDS)
             buffer += data.decode("utf-8", errors="replace")
             *lines, buffer = buffer.split("\r\n")
             for line in lines:

@@ -112,57 +112,74 @@ def test_load_is_noop_when_loaded(engine):
 
 
 # --------------------------------------------------------------------------- téléchargement
-def _fake_snapshot(calls, tmp_dir, fail=False, files=None):
-    def snapshot_download(repo, local_dir, token, allow_patterns):
-        calls.append({"repo": repo, "token": token, "local_dir": local_dir, "allow": allow_patterns})
-        if fail:
-            raise RuntimeError(f"401 {repo}")
-        for f in files if files is not None else allow_patterns:
-            (tmp_dir / f).write_text("x")
-        return str(tmp_dir)
-    return snapshot_download
-
-
-def test_download_never_sends_a_token(tmp_path, monkeypatch):
-    import huggingface_hub
+def test_expressive_model_download(tmp_path, monkeypatch):
+    """Version figée, tous les fichiers, puis plus rien à télécharger."""
+    from saumon_tts.expressive import REQUIRED_FILES
 
     calls = []
+
+    def fetch(url, dest, sha256, size=0):
+        calls.append(url)
+        dest.write_text("x")
+
     monkeypatch.setattr(engine_mod, "MODEL_DIR", tmp_path)
-    monkeypatch.setattr(huggingface_hub, "snapshot_download", _fake_snapshot(calls, tmp_path))
+    monkeypatch.setattr(engine_mod.download, "check_space", lambda folder, needed: None)
+    monkeypatch.setattr(engine_mod.download, "fetch", fetch)
     assert engine_mod.ensure_model_downloaded() == tmp_path
-    assert calls[0]["token"] is False
-    assert calls[0]["repo"] == "openbmb/VoxCPM2"
-    assert "model.safetensors" in calls[0]["allow"]
+    assert len(calls) == 7 and all((tmp_path / f).exists() for f in REQUIRED_FILES)
+    assert all(u.startswith("https://huggingface.co/openbmb/VoxCPM2/resolve/7936080b4116") for u in calls)
+    engine_mod.ensure_model_downloaded()
+    assert len(calls) == 7
 
 
 def test_download_fails(tmp_path, monkeypatch):
-    import huggingface_hub
+    def broken(*a, **k):
+        raise OSError("coupure")
 
     monkeypatch.setattr(engine_mod, "MODEL_DIR", tmp_path)
-    monkeypatch.setattr(huggingface_hub, "snapshot_download", _fake_snapshot([], tmp_path, fail=True))
+    monkeypatch.setattr(engine_mod.download, "check_space", lambda folder, needed: None)
+    monkeypatch.setattr(engine_mod.download, "_receive", broken)
     with pytest.raises(RuntimeError, match="impossible"):
         engine_mod.ensure_model_downloaded()
 
 
-def test_download_incomplete(tmp_path, monkeypatch):
-    import huggingface_hub
+def test_classic_model_comes_from_the_copy_if_the_first_site_fails(tmp_path, monkeypatch):
+    from saumon_tts import classic
 
-    monkeypatch.setattr(engine_mod, "MODEL_DIR", tmp_path)
-    monkeypatch.setattr(huggingface_hub, "snapshot_download", _fake_snapshot([], tmp_path, files=["config.json"]))
-    with pytest.raises(RuntimeError, match="manquants"):
-        engine_mod.ensure_model_downloaded()
+    urls = []
+
+    def fetch(url, dest, sha256, size=0):
+        urls.append(url)
+        if "/coqui/" in url:
+            raise classic.download.DownloadError("404 coqui")
+        dest.write_text("x")
+
+    monkeypatch.setattr(classic, "MODEL_DIR", tmp_path)
+    monkeypatch.setattr(classic.download, "check_space", lambda folder, needed: None)
+    monkeypatch.setattr(classic.download, "fetch", fetch)
+    assert classic.ensure_model_downloaded() == tmp_path and (tmp_path / "model.pth").exists()
+    assert "/coqui/" in urls[0] and "/tts-hub/" in urls[-1]
 
 
-def test_download_skipped_when_present(tmp_path, monkeypatch):
-    import huggingface_hub
+def test_light_engine_is_reinstalled_if_files_vanished(engine, light_voice, fake_light, monkeypatch):
+    """Antivirus qui efface llama-server pendant que l'appli tourne."""
+    from saumon_tts import light
 
-    from saumon_tts.expressive import REQUIRED_FILES
+    state = {"installs": 0}
 
-    for f in REQUIRED_FILES:
-        (tmp_path / f).write_text("x")
-    monkeypatch.setattr(engine_mod, "MODEL_DIR", tmp_path)
-    monkeypatch.setattr(huggingface_hub, "snapshot_download", lambda *a, **k: pytest.fail("téléchargé"))
-    assert engine_mod.ensure_model_downloaded() == tmp_path
+    def install():
+        state["installs"] += 1
+        return "llama-server"
+
+    def speak(text, lang, ref, real=fake_light.speak):
+        if state["installs"] < 2:
+            raise light.LightError("llama-server : fichier introuvable")
+        return real(text, lang, ref)
+
+    monkeypatch.setattr(light, "installed", lambda: False)
+    monkeypatch.setattr(light, "ensure_runtime_downloaded", install)
+    monkeypatch.setattr(fake_light, "speak", speak)
+    assert engine.synthesize("Bonjour", light_voice).size and state["installs"] == 2
 
 
 # --------------------------------------------------------------------------- repli GPU -> processeur
@@ -201,10 +218,152 @@ def test_error_on_cpu_is_raised(engine, fake_model, voice):
 
 def test_error_on_both_gpu_and_cpu_is_raised(engine, fake_model, voice):
     _on_gpu(engine, fake_model)
-    fake_model.fail_on = "boum"
-    with pytest.raises(RuntimeError):
+
+    def fail(*a, **k):
+        raise RuntimeError("CUDA error: device-side assert triggered" if fake_model.device == "xpu" else "échec simulé")
+
+    fake_model.generate = fail
+    with pytest.raises(RuntimeError, match="échec simulé"):
         engine.synthesize("boum", voice)
     assert engine.device == "cpu"
+
+
+@pytest.mark.parametrize("error", [
+    FileNotFoundError("D:/cuda/extrait.wav"), ConnectionError("getaddrinfo failed"), ValueError("texte vide"),
+    engine_mod.accel.DownloadError("modèle : CUDA"),
+])
+def test_other_errors_stay_on_the_card(engine, fake_model, voice, error):
+    """Fichier absent, internet coupé... : la carte n'y est pour rien."""
+    changes = _on_gpu(engine, fake_model)
+    real = fake_model.generate
+
+    def fail(*a, **k):
+        raise error
+
+    fake_model.generate = fail
+    for _ in range(3):
+        with pytest.raises(type(error)):
+            engine.synthesize("Bonjour", voice)
+    fake_model.generate = real
+    assert engine.synthesize("Bonjour", voice).size
+    assert engine.device == fake_model.device == "xpu" and changes == []
+
+
+def test_unknown_error_falls_back_only_the_second_time(engine, fake_model, voice):
+    """Pilotes AMD ou Intel au message inconnu : pas de moteur bloqué pour autant."""
+    _on_gpu(engine, fake_model)
+    real = fake_model.generate
+
+    def generate(*a, **k):
+        if fake_model.device == "xpu":
+            raise RuntimeError("internal failure 0x1f")
+        return real(*a, **k)
+
+    fake_model.generate = generate
+    with pytest.raises(RuntimeError):
+        engine.synthesize("Un", voice)
+    assert engine.device == "xpu"
+    assert engine.synthesize("Deux", voice).size and engine.device == "cpu"
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    """Horloge qu'on avance à la main."""
+    from types import SimpleNamespace
+
+    now = SimpleNamespace(t=1000.0)
+    monkeypatch.setattr(engine_mod.accel, "time", SimpleNamespace(monotonic=lambda: now.t))
+    return now
+
+
+@pytest.fixture
+def reload_on(engine, fake_model, monkeypatch):
+    """_load_expressive recharge le faux modèle sur le périphérique en cours."""
+    loads = []
+
+    def load():
+        if engine._model is None:
+            loads.append(engine.device)
+            engine._model = fake_model.to(engine.device)
+        return engine._model
+
+    monkeypatch.setattr(engine, "_load_expressive", load)
+    return loads
+
+
+def test_card_is_tried_again_later(engine, fake_model, voice, clock, reload_on, monkeypatch):
+    changes = _on_gpu(engine, fake_model)
+    real, broken = fake_model.generate, [True]
+
+    def generate(*a, **k):
+        if fake_model.device == "xpu" and broken[0]:
+            raise RuntimeError("XPU out of memory")
+        return real(*a, **k)
+
+    fake_model.generate = generate
+    free = [8.0]
+    monkeypatch.setattr(engine_mod.accel, "free_memory", lambda torch, device: free[0])
+    engine.synthesize("Un", voice)
+    assert engine.device == "cpu"
+    clock.t += 119
+    engine.synthesize("Deux", voice)
+    assert engine.device == "cpu" and reload_on == []
+    clock.t += 2  # toujours en panne : un essai, puis deux fois plus d'attente
+    assert engine.synthesize("Trois", voice).size
+    assert engine.device == "cpu" and reload_on == ["xpu"]
+    clock.t += 200
+    engine.synthesize("Quatre", voice)
+    assert reload_on == ["xpu"]
+    broken[0], free[0] = False, 1.0
+    clock.t += 50  # un jeu occupe la carte : rien n'est rechargé
+    engine.synthesize("Cinq", voice)
+    assert engine.device == "cpu" and reload_on == ["xpu"]
+    free[0] = 8.0
+    clock.t += 121
+    engine.synthesize("Six", voice)
+    assert engine.device == fake_model.device == "xpu" and reload_on == ["xpu", "xpu"]
+    assert engine._card_retry.delay == 120 and len(changes) == 4
+
+
+def test_missing_operation_is_not_tried_again(engine, fake_model, voice, clock, reload_on):
+    _on_gpu(engine, fake_model)
+    fake_model.broken_devices = {"xpu"}
+    engine.synthesize("Un", voice)
+    clock.t += 1e6
+    engine.synthesize("Deux", voice)
+    assert engine.device == "cpu" and reload_on == []
+
+
+def test_model_lost_with_the_driver_is_reloaded(engine, fake_model, voice, reload_on):
+    """Pilote redémarré : le modèle ne peut même plus quitter la carte."""
+    _on_gpu(engine, fake_model)
+    real_to, real = fake_model.to, fake_model.generate
+    lost = [True]
+
+    def to(device):
+        if lost.pop() if lost else False:
+            raise RuntimeError("CUDA error: unknown error")
+        return real_to(device)
+
+    def generate(*a, **k):
+        if fake_model.device == "xpu":
+            raise RuntimeError("CUDA error: unknown error")
+        return real(*a, **k)
+
+    fake_model.to, fake_model.generate = to, generate
+    assert engine.synthesize("Bonjour", voice).size
+    assert reload_on == ["cpu"]
+
+
+def test_classic_comes_back_to_the_card(engine, fake_classic, classic_voice, clock, monkeypatch):
+    from saumon_tts import classic
+
+    monkeypatch.setattr(classic, "ensure_model_downloaded", lambda: "dir")
+    monkeypatch.setattr(classic, "ClassicModel", lambda d, dev: fake_classic.to(dev))
+    monkeypatch.setattr(engine_mod.accel, "free_memory", lambda torch, device: None)
+    engine.device, engine._card = "cpu", "xpu"
+    engine.synthesize("Bonjour", classic_voice)
+    assert fake_classic.device == "xpu" and engine._card is None
 
 
 # --------------------------------------------------------------------------- émotions
@@ -584,7 +743,8 @@ def test_light_engine_never_evicts_a_busy_one(small_gpu, fake_model, monkeypatch
     """Voix légères et expressives qui alternent : pas de rechargement de 5 Go à chaque message."""
     created = []
     monkeypatch.setattr(engine_mod.light, "LightModel",
-                        lambda s, d, cpu: created.append(cpu) or type("L", (), {"cpu": cpu})())
+                        lambda s, d, cpu: created.append(cpu) or type(
+                            "L", (), {"cpu": cpu, "retry": engine_mod.accel.CardRetry()})())
     eng = small_gpu(7.0)
     eng._model = fake_model
     eng._last_used["expressif"] = engine_mod.time.monotonic()
@@ -596,6 +756,27 @@ def test_light_engine_never_evicts_a_busy_one(small_gpu, fake_model, monkeypatch
     assert created == [True, False] and eng._model is None
 
 
+def test_light_engine_returns_when_the_card_is_free(small_gpu, fake_light, light_voice, clock, fake_model):
+    eng = small_gpu(7.0)
+    eng._model, fake_light.cpu = fake_model, True  # carte pleine au démarrage
+    eng._last_used["expressif"] = engine_mod.time.monotonic()
+    eng._light = fake_light
+    fake_light.retry.postpone()
+    eng.synthesize("Un", light_voice)
+    assert fake_light.cpu
+    clock.t += 121
+    eng.synthesize("Deux", light_voice)
+    assert fake_light.cpu  # toujours pleine
+    eng._model = None
+    clock.t += 121
+    eng.synthesize("Trois", light_voice)
+    assert not fake_light.cpu
+    fake_light.cpu, eng.requested_device = True, "cpu"  # processeur choisi dans les réglages
+    clock.t += 1e6
+    eng.synthesize("Quatre", light_voice)
+    assert fake_light.cpu
+
+
 @pytest.mark.parametrize("device", ["cpu", "mps"])
 def test_nothing_unloaded_when_free_memory_is_unknown(engine, fake_model, fake_classic, device):
     engine.device = device
@@ -605,9 +786,41 @@ def test_nothing_unloaded_when_free_memory_is_unknown(engine, fake_model, fake_c
 
 def test_unused_engines_are_released(engine, fake_model, fake_light):
     engine._light = fake_light
-    engine.release_unused({"expressif"})
+    engine.release_unused(lambda: {"expressif"})
     assert engine._model is fake_model and engine._classic is None
     assert engine._light is None and fake_light.closed
+
+
+def test_release_waits_for_the_engine_then_checks_again(engine, fake_classic):
+    """Une voix repasse au classique pendant qu'une phrase occupe le moteur : il n'est pas déchargé."""
+    import threading
+
+    used = {"expressif"}
+    with engine.lock:
+        thread = threading.Thread(target=engine.release_unused, args=(lambda: used,))
+        thread.start()
+        used.add("classique")
+    thread.join(5)
+    assert engine._classic is fake_classic
+
+
+@pytest.mark.parametrize("first, second", [("expressif", "classique"), ("classique", "expressif")])
+def test_big_engines_take_turns_on_a_small_card(small_gpu, voice, classic_voice, fake_model, fake_classic,
+                                                tmp_path, monkeypatch, first, second):
+    """Carte de 8 Go : jamais les deux gros moteurs à la fois, et chaque voix est lue."""
+    from saumon_tts import classic, expressive
+
+    monkeypatch.setattr(classic, "ensure_model_downloaded", lambda: "dir")
+    monkeypatch.setattr(classic, "ClassicModel", lambda d, dev: fake_classic)
+    monkeypatch.setattr(engine_mod, "ensure_model_downloaded", lambda: tmp_path)
+    monkeypatch.setattr(expressive, "ExpressiveModel", lambda d, dev: fake_model)
+    monkeypatch.setattr(engine_mod, "OLD_MODEL_DIR", tmp_path / "absent")
+    eng = small_gpu(8)
+    eng.device = "cpu"  # les faux latents ne quittent pas le processeur ; seule la mémoire est simulée
+    voices = {"expressif": voice, "classique": classic_voice}
+    for name in (first, second, first):
+        assert eng.synthesize("Bonjour", voices[name]).size
+        assert eng.is_loaded(name) and not eng.is_loaded({"expressif": "classique", "classique": "expressif"}[name])
 
 
 # --------------------------------------------------------------------------- fin des phrases
@@ -696,3 +909,64 @@ def test_trapped_cache_runs_no_code_and_is_rebuilt(engine, voice, classic_voice,
     assert not temoin.exists()
     assert len(fake_model.analyze_calls) + len(fake_classic.latent_calls) == 1  # voix réanalysée
     assert torch.load(path, weights_only=True)["samples"] == v.samples          # cache sain, relu ensuite
+
+
+# --------------------------------------------------------------------------- durée du moteur classique
+@pytest.fixture
+def classic_takes():
+    """Vrai ClassicModel sur un faux XTTS : chaque essai rend le son suivant, coupé à la limite."""
+    from types import SimpleNamespace
+
+    from saumon_tts.classic import CODES_PER_SECOND, SR, ClassicModel
+
+    def make(*seconds):
+        left, limits = list(seconds), []
+
+        def inference(text, *a, **k):
+            limits.append(model.xtts.gpt.max_gen_mel_tokens / CODES_PER_SECOND)
+            s = left.pop(0)
+            t = np.arange(int(SR * min(abs(s), limits[-1]))) / SR
+            return {"wav": (0.3 * np.sin(1400 * t) * (s > 0)).astype(np.float32)}
+
+        model = ClassicModel.__new__(ClassicModel)
+        model.xtts = SimpleNamespace(gpt=SimpleNamespace(max_gen_mel_tokens=533), inference=inference)
+        return model, limits
+
+    return make
+
+
+def speak_seconds(model, text="Salut à tous"):
+    from saumon_tts.classic import SR
+
+    return model.speak(text, "fr", None, None).size / SR
+
+
+def test_classic_endless_sentence_is_asked_again_once(classic_takes):
+    model, limits = classic_takes(24, 1.2)
+    assert speak_seconds(model) == pytest.approx(1.2, abs=0.01)
+    assert len(limits) == 2 and limits[0] == pytest.approx(8.2, abs=0.1)  # et non 25 s
+    assert model.xtts.gpt.max_gen_mel_tokens == 533
+    model, limits = classic_takes(24, 24)
+    assert speak_seconds(model) < 8.3 and len(limits) == 2
+
+
+def test_classic_mute_sentence_is_asked_again(classic_takes):
+    assert speak_seconds(classic_takes(-2, 1.5)[0]) == pytest.approx(1.5, abs=0.01)
+    assert speak_seconds(classic_takes(-2, -2)[0]) == 0
+
+
+@pytest.mark.parametrize("text, seconds", [
+    ("Salut tout le monde, bienvenue sur le stream.", 12.0),  # 3,7 caractères par seconde
+    ("06 12 34 56 78", 10.0), ("你好大家好欢迎来到直播间", 8.0), ("Oui.", 5.0),
+    ("mot " * 55, 24.0),
+])
+def test_classic_slow_voice_is_not_cut(classic_takes, text, seconds):
+    model, limits = classic_takes(seconds)
+    assert speak_seconds(model, text) == pytest.approx(seconds, abs=0.01) and len(limits) == 1
+
+
+def test_classic_limit_restored_after_an_error(classic_takes):
+    model, _ = classic_takes()
+    with pytest.raises(IndexError):
+        model.speak("Salut", "fr", None, None)
+    assert model.xtts.gpt.max_gen_mel_tokens == 533

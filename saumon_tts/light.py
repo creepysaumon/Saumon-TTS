@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import atexit
 import base64
-import hashlib
 import io
 import json
 import logging
@@ -21,7 +20,6 @@ import platform
 import re
 import secrets
 import socket
-import ssl
 import subprocess
 import sys
 import tarfile
@@ -33,8 +31,12 @@ from pathlib import Path
 
 import numpy as np
 
+from .accel import CardRetry
+from .download import DownloadError, fetch
+from .errors import explain
 from .i18n import tr
-from .paths import DATA_DIR, MODELS_DIR
+from .paths import DATA_DIR, MODELS_DIR, retry
+from .voices import remove_tree
 
 log = logging.getLogger(__name__)
 
@@ -47,6 +49,7 @@ CONTEXT = 2048      # une phrase de 250 caractères et son garde-fou en demanden
 UBATCH = 64         # tampon de calcul : 77 Mo au lieu de 617 avec la valeur du serveur (512)
 MAX_THREADS = 8     # au-delà, pas plus rapide : autant laisser le processeur au jeu
 START_TIMEOUT = 120
+RETRY_TIMEOUT = 30  # nouvel essai de la carte, pendant que des messages attendent
 SPEAK_TIMEOUT = 300
 # Tirage plus sage que celui du serveur (0.8 / 40 / 0.95) : la voix s'envole moins dans les aigus.
 SAMPLING = {"temperature": 0.6, "top_k": 30, "top_p": 0.85, "repeat_penalty": 1.05}
@@ -62,7 +65,11 @@ MODEL_FILES = {
     CODEC_FILE: "202c1fbf3a0f00b7586ca45b8328d696cc6cd980c3798979eaa4fefe8efd8320",
 }
 
+MODEL_SIZES = {MODEL_FILE: 646211264, CODEC_FILE: 401129632}
+
 RUNTIME_VERSION = "b13171"
+RUNTIME_LIST = "fichiers.json"  # fichiers utiles et leur taille, écrit à l'installation
+_installed_at = float("-inf")
 RUNTIME_URL = f"https://github.com/ggml-org/llama.cpp/releases/download/{RUNTIME_VERSION}/"
 # (système, processeur) -> (archive officielle, empreinte SHA-256)
 RUNTIMES = {
@@ -97,6 +104,10 @@ class LightError(RuntimeError):
     """Panne du moteur léger, processeur compris : les autres moteurs ne sont pas concernés."""
 
 
+class NotTheCard(LightError):
+    """Panne où la carte graphique n'est pour rien : programme introuvable ou bloqué, demande refusée."""
+
+
 def light_language(code: str | None) -> str:
     """Code de langue du modèle ; une langue qu'il ne parle pas passe en anglais."""
     code = (code or "fr").lower().split("-")[0]
@@ -110,27 +121,7 @@ def clean_text(text: str) -> str:
 
 # --------------------------------------------------------------------------- téléchargements
 def _download(url: str, dest: Path, sha256: str) -> None:
-    """Télécharge un fichier et n'en garde rien si son empreinte n'est pas la bonne."""
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    part = dest.with_name(dest.name + ".part")
-    digest = hashlib.sha256()
-    try:
-        try:
-            import certifi
-
-            context = ssl.create_default_context(cafile=certifi.where())
-        except ImportError:
-            context = ssl.create_default_context()
-        with urllib.request.urlopen(url, timeout=60, context=context) as src, open(part, "wb") as dst:
-            while block := src.read(1 << 20):
-                digest.update(block)
-                dst.write(block)
-        if digest.hexdigest() != sha256:
-            raise ValueError("fichier incomplet ou modifié")
-        part.replace(dest)
-    except Exception as exc:
-        part.unlink(missing_ok=True)
-        raise RuntimeError(tr("Téléchargement du modèle impossible.") + f"\n{dest.name} : {exc}") from exc
+    fetch(url, dest, sha256, MODEL_SIZES.get(dest.name, 0))
 
 
 def _server_name() -> str:
@@ -141,12 +132,59 @@ def _find_server(folder: Path) -> Path | None:
     return next(iter(sorted(folder.rglob(_server_name()))), None) if folder.is_dir() else None
 
 
+def _useful(name: str) -> bool:
+    """Fichier nécessaire au serveur. L'archive contient aussi des outils que l'appli ne lance jamais :
+    si un antivirus en retire un, rien à réparer."""
+    if name == _server_name():
+        return True
+    library = re.search(r"\.(dll|dylib|so)\b", name)
+    return bool(library) and "rpc" not in name and ("-impl" not in name or "llama-server" in name)
+
+
+def _runtime_files(folder: Path) -> dict[str, int]:
+    return {p.relative_to(folder).as_posix(): p.stat().st_size
+            for p in folder.rglob("*") if p.is_file() and _useful(p.name)}
+
+
+def _runtime(folder: Path) -> Path | None:
+    """Le serveur, si rien ne manque depuis son installation (antivirus, copie interrompue...)."""
+    server = _find_server(folder)
+    if server is None:
+        return None
+    try:
+        expected = json.loads((folder / RUNTIME_LIST).read_text(encoding="utf-8"))
+    except (OSError, ValueError):  # installé par une version précédente
+        return server if sys.platform != "win32" or len(_runtime_files(folder)) >= 10 else None
+    now = _runtime_files(folder)
+    return server if all(now.get(name) == size for name, size in expected.items()) else None
+
+
+def installed() -> bool:
+    """Programme et modèle présents et complets."""
+    return (_runtime(MODEL_DIR / f"llama-{RUNTIME_VERSION}") is not None
+            and all(_model_ok(MODEL_DIR / name) for name in MODEL_FILES))
+
+
+def _model_ok(path: Path) -> bool:
+    return path.is_file() and path.stat().st_size == MODEL_SIZES[path.name]
+
+
+def _blocked(folder: Path) -> DownloadError:
+    return DownloadError(tr(
+        "Un fichier du moteur léger disparaît dès qu'il est installé : ton antivirus le bloque sans doute. "
+        "Ajoute ce dossier à ses exclusions, puis réessaie : {path}", path=folder))
+
+
 def ensure_runtime_downloaded() -> Path:
-    """Le programme llama-server (~40 Mo), pris sur la page officielle de llama.cpp."""
+    """Le programme llama-server (~40 Mo), pris sur la page officielle de llama.cpp. Réinstallé s'il
+    en manque un morceau."""
+    global _installed_at
     folder = MODEL_DIR / f"llama-{RUNTIME_VERSION}"
-    found = _find_server(folder)
+    found = _runtime(folder)
     if found:
         return found
+    if time.monotonic() - _installed_at < 600:  # ne pas le retélécharger à chaque message
+        raise _blocked(folder)
     machine = "arm64" if platform.machine().lower() in ("arm64", "aarch64") else "x64"
     if (sys.platform, machine) not in RUNTIMES:
         raise RuntimeError(f"llama.cpp : {sys.platform} {machine} ?")
@@ -155,24 +193,35 @@ def ensure_runtime_downloaded() -> Path:
     log.info("Téléchargement de llama.cpp %s...", RUNTIME_VERSION)
     _download(RUNTIME_URL + name, archive, sha256)
     tmp = folder.with_name(folder.name + ".tmp")
-    if name.endswith(".zip"):
-        with zipfile.ZipFile(archive) as z:
-            z.extractall(tmp)
-    else:
-        with tarfile.open(archive) as t:
-            t.extractall(tmp, filter="data")
-    tmp.replace(folder)  # en dernier : un dossier présent est un dossier complet
+    remove_tree(tmp)
+    try:
+        if name.endswith(".zip"):
+            with zipfile.ZipFile(archive) as z:
+                z.extractall(tmp)
+                expected = {i.filename: i.file_size for i in z.infolist() if _useful(Path(i.filename).name)}
+        else:
+            with tarfile.open(archive) as t:
+                t.extractall(tmp, filter="data")
+                expected = {m.name.removeprefix("./"): m.size for m in t if m.isfile() and _useful(Path(m.name).name)}
+        (tmp / RUNTIME_LIST).write_text(json.dumps(expected), encoding="utf-8")
+        remove_tree(folder)
+        retry(lambda: tmp.replace(folder))  # en dernier : un dossier présent est un dossier complet
+    except OSError as exc:
+        if getattr(exc, "winerror", None) in (225, 226):  # « le fichier contient un virus »
+            raise _blocked(folder) from exc
+        raise DownloadError(f"llama.cpp : {explain(exc)}") from exc
+    _installed_at = time.monotonic()
     archive.unlink(missing_ok=True)
-    found = _find_server(folder)
+    found = _runtime(folder)
     if found is None:
-        raise RuntimeError(f"{_server_name()} absent de {name}")
+        raise _blocked(folder)
     return found
 
 
 def ensure_model_downloaded() -> Path:
     """Télécharge le modèle (~1 Go) dans data/models/qwen3tts s'il n'y est pas déjà."""
     for name, sha256 in MODEL_FILES.items():
-        if not (MODEL_DIR / name).exists():
+        if not _model_ok(MODEL_DIR / name):
             log.info("Téléchargement du moteur léger : %s...", name)
             _download(MODEL_URL + name, MODEL_DIR / name, sha256)
     for name in OLD_MODEL_FILES:
@@ -273,6 +322,27 @@ def cut_gaps(wav: np.ndarray) -> np.ndarray:
     return wav[: near.size * hop][np.repeat(near, hop)]
 
 
+def longest(text: str) -> float:
+    """Durée (s) qu'une phrase ne dépasse jamais, même dite lentement : 5 s + 4 fois le débit normal."""
+    return 5 + len(text) * 4 / 15
+
+
+def good_take(ask, limit: float, tidy=lambda wav: wav) -> np.ndarray:
+    """Un modèle rate parfois une phrase (muette, ou sans fin) : on la redemande une seule fois.
+
+    ask() -> son, arrêté au plus tard à `limit` secondes ; tidy : retouche d'une phrase réussie."""
+    first = ask()
+    if not (problem := take_problem(first, limit)):
+        return tidy(first)
+    log.info("Phrase %s, nouvel essai.", problem)
+    second = ask()
+    if not take_problem(second, limit):
+        return tidy(second)
+    # Deux essais ratés : le plus court des deux qui parlent, sans ses longs blancs.
+    takes = [trim_silence(cut_gaps(w)) for w in (second, first) if not is_mute(w)]
+    return min(takes, key=len, default=second[:0])
+
+
 def trim_silence(wav: np.ndarray) -> np.ndarray:
     """Retire le silence avant et après la voix, avec une marge pour ne couper aucun son.
 
@@ -302,11 +372,25 @@ class LightModel:
 
     def __init__(self, server: Path, model_dir: Path, cpu: bool = False):
         self.server, self.model_dir, self.cpu = Path(server), Path(model_dir), cpu
+        self.retry = CardRetry()  # quand réessayer la carte, une fois sur le processeur
         self._process: subprocess.Popen | None = None
         self._job = None
         atexit.register(self.close)
         try:
             self._start()
+        except NotTheCard:
+            raise
+        except Exception as exc:
+            self._use_cpu(exc)
+
+    def try_card(self) -> None:
+        """Après une panne ou une carte pleine : redémarre sur la carte (processeur si elle échoue)."""
+        self.cpu = False
+        try:
+            self._start(RETRY_TIMEOUT)
+            log.info("Moteur léger : de retour sur la carte graphique.")
+        except NotTheCard:
+            raise
         except Exception as exc:
             self._use_cpu(exc)
 
@@ -321,7 +405,7 @@ class LightModel:
         # tourne sur le processeur. Pas sur Mac, où la carte et le processeur partagent leur mémoire.
         return cmd if sys.platform == "darwin" else cmd + ["--no-mmproj-offload"]
 
-    def _start(self) -> None:
+    def _start(self, timeout: float = START_TIMEOUT) -> None:
         self.close()
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
@@ -329,12 +413,15 @@ class LightModel:
         self._key = secrets.token_hex(16)  # seule l'appli peut parler au serveur
         self._url = f"http://127.0.0.1:{port}"
         flags = {"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {}
-        with open(DATA_DIR / "moteur-leger.log", "wb") as out:
-            self._process = subprocess.Popen(
-                self.command(port), stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
-                cwd=str(self.server.parent), env={**os.environ, **SERVER_ENV, "LLAMA_API_KEY": self._key}, **flags)
+        try:
+            with open(DATA_DIR / "moteur-leger.log", "wb") as out:
+                self._process = subprocess.Popen(
+                    self.command(port), stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
+                    cwd=str(self.server.parent), env={**os.environ, **SERVER_ENV, "LLAMA_API_KEY": self._key}, **flags)
+        except OSError as exc:  # effacé ou bloqué, souvent par un antivirus
+            raise NotTheCard(f"{self.server.name} : {exc}") from exc
         self._job = _die_with_us(self._process)
-        end = time.monotonic() + START_TIMEOUT
+        end = time.monotonic() + timeout
         while time.monotonic() < end:
             if self._process.poll() is not None:
                 raise LightError(f"llama-server : code {self._process.returncode}, voir data/moteur-leger.log")
@@ -351,6 +438,7 @@ class LightModel:
             raise LightError(str(exc)) from exc
         log.warning("Moteur léger : échec sur la carte graphique (%s), passage sur le processeur.", exc)
         self.cpu = True
+        self.retry.failed()
         try:
             self._start()
         except Exception as again:
@@ -374,7 +462,8 @@ class LightModel:
             with urllib.request.urlopen(request, timeout=SPEAK_TIMEOUT) as answer:
                 return np.frombuffer(answer.read(), dtype="<f4").astype(np.float32)
         except urllib.error.HTTPError as exc:
-            raise LightError(f"{exc} {exc.read()[:300].decode('utf-8', 'replace')}") from exc
+            kind = NotTheCard if exc.code < 500 else LightError
+            raise kind(f"{exc} {exc.read()[:300].decode('utf-8', 'replace')}") from exc
 
     def speak(self, text: str, language: str | None, ref: bytes) -> np.ndarray:
         """Une phrase -> signal float32 à 24 kHz, avec la voix de l'extrait `ref` (wav)."""
@@ -383,12 +472,16 @@ class LightModel:
             return np.zeros(0, dtype=np.float32)
         body = {"input": text, "lang": light_language(language), "response_format": "pcm", **SAMPLING,
                 "speaker_ref_b64": base64.b64encode(ref).decode(),
-                # Garde-fou : 5 s + 4 fois le débit normal, si le modèle ne s'arrête pas tout seul.
-                "n_predict": int(FRAMES_PER_SECOND * (5 + len(text) * 4 / 15))}
+                "n_predict": int(FRAMES_PER_SECOND * longest(text))}  # si le modèle ne s'arrête pas tout seul
         try:
             if self._process is None or self._process.poll() is not None:
                 self._start()  # le serveur s'est arrêté entre deux messages
-            return self._good_take(body)
+            wav = self._good_take(body)
+            if not self.cpu:
+                self.retry.worked()
+            return wav
+        except NotTheCard:
+            raise
         except Exception as exc:
             self._use_cpu(exc)
             try:
@@ -397,15 +490,4 @@ class LightModel:
                 raise LightError(str(again)) from again
 
     def _good_take(self, body: dict) -> np.ndarray:
-        """Le modèle rate parfois une phrase (muette, ou sans fin) : on la redemande une seule fois."""
-        limit = body["n_predict"] / FRAMES_PER_SECOND
-        first = self._request(body)
-        if not (problem := take_problem(first, limit)):
-            return trim_silence(first)
-        log.info("Moteur léger : phrase %s, nouvel essai.", problem)
-        second = self._request(body)
-        if not take_problem(second, limit):
-            return trim_silence(second)
-        # Deux essais ratés : le plus court des deux qui parlent, sans ses longs blancs.
-        takes = [trim_silence(cut_gaps(w)) for w in (second, first) if not is_mute(w)]
-        return min(takes, key=len, default=second[:0])
+        return good_take(lambda: self._request(body), body["n_predict"] / FRAMES_PER_SECOND, trim_silence)

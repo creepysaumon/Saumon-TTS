@@ -49,6 +49,17 @@ class FakeSoundDevice(types.ModuleType):
         self.played_event = threading.Event()
         self.overlaps = 0  # lectures lancées alors qu'une autre jouait encore
 
+        self.outputs = ["Haut-parleurs", "Câble virtuel"]  # vues par PortAudio
+        self.plugged: list[str] | None = None  # vraiment branchées : vues après une relecture
+        self.restarts = 0
+
+    def _terminate(self):
+        self.restarts += 1
+        self.outputs = self.plugged or self.outputs
+
+    def _initialize(self):
+        pass
+
     def play(self, audio, samplerate, device=None):
         if self._stream.active:
             self.overlaps += 1
@@ -69,8 +80,7 @@ class FakeSoundDevice(types.ModuleType):
     def query_devices(self):
         return [
             {"name": "Micro", "max_output_channels": 0, "hostapi": 0},
-            {"name": "Haut-parleurs", "max_output_channels": 2, "hostapi": 0},
-            {"name": "Câble virtuel", "max_output_channels": 2, "hostapi": 0},
+            *({"name": n, "max_output_channels": 2, "hostapi": 0} for n in self.outputs),
         ]
 
     def wait_played(self, n: int, timeout: float = 10.0) -> bool:
@@ -165,8 +175,14 @@ class FakeLight:
     """Imite light.LightModel (Qwen3-TTS dans llama-server)."""
 
     def __init__(self):
+        from saumon_tts.accel import CardRetry
+
         self.calls: list[dict] = []
         self.cpu = self.closed = False
+        self.retry = CardRetry()
+
+    def try_card(self):
+        self.cpu = False
 
     def speak(self, text, language, ref):
         self.calls.append({"text": text, "language": language, "ref": ref})
@@ -184,6 +200,7 @@ def fake_light(monkeypatch):
     fake = FakeLight()
     monkeypatch.setattr(light, "ensure_runtime_downloaded", lambda: Path("llama-server"))
     monkeypatch.setattr(light, "ensure_model_downloaded", lambda: Path("modele"))
+    monkeypatch.setattr(light, "installed", lambda: True)
     fake.real = light.LightModel
     monkeypatch.setattr(light, "LightModel", lambda *a, **k: fake)
     return fake
