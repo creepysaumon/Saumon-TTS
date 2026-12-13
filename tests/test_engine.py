@@ -612,3 +612,29 @@ def test_end_of_sentence_is_kept(engine, fake_model, fake_classic, voice, classi
         tail = int(SAMPLE_RATE * 0.25)
         assert np.abs(audio[-tail:]).max() < 1e-4
         assert np.abs(audio[:-tail]).max() > 0.5
+
+
+# --------------------------------------------------------------------------- caches reçus d'ailleurs
+class _Piege:
+    """Objet qui exécute du code quand pickle le relit (dossier de voix piégé)."""
+
+    def __init__(self, temoin):
+        self.temoin = str(temoin)
+
+    def __reduce__(self):
+        return (open, (self.temoin, "w"))
+
+
+@pytest.mark.parametrize("engine_name", ["expressif", "classique"])
+def test_trapped_cache_runs_no_code_and_is_rebuilt(engine, voice, classic_voice, fake_model, fake_classic,
+                                                   tmp_path, engine_name):
+    import torch
+
+    v = voice if engine_name == "expressif" else classic_voice
+    path = v.cond_path if engine_name == "expressif" else v.latents_path
+    temoin = tmp_path / "code-execute"
+    torch.save({"version": 3, "samples": v.samples, "state": _Piege(temoin)}, path)
+    assert engine.synthesize("Bonjour", v).size
+    assert not temoin.exists()
+    assert len(fake_model.analyze_calls) + len(fake_classic.latent_calls) == 1  # voix réanalysée
+    assert torch.load(path, weights_only=True)["samples"] == v.samples          # cache sain, relu ensuite
