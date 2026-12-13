@@ -309,5 +309,9 @@
  "Un composant manque ou est bloqué (antivirus, installation interrompue) : relance {script}, dans le dossier de l'application. Tes réglages et tes voix sont conservés.": "Falta um componente ou ele está bloqueado (antivírus, instalação interrompida): execute {script} de novo, na pasta do aplicativo. Suas configurações e vozes são mantidas.",
  "Redémarre le PC puis réessaie. Si le problème revient, signale-le en joignant le journal.": "Reinicie o PC e tente de novo. Se o problema voltar, avise e anexe o registro.",
  "Détail : {error}": "Detalhe: {error}",
- "Journal : {path}": "Registro: {path}"
+ "Journal : {path}": "Registro: {path}",
+ "Mise à jour non installée, rien n'a été modifié ({error}).": "Atualização não instalada, nada foi alterado ({error}).",
+ "Un fichier de l'application est bloqué ({error}). Ferme Saumon-TTS puis relance-le : la mise à jour se terminera toute seule.": "Um arquivo do aplicativo está bloqueado ({error}). Feche o Saumon-TTS e abra de novo: a atualização terminará sozinha.",
+ "Cette version ne peut pas être vérifiée (empreinte SHA-256 absente) : elle n'est pas installée. Réessaie plus tard.": "Não é possível verificar esta versão (falta a soma SHA-256): ela não foi instalada. Tente mais tarde.",
+ "L'installation de la version {version} n'est pas terminée.": "A instalação da versão {version} não terminou."
 }

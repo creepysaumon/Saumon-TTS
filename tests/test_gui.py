@@ -1042,3 +1042,20 @@ def test_no_message_when_everything_is_fine(window_factory, dialogs):
     config_mod.NOTICES.clear()
     window_factory().show_startup_notices()
     assert not dialogs
+
+
+def test_unfinished_installation_is_offered_again(window_factory, dialogs, monkeypatch, tmp_path):
+    w = window_factory()
+    monkeypatch.setattr(gui_mod.updater, "APP_ROOT", tmp_path)
+    ran = []
+    monkeypatch.setattr(w, "_run_after_exit", ran.append)
+    (tmp_path / "data").mkdir()
+    mark = tmp_path / gui_mod.pending.INSTALL_MARK
+    mark.write_text("", encoding="utf-8")
+    w.show_startup_notices()
+    assert "pas terminée" in dialogs[-1][2] and "install." in dialogs[-1][2]
+    assert ran == (["install"] if gui_mod.sys.platform == "win32" else [])
+    mark.unlink()
+    dialogs.clear()
+    w.show_startup_notices()
+    assert not dialogs

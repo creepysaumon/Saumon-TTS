@@ -309,5 +309,9 @@
  "Un composant manque ou est bloqué (antivirus, installation interrompue) : relance {script}, dans le dossier de l'application. Tes réglages et tes voix sont conservés.": "کوئی حصہ غائب ہے یا روک دیا گیا ہے (اینٹی وائرس، ادھوری انسٹالیشن): ایپ کے فولڈر میں {script} دوبارہ چلاؤ۔ تمہاری سیٹنگز اور آوازیں محفوظ رہیں گی۔",
  "Redémarre le PC puis réessaie. Si le problème revient, signale-le en joignant le journal.": "پی سی دوبارہ شروع کر کے پھر کوشش کرو۔ مسئلہ دوبارہ آئے تو لاگ کے ساتھ اطلاع دو۔",
  "Détail : {error}": "تفصیل: {error}",
- "Journal : {path}": "لاگ: {path}"
+ "Journal : {path}": "لاگ: {path}",
+ "Mise à jour non installée, rien n'a été modifié ({error}).": "اپ ڈیٹ انسٹال نہیں ہوئی، کچھ بھی نہیں بدلا ({error})۔",
+ "Un fichier de l'application est bloqué ({error}). Ferme Saumon-TTS puis relance-le : la mise à jour se terminera toute seule.": "ایپ کی ایک فائل لاک ہے ({error})۔ Saumon-TTS بند کر کے دوبارہ کھولو: اپ ڈیٹ خود ہی مکمل ہو جائے گی۔",
+ "Cette version ne peut pas être vérifiée (empreinte SHA-256 absente) : elle n'est pas installée. Réessaie plus tard.": "اس ورژن کی تصدیق نہیں ہو سکتی (SHA-256 چیک سم موجود نہیں): اسے انسٹال نہیں کیا گیا۔ بعد میں دوبارہ کوشش کرو۔",
+ "L'installation de la version {version} n'est pas terminée.": "ورژن {version} کی انسٹالیشن مکمل نہیں ہوئی۔"
 }

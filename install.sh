@@ -109,6 +109,8 @@ echo "[3/3] Installation des autres dépendances..."
 "${PIP[@]}" install --no-deps -r requirements-modele.txt || fail "modèle de voix"
 
 chmod +x "$APP_DIR/lancer.sh"
+# Rappel laissé par la mise à jour (voir saumon_tts/pending.py) : c'est fait.
+rm -f "$APP_DIR/data/installation-a-finir"
 
 if [ "$OS" = "Darwin" ]; then
   # Petite application "Saumon-TTS.app" avec l'icône, à glisser dans le Dock.

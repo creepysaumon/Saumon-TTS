@@ -117,6 +117,9 @@ rem Moteur expressif : sans ses dependances superflues. L'ancien (Chatterbox, 0.
 echo Creation du raccourci Saumon-TTS...
 %PS% "$s=(New-Object -ComObject WScript.Shell).CreateShortcut('%~dp0Saumon-TTS.lnk'); $s.TargetPath='%PYDIR%\pythonw.exe'; $s.Arguments='main.py'; $s.WorkingDirectory='%~dp0'; $s.IconLocation='%~dp0saumon_tts\assets\icon.ico'; $s.Description='Saumon-TTS'; $s.Save()"
 
+rem Rappel laisse par la mise a jour (voir saumon_tts/pending.py) : c'est fait.
+if exist "data\installation-a-finir" del "data\installation-a-finir"
+
 echo.
 echo Installation terminee. Lance l'application avec le raccourci Saumon-TTS ^(ou lancer.bat^)
 echo ^(les modeles de voix, ~1,8 Go et ~5 Go, seront telecharges au premier usage^).

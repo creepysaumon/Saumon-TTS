@@ -309,5 +309,9 @@
  "Un composant manque ou est bloqué (antivirus, installation interrompue) : relance {script}, dans le dossier de l'application. Tes réglages et tes voix sont conservés.": "缺少某个组件或组件被阻止（杀毒软件、安装中断）：请在应用文件夹中重新运行 {script}。你的设置和声音会保留。",
  "Redémarre le PC puis réessaie. Si le problème revient, signale-le en joignant le journal.": "请重启电脑后再试。如果问题再次出现，请反馈并附上日志。",
  "Détail : {error}": "详情：{error}",
- "Journal : {path}": "日志：{path}"
+ "Journal : {path}": "日志：{path}",
+ "Mise à jour non installée, rien n'a été modifié ({error}).": "更新未安装，没有任何改动（{error}）。",
+ "Un fichier de l'application est bloqué ({error}). Ferme Saumon-TTS puis relance-le : la mise à jour se terminera toute seule.": "应用的某个文件被占用（{error}）。请关闭 Saumon-TTS 后重新启动：更新会自动完成。",
+ "Cette version ne peut pas être vérifiée (empreinte SHA-256 absente) : elle n'est pas installée. Réessaie plus tard.": "无法验证此版本（缺少 SHA-256 校验值）：未安装。请稍后再试。",
+ "L'installation de la version {version} n'est pas terminée.": "版本 {version} 的安装尚未完成。"
 }

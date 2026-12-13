@@ -49,6 +49,12 @@ saumon_tts/          code source
 - `VoiceLibrary.clean()` repart toujours des originaux, travaille dans `config/voices/<voix>.tmp`, puis remplace les fichiers et efface les caches des deux moteurs sous le verrou du moteur. En cas d'erreur, rien ne change.
 - Dans `meta.json`, `cleaned` vaut `true` (fait), `false` (refusé ou annulé par l'utilisateur) ou est absent (voix d'avant la 0.3.2 ou échec : l'appli essaie au lancement).
 
+## Mise à jour
+
+`updater.py` télécharge et vérifie l'archive (une version sans empreinte SHA-256 est refusée), puis `pending.py` l'installe en deux temps : tout est copié dans `.maj-en-cours/`, puis chaque fichier est déplacé à sa place, `saumon_tts/__init__.py` (la version) en dernier. `main.py` appelle `pending.finish()` avant tout autre import, pour terminer une mise à jour coupée. `pending.py` n'importe donc rien de l'application : garde-le ainsi. Si les dépendances ont changé, `data/installation-a-finir` fait reproposer `install.bat` à chaque lancement, jusqu'à ce que l'installation aille au bout.
+
+Une erreur au lancement passe par `startup.py` : une fenêtre (celle de Windows, sans Qt) et le détail dans `data/saumon-tts.log`.
+
 ## Réglages et fiches des voix
 
 - `config.json` et les `meta.json` s'écrivent avec `paths.write_text_atomic` : une coupure laisse l'ancien fichier intact.
@@ -78,7 +84,8 @@ Ce qui est couvert :
 - **Moteur léger** (faux serveur) : repli sur le processeur, redémarrage, extrait imité, empreintes des téléchargements.
 - **Moteur** : fin des phrases jouée en entier, découpage du texte, cache des voix, téléchargement du modèle sans jeton Hugging Face.
 - **File de lecture** : ordre, volume, sortie audio, passer, vider, pause, erreurs.
-- **Mise à jour** : choix de la bonne archive, vérification SHA-256, remplacement du code sans toucher à config/, data/ ni python/, détection des dépendances modifiées.
+- **Mise à jour** : choix de la bonne archive, vérification SHA-256, remplacement du code sans toucher à config/, data/ ni python/, détection des dépendances modifiées, coupure à chaque étape puis reprise, disque plein.
+- **Lancement** : message et journal quand un composant manque.
 - **Fichiers abîmés** : `config.json` et fiches de voix coupés, vides, mal encodés ou aux valeurs invalides ; coupure pendant l'enregistrement.
 - **Dossier config** : déplacement automatique des anciens réglages, voix et sons, sans rien écraser.
 - **Interface** : réglages enregistrés, création de voix, onglet Tester, et un scénario complet du chat Twitch jusqu'au son.

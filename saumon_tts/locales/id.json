@@ -309,5 +309,9 @@
  "Un composant manque ou est bloqué (antivirus, installation interrompue) : relance {script}, dans le dossier de l'application. Tes réglages et tes voix sont conservés.": "Ada komponen yang hilang atau diblokir (antivirus, instalasi terputus): jalankan lagi {script} di folder aplikasi. Pengaturan dan suaramu tetap disimpan.",
  "Redémarre le PC puis réessaie. Si le problème revient, signale-le en joignant le journal.": "Nyalakan ulang PC lalu coba lagi. Jika masalah muncul lagi, laporkan dengan melampirkan log.",
  "Détail : {error}": "Rincian: {error}",
- "Journal : {path}": "Log: {path}"
+ "Journal : {path}": "Log: {path}",
+ "Mise à jour non installée, rien n'a été modifié ({error}).": "Pembaruan tidak dipasang, tidak ada yang berubah ({error}).",
+ "Un fichier de l'application est bloqué ({error}). Ferme Saumon-TTS puis relance-le : la mise à jour se terminera toute seule.": "Sebuah berkas aplikasi terkunci ({error}). Tutup Saumon-TTS lalu buka lagi: pembaruan akan selesai sendiri.",
+ "Cette version ne peut pas être vérifiée (empreinte SHA-256 absente) : elle n'est pas installée. Réessaie plus tard.": "Versi ini tidak dapat diverifikasi (checksum SHA-256 tidak ada): tidak dipasang. Coba lagi nanti.",
+ "L'installation de la version {version} n'est pas terminée.": "Pemasangan versi {version} belum selesai."
 }

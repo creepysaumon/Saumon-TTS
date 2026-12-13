@@ -309,5 +309,9 @@
  "Un composant manque ou est bloqué (antivirus, installation interrompue) : relance {script}, dans le dossier de l'application. Tes réglages et tes voix sont conservés.": "أحد المكوّنات مفقود أو محظور (مضاد فيروسات أو تثبيت متوقف): شغّل {script} مجددًا من مجلد التطبيق. إعداداتك وأصواتك محفوظة.",
  "Redémarre le PC puis réessaie. Si le problème revient, signale-le en joignant le journal.": "أعد تشغيل الحاسوب ثم حاول مجددًا. إن تكررت المشكلة فأبلغ عنها وأرفق السجل.",
  "Détail : {error}": "التفاصيل: {error}",
- "Journal : {path}": "السجل: {path}"
+ "Journal : {path}": "السجل: {path}",
+ "Mise à jour non installée, rien n'a été modifié ({error}).": "لم يُثبَّت التحديث ولم يتغيّر شيء ({error}).",
+ "Un fichier de l'application est bloqué ({error}). Ferme Saumon-TTS puis relance-le : la mise à jour se terminera toute seule.": "أحد ملفات التطبيق مقفل ({error}). أغلق Saumon-TTS ثم افتحه من جديد: سيكتمل التحديث تلقائيًا.",
+ "Cette version ne peut pas être vérifiée (empreinte SHA-256 absente) : elle n'est pas installée. Réessaie plus tard.": "لا يمكن التحقق من هذا الإصدار (بصمة SHA-256 مفقودة): لم يُثبَّت. حاول لاحقًا.",
+ "L'installation de la version {version} n'est pas terminée.": "لم يكتمل تثبيت الإصدار {version}."
 }

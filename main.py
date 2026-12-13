@@ -13,8 +13,19 @@ if sys.stderr is None:
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 
+def finish_update() -> None:
+    """Termine une mise à jour coupée en route, avant de charger le reste de l'application."""
+    from saumon_tts import pending
+
+    if pending.finish(os.path.dirname(os.path.abspath(__file__))):
+        # La version précédente de ces modules est déjà en mémoire : on la relira.
+        for name in [m for m in sys.modules if m.split(".")[0] == "saumon_tts"]:
+            del sys.modules[name]
+
+
 def main() -> int:
     try:
+        finish_update()
         from saumon_tts.gui import run
 
         return run()

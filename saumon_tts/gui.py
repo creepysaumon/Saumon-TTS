@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
     QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget,
 )
 
-from . import __version__, i18n, styles, updater
+from . import __version__, i18n, pending, styles, updater
 from . import cleanup
 from . import config as config_mod
 from .audio_io import AUDIO_EXTENSIONS, VIDEO_EXTENSIONS
@@ -917,6 +917,8 @@ class MainWindow(QMainWindow):
         texts += [self._unreadable_help(folder) for folder in self.library.unreadable()]
         if texts:
             QMessageBox.warning(self, "Saumon-TTS", "\n\n".join(texts))
+        if pending.install_pending(updater.APP_ROOT):
+            self._ask_install(tr("L'installation de la version {version} n'est pas terminée.", version=__version__))
 
     def _voice_language(self, name: str) -> str:
         voice = self.library.get(name)
@@ -1613,23 +1615,8 @@ class MainWindow(QMainWindow):
             tr("Version {new} installée : redémarre Saumon-TTS pour l'utiliser", new=result.new_version)
         )
         if result.needs_install:
-            if sys.platform == "win32":
-                ask = QMessageBox.question(
-                    self, tr("Mise à jour installée"),
-                    tr("La version {new} est installée, mais ses dépendances ont changé.",
-                       new=result.new_version) + "\n\n"
-                    + tr("Saumon-TTS va se fermer et lancer install.bat. Relance ensuite l'application. "
-                         "Continuer ?"),
-                )
-                if ask == QMessageBox.Yes:
-                    self._run_after_exit("install")
-            else:
-                QMessageBox.information(
-                    self, tr("Mise à jour installée"),
-                    tr("La version {new} est installée, mais ses dépendances ont changé.",
-                       new=result.new_version) + "\n\n"
-                    + tr("Ferme Saumon-TTS, puis lance « bash install.sh » dans le dossier de l'application."),
-                )
+            self._ask_install(tr("La version {new} est installée, mais ses dépendances ont changé.",
+                                 new=result.new_version))
             return
         ask = QMessageBox.question(
             self, tr("Mise à jour installée"),
@@ -1637,6 +1624,24 @@ class MainWindow(QMainWindow):
         )
         if ask == QMessageBox.Yes:
             self._run_after_exit("restart")
+
+    def _ask_install(self, reason: str):
+        """Les dépendances doivent être installées : propose de lancer install.bat."""
+        if sys.platform == "win32":
+            ask = QMessageBox.question(
+                self, tr("Mise à jour installée"),
+                reason + "\n\n"
+                + tr("Saumon-TTS va se fermer et lancer install.bat. Relance ensuite l'application. "
+                     "Continuer ?"),
+            )
+            if ask == QMessageBox.Yes:
+                self._run_after_exit("install")
+        else:
+            QMessageBox.information(
+                self, tr("Mise à jour installée"),
+                reason + "\n\n"
+                + tr("Ferme Saumon-TTS, puis lance « bash install.sh » dans le dossier de l'application."),
+            )
 
     def _run_after_exit(self, what: str):
         """Relance l'application, ou install.bat, puis ferme la fenêtre."""

@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from saumon_tts import updater
+from saumon_tts import pending, updater
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -222,6 +222,131 @@ def test_tar_keeps_scripts_executable(tmp_path):
     assert os.access(root / "install.sh", os.X_OK)
 
 
+# --------------------------------------------------------------------------- coupures
+class Cut(BaseException):
+    """Coupure de courant : rien ne la rattrape."""
+
+
+def cut_at(monkeypatch, step):
+    """Coupe au n-ième déplacement ou effacement de fichier ; retourne le compteur."""
+    count = [0]
+
+    def wrap(real):
+        def f(*args, **kwargs):
+            count[0] += 1
+            if count[0] == step:
+                raise Cut
+            return real(*args, **kwargs)
+        return f
+
+    monkeypatch.setattr(pending.os, "replace", wrap(os.replace))
+    monkeypatch.setattr(pending.Path, "unlink", wrap(Path.unlink))
+    return count
+
+
+def interrupted_update(tmp_path, step):
+    """(dossier, coupée ?, copies de la version au moment de la coupure)"""
+    root = make_install(tmp_path / "app", extra_code={"ancien_module.py": "x = 1\n"})
+    archive = make_zip(tmp_path / "maj.zip", release_files(requirements="numpy\nnouveau\n"))
+    with pytest.MonkeyPatch.context() as m:
+        cut_at(m, step)
+        try:
+            updater.apply_update(archive, root, platform="win32")
+        except Cut:
+            return root, True
+    return root, False
+
+
+def test_update_survives_a_cut_at_any_step(tmp_path):
+    cuts = 0
+    for step in range(1, 100):
+        root, cut = interrupted_update(tmp_path / str(step), step)
+        if not cut:
+            break
+        cuts += 1
+        code = {p.name: p.read_text(encoding="utf-8") for p in (root / "saumon_tts").glob("*.py")}
+        if updater.read_version(root) == "0.2.0":  # la version n'est annoncée qu'une fois tout en place
+            assert code["gui.py"] == "NOUVEAU = True\n" and "ancien_module.py" not in code
+        resumed = pending.finish(root)  # ce que fait main.py au lancement suivant
+        if not resumed:  # coupée pendant la préparation, ou tout à la fin
+            assert updater.read_version(root) in ("0.1.1", "0.2.0")
+        new = updater.read_version(root) == "0.2.0"
+        assert (root / "saumon_tts" / "gui.py").read_text(encoding="utf-8") == (
+            "NOUVEAU = True\n" if new else "ANCIEN = True\n")
+        assert (root / "saumon_tts" / "ancien_module.py").exists() is not new
+        assert pending.install_pending(root) is new  # les nouvelles dépendances ne sont pas oubliées
+        assert not (root / pending.STAGE_DIR).exists()
+        assert_user_data_kept(root)
+    assert cuts >= 12  # chaque fichier, l'ancien module et les marqueurs
+
+
+def test_disk_full_while_preparing_changes_nothing(tmp_path, monkeypatch):
+    root = make_install(tmp_path / "app")
+
+    def full(*args):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(pending.shutil, "copyfile", full)
+    with pytest.raises(updater.UpdateError, match="rien n'a été modifié"):
+        updater.apply_update(make_zip(tmp_path / "maj.zip", release_files()), root, platform="win32")
+    assert updater.read_version(root) == "0.1.1" and not (root / pending.STAGE_DIR).exists()
+    assert (root / "saumon_tts" / "gui.py").read_text(encoding="utf-8") == "ANCIEN = True\n"
+
+
+def test_blocked_file_is_finished_at_next_start(tmp_path, monkeypatch):
+    root = make_install(tmp_path / "app")
+    real = os.replace
+
+    def blocked(src, dst):
+        if Path(dst).name == "gui.py":
+            raise PermissionError("ouvert ailleurs")
+        real(src, dst)
+
+    monkeypatch.setattr(pending.time, "sleep", lambda s: None)
+    with monkeypatch.context() as m:
+        m.setattr(pending.os, "replace", blocked)
+        with pytest.raises(updater.UpdateError, match="bloqué"):
+            updater.apply_update(make_zip(tmp_path / "maj.zip", release_files()), root, platform="win32")
+    assert updater.read_version(root) == "0.1.1"
+    assert pending.finish(root) and updater.read_version(root) == "0.2.0"
+
+
+def test_install_still_pending_after_another_update(tmp_path):
+    """Dépendances jamais installées, puis une version qui n'y change rien : on le demande encore."""
+    root = make_install(tmp_path / "app")
+    changed = release_files(requirements="numpy\nnouveau\n")
+    assert updater.apply_update(make_zip(tmp_path / "a.zip", changed), root, platform="win32").needs_install
+    assert updater.apply_update(make_zip(tmp_path / "b.zip", changed), root, platform="win32").needs_install
+
+
+def test_main_finishes_the_update_before_starting(tmp_path):
+    """Le vrai main.py, dans une application coupée au milieu de sa mise à jour."""
+    root = tmp_path / "app"
+    (root / "saumon_tts").mkdir(parents=True)
+    shutil.copy(ROOT / "main.py", root / "main.py")
+    for name in ("pending.py", "startup.py"):
+        shutil.copy(ROOT / "saumon_tts" / name, root / "saumon_tts" / name)
+    (root / "saumon_tts" / "__init__.py").write_text('__version__ = "0.1.1"\n', encoding="utf-8")
+    (root / "saumon_tts" / "gui.py").write_text("raise ImportError('mélange de versions')\n", encoding="utf-8")
+    new = tmp_path / "new"
+    (new / "saumon_tts").mkdir(parents=True)
+    (new / "saumon_tts" / "__init__.py").write_text('__version__ = "0.2.0"\n', encoding="utf-8")
+    (new / "saumon_tts" / "gui.py").write_text(
+        "from . import __version__\ndef run():\n    print('lancée', __version__)\n    return 0\n", encoding="utf-8")
+    pending.stage(new, root, ["saumon_tts/__init__.py", "saumon_tts/gui.py"], [], False)
+    out = subprocess.run([sys.executable, str(root / "main.py")], capture_output=True, text=True, timeout=60,
+                         env={**os.environ, "SAUMON_TTS_NO_DIALOG": "1", "PYTHONIOENCODING": "utf-8"},
+                         encoding="utf-8")
+    assert (out.returncode, out.stdout.strip()) == (0, "lancée 0.2.0"), out.stderr
+
+
+def test_install_scripts_clear_the_reminder():
+    for name in ("install.bat", "install.sh"):
+        text = (ROOT / name).read_text(encoding="utf-8")
+        reminder = text.index("installation-a-finir")
+        assert reminder > text.rindex("requirements-modele.txt")  # seulement une fois tout installé
+
+
 # --------------------------------------------------------------------------- téléchargement
 def fake_downloads(monkeypatch, payloads: dict):
     def fake_download(url, dest, progress=None):
@@ -251,6 +376,16 @@ def test_download_and_apply_checks_sha256(tmp_path, monkeypatch):
     assert seen
 
 
+@pytest.mark.parametrize("sums_url, sums", [(None, b""), ("u:sums", b""), ("u:sums", b"abc  autre.zip\n")])
+def test_release_without_checksum_is_refused(tmp_path, monkeypatch, sums_url, sums):
+    root = make_install(tmp_path / "app")
+    info = updater.ReleaseInfo("0.2.0", "v0.2.0", "page", "Saumon-TTS-v0.2.0-windows.zip", "u:zip", sums_url)
+    fake_downloads(monkeypatch, {"u:sums": sums})  # l'archive n'est même pas téléchargée
+    with pytest.raises(updater.UpdateError, match="vérifiée"):
+        updater.download_and_apply(info, root)
+    assert updater.read_version(root) == "0.1.1"
+
+
 def test_git_checkout_is_never_updated(tmp_path, monkeypatch):
     root = make_install(tmp_path / "app")
     (root / ".git").mkdir()
@@ -266,6 +401,18 @@ def test_cli_up_to_date(monkeypatch, capsys):
     monkeypatch.setattr(updater, "check_for_update", lambda: None)
     assert updater.main([]) == 0
     assert "dernière version" in capsys.readouterr().out
+
+
+def test_cli_finishes_what_was_interrupted(tmp_path, monkeypatch, capsys):
+    root, cut = interrupted_update(tmp_path, 6)
+    assert cut
+    monkeypatch.setattr(updater, "APP_ROOT", root)
+    monkeypatch.setattr(updater, "is_dev_checkout", lambda *a: False)
+    monkeypatch.setattr(updater, "check_for_update", lambda: None)
+    assert updater.main([]) == updater.EXIT_NEEDS_INSTALL and "0.2.0" in capsys.readouterr().out
+    assert updater.main([]) == updater.EXIT_NEEDS_INSTALL  # tant que l'installation n'est pas faite
+    (root / pending.INSTALL_MARK).unlink()
+    assert updater.main([]) == 0
 
 
 def test_cli_needs_install_exit_code(monkeypatch, capsys):
