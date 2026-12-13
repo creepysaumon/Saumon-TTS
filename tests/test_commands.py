@@ -167,7 +167,48 @@ def test_repeated_chars_shortened():
 
 def test_contains_banned_ignores_empty_entries():
     assert not contains_banned("bonjour", ["", "  "])
-    assert contains_banned("BONJOUR", ["jour"])
+    assert not contains_banned("BONJOUR", ["jour"]) and contains_banned("bon JOUR", ["jour"])
+
+
+@pytest.mark.parametrize("word, text", [
+    ("con", "quel con!"), ("con", "(con)"), ("con", "les cons"), ("con", "CÔN"), ("con", "c.o.n"), ("con", "c o n"),
+    ("merde", "m3rde"), ("merde", "mer-de"), ("merde", "m e r d e"), ("merde", "meeerde"), ("merde", "mérdé"),
+    ("merde", "mer\u200bde"), ("merde", "ｍｅｒｄｅ"), ("élève", "eleve"), ("eleve", "élève"), ("cœur", "coeur"),
+    ("con*", "content"), ("*con", "faucon"), ("*jour*", "toujours"), ("ta gueule", "ta  gueule !"),
+    ("peut-être", "peut être"), ("88", "oui 88"), ("f*ck", "f*ck you"), ("c++", "le c++"), ("笨蛋", "你是笨蛋吗"),
+    ("바보", "바보야"), ("дурак", "ты ДУРАК"), ("غبي", "أنت غبي"), ("कुत्ता", "तू कुत्ता है"), ("😀", "a😀b"),
+])
+def test_banned(word, text):
+    assert contains_banned(text, [word])
+
+
+@pytest.mark.parametrize("word, text", [
+    ("con", "content du contrat"), ("con", "faucon"), ("con", "c'est on"), ("sale", "la salle"), ("cul", "calcul"),
+    ("es", "il a 35 ans"), ("88", "1988"), ("jour", "bonjour"), ("कर", "करना"), ("कर", "करा"), ("कर", "किर"),
+    ("*", "bonjour"), ("**", "bonjour"), ("pute", "ordinateur"), ("merde", "mer de sable"), ("c++", "c'est bon"),
+])
+def test_not_banned(word, text):
+    assert not contains_banned(text, [word])
+
+
+def test_banned_is_fast_on_hostile_text():
+    import time
+
+    start = time.perf_counter()
+    for text in ("a" * 500, "a-" * 250, "a." * 250 + "!", "-" * 500, "a " * 250, "4@a" * 160):
+        contains_banned(text, ["aaaaaaaaaa", "*aba*", "ab ab ab", "aaab", "bonjour"])
+    assert time.perf_counter() - start < 1
+
+
+@pytest.mark.parametrize("name, read", [
+    ("GrosMerdeux", False), ("xX_Merde_Xx", False), ("Merde59", False), ("M3rde", False), ("con59", False),
+    ("Falcon", True), ("Constance", True), ("Marie", True),
+])
+def test_banned_name_is_not_read(proc, cfg, name, read):
+    """Le message est lu, sans le pseudo."""
+    cfg["tts"].update(banned_words=["merde", "con"], read_username=True)
+    text = proc.process(msg("!tts bonjour", user=name))[0].text
+    assert "bonjour" in text and (name.lower() in text.lower()) is read
 
 
 def test_strip_emotes_positions():

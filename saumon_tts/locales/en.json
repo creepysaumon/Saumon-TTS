@@ -339,5 +339,6 @@
  "{name} (introuvable)": "{name} (not found)",
  "Un message est en cours de lecture : réessaie juste après.": "A message is being read: try again right after.",
  "Liste des sorties audio à jour.": "Audio output list up to date.",
- "Sortie audio « {name} » introuvable : lecture sur la sortie du système.": "Audio output \"{name}\" not found: playing on the system output."
+ "Sortie audio « {name} » introuvable : lecture sur la sortie du système.": "Audio output \"{name}\" not found: playing on the system output.",
+ "Mots entiers, séparés par des virgules. Accents, ponctuation et chiffres à la place des lettres sont reconnus. Ajoute * pour le début d'un mot : « idiot* ».": "Whole words, separated by commas. Accents, punctuation and digits used as letters are recognized. Add * for the start of a word: \"idiot*\"."
 }

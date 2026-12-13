@@ -167,6 +167,7 @@ Dans l'onglet *Chat*, le bouton **📋 Manuel des commandes pour ton bot...** af
 - Qui peut utiliser le TTS : tout le monde, abonnés, VIP, modérateurs, ou toi seul.
 - Longueur max. (un message trop long est coupé entre deux mots ; un texte sans espaces, comme le chinois ou le japonais, est coupé à la limite), délai entre deux messages d'un même viewer, taille max. de la file.
 - Lire le pseudo avant le message, ignorer emotes et liens, utilisateurs ignorés (les bots sont ignorés par défaut), mots interdits.
+- **Mots interdits** : ce sont des mots entiers, « con » ne bloque pas « content ». Les accents, la ponctuation, les pluriels et les lettres remplacées (« m3rde », « mer-de ») sont reconnus. Ajoute une étoile pour bloquer tous les mots qui commencent pareil : `idiot*`. Un pseudo qui contient un mot interdit n'est pas lu, mais son message l'est.
 - **Sortie audio** : choisis un périphérique précis, par exemple un câble audio virtuel (VB-Cable) pour l'envoyer à OBS séparément. Sinon, capture simplement la sortie du bureau dans OBS. L'application retient l'appareil par son nom et le retrouve même si tu branches autre chose entre-temps. **Actualiser** relit la liste sans relancer. Si l'appareil choisi est débranché, la voix sort sur la sortie du système et un message te prévient.
 - Volume, vitesse, expressivité (température, moteur classique seulement : plus bas = plus stable, plus haut = plus vivant).
 - Mise à jour : version installée, recherche d'une nouvelle version, vérification au démarrage (voir *Mise à jour* plus haut).

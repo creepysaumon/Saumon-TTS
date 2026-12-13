@@ -738,6 +738,8 @@ class MainWindow(QMainWindow):
         f1.addRow("", self.s_strip_emotes)
         f1.addRow("", self.s_strip_links)
         f1.addRow(tr("Utilisateurs ignorés"), self.s_ignored)
+        self.s_banned.setToolTip(tr("Mots entiers, séparés par des virgules. Accents, ponctuation et chiffres à la place "
+                                    "des lettres sont reconnus. Ajoute * pour le début d'un mot : « idiot* »."))
         f1.addRow(tr("Mots interdits"), self.s_banned)
 
         g0 = QGroupBox(tr("Langue de l'interface"))

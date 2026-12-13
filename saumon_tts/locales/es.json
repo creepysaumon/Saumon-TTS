@@ -339,5 +339,6 @@
  "{name} (introuvable)": "{name} (no encontrada)",
  "Un message est en cours de lecture : réessaie juste après.": "Se está leyendo un mensaje: inténtalo justo después.",
  "Liste des sorties audio à jour.": "Lista de salidas de audio actualizada.",
- "Sortie audio « {name} » introuvable : lecture sur la sortie du système.": "Salida de audio «{name}» no encontrada: se reproduce en la salida del sistema."
+ "Sortie audio « {name} » introuvable : lecture sur la sortie du système.": "Salida de audio «{name}» no encontrada: se reproduce en la salida del sistema.",
+ "Mots entiers, séparés par des virgules. Accents, ponctuation et chiffres à la place des lettres sont reconnus. Ajoute * pour le début d'un mot : « idiot* ».": "Palabras completas, separadas por comas. Se reconocen acentos, puntuación y cifras en lugar de letras. Añade * para el principio de una palabra: «idiot*»."
 }

@@ -339,5 +339,6 @@
  "{name} (introuvable)": "{name} (tidak ditemukan)",
  "Un message est en cours de lecture : réessaie juste après.": "Sebuah pesan sedang dibacakan: coba lagi setelahnya.",
  "Liste des sorties audio à jour.": "Daftar keluaran audio sudah diperbarui.",
- "Sortie audio « {name} » introuvable : lecture sur la sortie du système.": "Keluaran audio \"{name}\" tidak ditemukan: diputar di keluaran sistem."
+ "Sortie audio « {name} » introuvable : lecture sur la sortie du système.": "Keluaran audio \"{name}\" tidak ditemukan: diputar di keluaran sistem.",
+ "Mots entiers, séparés par des virgules. Accents, ponctuation et chiffres à la place des lettres sont reconnus. Ajoute * pour le début d'un mot : « idiot* ».": "Kata utuh, dipisahkan koma. Aksen, tanda baca, dan angka pengganti huruf dikenali. Tambahkan * untuk awal kata: \"idiot*\"."
 }

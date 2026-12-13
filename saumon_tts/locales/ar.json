@@ -339,5 +339,6 @@
  "{name} (introuvable)": "{name} (غير موجود)",
  "Un message est en cours de lecture : réessaie juste après.": "تجري قراءة رسالة الآن: أعد المحاولة بعدها مباشرة.",
  "Liste des sorties audio à jour.": "تم تحديث قائمة مخارج الصوت.",
- "Sortie audio « {name} » introuvable : lecture sur la sortie du système.": "مخرج الصوت «{name}» غير موجود: التشغيل على مخرج النظام."
+ "Sortie audio « {name} » introuvable : lecture sur la sortie du système.": "مخرج الصوت «{name}» غير موجود: التشغيل على مخرج النظام.",
+ "Mots entiers, séparés par des virgules. Accents, ponctuation et chiffres à la place des lettres sont reconnus. Ajoute * pour le début d'un mot : « idiot* ».": "كلمات كاملة تفصل بينها فواصل. يتم التعرف على التشكيل وعلامات الترقيم والأرقام المستعملة بدل الحروف. أضف * لبداية الكلمة: «idiot*»."
 }

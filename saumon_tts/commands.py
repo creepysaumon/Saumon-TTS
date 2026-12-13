@@ -20,6 +20,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from typing import Callable
 
+from .banned import NO_SPACES, contains_banned
 from .i18n import tr
 from .styles import (
     is_tag, normalize_inline, parse_styles, segments, untag, used_styles,
@@ -104,13 +105,7 @@ def clean_text(text: str, cfg: dict) -> str:
     return text
 
 
-def contains_banned(text: str, banned: list[str]) -> bool:
-    low = text.lower()
-    return any(w.strip() and w.strip().lower() in low for w in banned)
-
-
-# Écritures sans espaces entre les mots : chinois, japonais, coréen, thaï, lao, khmer, birman.
-_NO_SPACES_RE = re.compile(r"[\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]")
+_NO_SPACES_RE = re.compile(f"[{NO_SPACES}]")
 
 
 def _cut_word(word: str, size: int) -> str:
@@ -220,14 +215,16 @@ class CommandProcessor:
         text = clean_text(body, cfg)
         if not text or (allow_styles and not _speakable(text)):
             return None, ""
-        if contains_banned(text, cfg.get("banned_words", [])):
+        banned = cfg.get("banned_words", [])
+        if contains_banned(text, banned):
             return None, tr("message de {user} filtré (mot interdit)", user=msg.display_name)
         max_chars = int(cfg.get("max_chars", 200))
         if max_chars > 0 and len(text) > max_chars:
             text = shorten(text, max_chars, allow_styles)
             if not text or (allow_styles and not _speakable(text)):
                 return None, ""
-        if cfg.get("read_username"):
+        # Un pseudo interdit n'est pas lu, mais le message l'est.
+        if cfg.get("read_username") and not contains_banned(msg.display_name, banned, name=True):
             says = SAYS.get(self.get_voice_language(voice), SAYS["en"])
             text = says.format(user=msg.display_name, text=text)
 

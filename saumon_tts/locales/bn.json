@@ -339,5 +339,6 @@
  "{name} (introuvable)": "{name} (পাওয়া যায়নি)",
  "Un message est en cours de lecture : réessaie juste après.": "একটি বার্তা পড়া হচ্ছে: এরপরই আবার চেষ্টা করুন।",
  "Liste des sorties audio à jour.": "অডিও আউটপুটের তালিকা হালনাগাদ হয়েছে।",
- "Sortie audio « {name} » introuvable : lecture sur la sortie du système.": "অডিও আউটপুট \"{name}\" পাওয়া যায়নি: সিস্টেমের আউটপুটে চালানো হচ্ছে।"
+ "Sortie audio « {name} » introuvable : lecture sur la sortie du système.": "অডিও আউটপুট \"{name}\" পাওয়া যায়নি: সিস্টেমের আউটপুটে চালানো হচ্ছে।",
+ "Mots entiers, séparés par des virgules. Accents, ponctuation et chiffres à la place des lettres sont reconnus. Ajoute * pour le début d'un mot : « idiot* ».": "সম্পূর্ণ শব্দ, কমা দিয়ে আলাদা। উচ্চারণ চিহ্ন, যতিচিহ্ন ও অক্ষরের বদলে সংখ্যা চেনা যায়। শব্দের শুরুর জন্য * যোগ করুন: \"idiot*\"।"
 }

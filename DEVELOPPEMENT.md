@@ -95,7 +95,7 @@ Les tests vérifient l'appli sans jouer de son ni télécharger le modèle : la 
 Au premier lancement, le script installe `pytest` dans le Python embarqué. Tu peux passer des options à pytest, par exemple `tests.bat -k twitch` pour ne lancer que les tests du chat.
 
 Ce qui est couvert :
-- **Commandes du chat** : syntaxe, choix de la voix, permissions par rôle, délai par viewer, emotes, liens, mots interdits, utilisateurs ignorés, commande pour passer.
+- **Commandes du chat** : syntaxe, choix de la voix, permissions par rôle, délai par viewer, emotes, liens, mots interdits (contournements, faux positifs, pseudos), utilisateurs ignorés, commande pour passer.
 - **Chat Twitch** : lecture des messages IRC, connexion anonyme, PING/PONG, reconnexion, connexion morte, contre un faux serveur.
 - **Chats Kick, YouTube, TikTok** : rôles, emotes, connexion, reconnexion, live terminé, contre de faux serveurs (websocket Kick, pages et API YouTube, bibliothèque TikTokLive simulée).
 - **Multi-live** : Twitch + Kick en même temps vers la même file, sans superposition, et plusieurs chats qui ajoutent des messages au même instant.

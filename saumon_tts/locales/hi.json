@@ -339,5 +339,6 @@
  "{name} (introuvable)": "{name} (नहीं मिला)",
  "Un message est en cours de lecture : réessaie juste après.": "एक संदेश पढ़ा जा रहा है: उसके तुरंत बाद फिर कोशिश करें।",
  "Liste des sorties audio à jour.": "ऑडियो आउटपुट की सूची ताज़ा है।",
- "Sortie audio « {name} » introuvable : lecture sur la sortie du système.": "ऑडियो आउटपुट \"{name}\" नहीं मिला: सिस्टम के आउटपुट पर चलाया जा रहा है।"
+ "Sortie audio « {name} » introuvable : lecture sur la sortie du système.": "ऑडियो आउटपुट \"{name}\" नहीं मिला: सिस्टम के आउटपुट पर चलाया जा रहा है।",
+ "Mots entiers, séparés par des virgules. Accents, ponctuation et chiffres à la place des lettres sont reconnus. Ajoute * pour le début d'un mot : « idiot* ».": "पूरे शब्द, अल्पविराम से अलग। उच्चारण चिह्न, विराम चिह्न और अक्षरों की जगह अंक पहचाने जाते हैं। शब्द की शुरुआत के लिए * जोड़ें: \"idiot*\"।"
 }
