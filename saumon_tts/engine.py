@@ -23,7 +23,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import accel, light, sounds, styles as styles_mod
+from . import accel, light, mix, styles as styles_mod
 from .classic import COND_SECONDS
 from .classic import SR as CLASSIC_SR
 from .expressive import DEVICES as EXPRESSIVE_DEVICES
@@ -520,12 +520,7 @@ class TTSEngine:
                 lambda: self._synthesize(segs, voice, temperature, get_voice)
             )
         # Vitesse et effets sonores hors du verrou : la synthèse suivante peut commencer.
-        out = []
-        for audio, keys in pieces:
-            audio = time_stretch(audio, styles_mod.effective_speed(speed, keys))
-            if keys:
-                audio = styles_mod.apply_effects(audio, SAMPLE_RATE, keys)
-            out.append(audio)
+        out = mix.assemble(pieces, speed, SAMPLE_RATE, time_stretch)
         if not out:
             return np.zeros(int(SAMPLE_RATE * PAUSE_SECONDS), dtype=np.float32)
         out.append(np.zeros(int(SAMPLE_RATE * END_SECONDS), dtype=np.float32))
@@ -533,7 +528,7 @@ class TTSEngine:
 
     def _synthesize(
         self, segs, voice: Voice, temperature: float, get_voice=None
-    ) -> list[tuple[np.ndarray, tuple[str, ...]]]:
+    ) -> list[tuple[list, tuple[str, ...]]]:
         """Synthèse brute. Les morceaux consécutifs de mêmes variations sont regroupés, pour
         que les effets (écho...) s'appliquent d'un seul tenant."""
         voices: dict[str | None, Voice] = {None: voice}
@@ -557,7 +552,7 @@ class TTSEngine:
                 groups.append(([], keys_for))
             parts, keys = groups[-1]
             if seg.kind == "sound":
-                parts.extend([sounds.make_sound(seg.value, SAMPLE_RATE), silence])
+                parts.append(mix.Sound(seg.value))  # tiré et placé par mix.assemble
                 continue
             if not re.search(r"\w", seg.value):  # ponctuation seule entre deux balises
                 continue
@@ -585,4 +580,4 @@ class TTSEngine:
             for chunk in split_text(text):
                 wav = self._model.generate(chunk, cond, instruction)
                 parts.extend([np.asarray(wav, dtype=np.float32), silence])
-        return [(np.concatenate(p), k) for p, k in groups if p]
+        return [(p, k) for p, k in groups if p]
