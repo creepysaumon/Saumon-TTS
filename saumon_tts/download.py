@@ -18,6 +18,7 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
+from .errors import explain
 from .i18n import tr
 from .paths import retry
 
@@ -142,12 +143,12 @@ def fetch(url: str, dest: Path, sha256: str, size: int = 0) -> None:
                 return
             part.unlink()
             if not before:
-                raise ValueError("fichier incomplet ou modifié")
+                raise ValueError(tr("fichier incomplet ou modifié"))
             # Reprise d'un vieux morceau qui n'allait pas avec la suite : on recommence de zéro.
     except DownloadError:
         raise
     except Exception as exc:
-        raise DownloadError(tr("Téléchargement du modèle impossible.") + f"\n{dest.name} : {exc}") from exc
+        raise DownloadError(tr("Téléchargement du modèle impossible.") + f"\n{dest.name} : {explain(exc)}") from exc
     finally:
         _tell(None, 0)
 

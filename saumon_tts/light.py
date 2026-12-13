@@ -33,6 +33,7 @@ import numpy as np
 
 from .accel import CardRetry
 from .download import DownloadError, fetch
+from .errors import explain
 from .i18n import tr
 from .paths import DATA_DIR, MODELS_DIR, retry
 from .voices import remove_tree
@@ -208,7 +209,7 @@ def ensure_runtime_downloaded() -> Path:
     except OSError as exc:
         if getattr(exc, "winerror", None) in (225, 226):  # « le fichier contient un virus »
             raise _blocked(folder) from exc
-        raise DownloadError(f"llama.cpp : {exc}") from exc
+        raise DownloadError(f"llama.cpp : {explain(exc)}") from exc
     _installed_at = time.monotonic()
     archive.unlink(missing_ok=True)
     found = _runtime(folder)

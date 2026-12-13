@@ -12,6 +12,7 @@ import numpy as np
 
 from .commands import TTSRequest
 from .engine import SAMPLE_RATE, Cancelled, TTSEngine
+from .errors import explain
 from .i18n import tr
 from .styles import describe
 from .voices import VoiceLibrary
@@ -133,7 +134,7 @@ class SpeechQueue:
                 ready = False
             except Exception as exc:
                 log.exception("Synthèse impossible")
-                self._tell("error", tr("Synthèse impossible : {error}", error=exc))
+                self._tell("error", tr("Synthèse impossible : {error}", error=explain(exc)))
                 ready = False
             if ready and not job.skipped.is_set():
                 self._audio.put(job)
@@ -172,7 +173,7 @@ class SpeechQueue:
                     self._play(job)
                 except Exception as exc:
                     log.exception("Lecture impossible")
-                    self._tell("error", tr("Lecture audio impossible : {error}", error=exc))
+                    self._tell("error", tr("Lecture audio impossible : {error}", error=explain(exc)))
                 self._tell("idle", "")
             self._finish(job)
 

@@ -316,5 +316,22 @@
  "L'installation de la version {version} n'est pas terminée.": "Pemasangan versi {version} belum selesai.",
  "Modèle : téléchargement, {percent} % de {size} Go": "Model: mengunduh, {percent}% dari {size} GB",
  "Pas assez de place sur le disque : il faut {needed} Go libres, il en reste {free}.": "Ruang disk tidak cukup: perlu {needed} GB kosong, tersisa {free} GB.",
- "Un fichier du moteur léger disparaît dès qu'il est installé : ton antivirus le bloque sans doute. Ajoute ce dossier à ses exclusions, puis réessaie : {path}": "Sebuah berkas mesin ringan hilang begitu dipasang: mungkin antivirus memblokirnya. Tambahkan folder ini ke pengecualiannya, lalu coba lagi: {path}"
+ "Un fichier du moteur léger disparaît dès qu'il est installé : ton antivirus le bloque sans doute. Ajoute ce dossier à ses exclusions, puis réessaie : {path}": "Sebuah berkas mesin ringan hilang begitu dipasang: mungkin antivirus memblokirnya. Tambahkan folder ini ke pengecualiannya, lalu coba lagi: {path}",
+ "le fichier n'est plus sur le site": "berkas sudah tidak ada di situs",
+ "le site refuse ou est en panne (code {code}), réessaie plus tard": "situs menolak atau sedang gangguan (kode {code}), coba lagi nanti",
+ "connexion sécurisée refusée : vérifie la date et l'heure de l'ordinateur, ou ton antivirus": "koneksi aman ditolak: periksa tanggal dan jam komputer, atau antivirusmu",
+ "pas de connexion internet, ou site injoignable": "tidak ada koneksi internet, atau situs tidak dapat dijangkau",
+ "le site ne répond pas, réessaie plus tard": "situs tidak merespons, coba lagi nanti",
+ "la connexion a été coupée, réessaie": "koneksi terputus, coba lagi",
+ "le disque est plein": "disk penuh",
+ "fichier ouvert dans un autre programme, ou bloqué par l'antivirus : {path}": "berkas terbuka di program lain, atau diblokir antivirus: {path}",
+ "fichier introuvable : {path}": "berkas tidak ditemukan: {path}",
+ "plus assez de mémoire : ferme un jeu ou un autre programme": "memori tidak cukup: tutup game atau program lain",
+ "la sortie audio ne répond pas : vérifie qu'elle est branchée, ou choisis-en une autre dans les Paramètres": "keluaran audio tidak merespons: pastikan tersambung, atau pilih yang lain di Pengaturan",
+ "le moteur léger s'est arrêté (détails dans data/moteur-leger.log)": "mesin ringan berhenti (detail di data/moteur-leger.log)",
+ "fichier incomplet ou modifié": "berkas tidak lengkap atau diubah",
+ "Voix « {name} » créée": "Suara \"{name}\" dibuat",
+ "Son moteur n'est pas encore prêt : {error}": "Mesinnya belum siap: {error}",
+ "La voix est bien enregistrée. Elle se préparera toute seule à sa première phrase, une fois le problème réglé.": "Suara sudah tersimpan. Suara akan siap sendiri pada kalimat pertamanya, setelah masalahnya teratasi.",
+ "Audio trop court ({seconds} s). Il faut au moins {minimum} s de parole, idéalement 15 à 30 s.": "Audio terlalu pendek ({seconds} dtk). Perlu minimal {minimum} dtk ucapan, idealnya 15 sampai 30 dtk."
 }

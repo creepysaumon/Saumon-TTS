@@ -92,7 +92,7 @@ def test_wrong_file_is_refused(site, tmp_path):
 
 def test_missing_file_is_not_asked_again(site, tmp_path):
     site.status = 404
-    with pytest.raises(download.DownloadError, match="404"):
+    with pytest.raises(download.DownloadError, match="plus sur le site"):
         download.fetch(site.url, tmp_path / "m.bin", SHA, len(DATA))
     assert len(site.ranges) == 1 and site.waits == []
 

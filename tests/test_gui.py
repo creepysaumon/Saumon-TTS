@@ -279,6 +279,55 @@ def test_classic_licence_refused_keeps_expressive(window_factory, audio_factory,
     assert w.voice_table.cellWidget(0, 2).currentData() == "expressif"  # la liste revient en arrière
 
 
+def test_voice_created_offline_is_announced_as_created(window_factory, qapp, audio_factory, monkeypatch, dialogs):
+    """Moteur impossible à télécharger : la voix existe, il ne faut pas dire le contraire."""
+    import socket
+    import urllib.error
+
+    from saumon_tts import download
+
+    def offline(url, *a, **k):
+        raise urllib.error.URLError(socket.gaierror(11001, "getaddrinfo failed"))
+
+    def fake_exec(dlg):
+        dlg.name.setText("Saumon")
+        dlg.files.append(str(audio_factory()))
+        dlg.clean.setChecked(False)
+        dlg.consent.setChecked(True)
+        return QDialog.Accepted
+
+    def load(self, engines=()):
+        download.fetch("https://exemple.invalid/m.bin", config_mod.CONFIG_PATH.parent / "m.bin", "0" * 64)
+
+    monkeypatch.setattr(download.urllib.request, "urlopen", offline)
+    monkeypatch.setattr(gui_mod.NewVoiceDialog, "exec", fake_exec)
+    w = window_factory()
+    monkeypatch.setattr(TTSEngine, "load", load)
+    monkeypatch.setattr(TTSEngine, "is_loaded", lambda self, engine: False)
+    w.new_voice()
+    assert pump(qapp, lambda: dialogs)
+    kind, title, text = dialogs[-1]
+    assert kind == "information" and title == "Voix « Saumon » créée"
+    assert "pas de connexion internet" in text and "getaddrinfo" not in text and "enregistrée" in text
+    assert w.library.names() == ["Saumon"] and w.config["tts"]["default_voice"] == "Saumon"
+    assert "pas de connexion internet" in w.model_label.text()
+
+
+def test_engine_changed_offline_is_explained(window_factory, qapp, audio_factory, monkeypatch, dialogs):
+    w = window_factory()
+    add_voice(w, audio_factory, "Saumon")
+
+    def broken(self, engines=()):
+        raise OSError("[Errno 11001] getaddrinfo failed")
+
+    monkeypatch.setattr(TTSEngine, "load", broken)
+    monkeypatch.setattr(TTSEngine, "is_loaded", lambda self, engine: False)
+    w.set_voice_engine("Saumon", "expressif")
+    assert pump(qapp, lambda: any("pas encore prêt" in d[2] for d in dialogs))
+    assert not any(d[1] == "Extrait non ajouté" for d in dialogs)
+    assert w.library.get("Saumon").engine == "expressif"
+
+
 def test_create_voice_error_shown(window_factory, qapp, tmp_path, monkeypatch, dialogs):
     bad = tmp_path / "bad.mp3"
     bad.write_bytes(b"nope")

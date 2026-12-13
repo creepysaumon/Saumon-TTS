@@ -310,10 +310,9 @@ class VoiceLibrary:
                 voice.duration += prepare_sample(src, str(folder / fname))
                 voice.samples.append(fname)
             if voice.duration < MIN_TOTAL_SECONDS:
-                raise ValueError(
-                    f"Audio trop court ({voice.duration:.1f} s). Il faut au moins "
-                    f"{MIN_TOTAL_SECONDS:.0f} s de parole, idéalement 15 à 30 s."
-                )
+                raise ValueError(tr(
+                    "Audio trop court ({seconds} s). Il faut au moins {minimum} s de parole, idéalement 15 à 30 s.",
+                    seconds=f"{voice.duration:.1f}", minimum=f"{MIN_TOTAL_SECONDS:.0f}"))
             voice.save()
         except Exception:
             shutil.rmtree(folder, ignore_errors=True)

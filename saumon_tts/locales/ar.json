@@ -316,5 +316,22 @@
  "L'installation de la version {version} n'est pas terminée.": "لم يكتمل تثبيت الإصدار {version}.",
  "Modèle : téléchargement, {percent} % de {size} Go": "النموذج: جارٍ التنزيل، {percent}% من {size} غيغابايت",
  "Pas assez de place sur le disque : il faut {needed} Go libres, il en reste {free}.": "لا توجد مساحة كافية على القرص: يلزم {needed} غيغابايت، والمتبقي {free}.",
- "Un fichier du moteur léger disparaît dès qu'il est installé : ton antivirus le bloque sans doute. Ajoute ce dossier à ses exclusions, puis réessaie : {path}": "يختفي أحد ملفات المحرك الخفيف فور تثبيته: غالبًا ما يحظره برنامج مكافحة الفيروسات. أضف هذا المجلد إلى الاستثناءات ثم أعد المحاولة: {path}"
+ "Un fichier du moteur léger disparaît dès qu'il est installé : ton antivirus le bloque sans doute. Ajoute ce dossier à ses exclusions, puis réessaie : {path}": "يختفي أحد ملفات المحرك الخفيف فور تثبيته: غالبًا ما يحظره برنامج مكافحة الفيروسات. أضف هذا المجلد إلى الاستثناءات ثم أعد المحاولة: {path}",
+ "le fichier n'est plus sur le site": "لم يعد الملف موجودًا على الموقع",
+ "le site refuse ou est en panne (code {code}), réessaie plus tard": "الموقع يرفض الطلب أو متوقف (الرمز {code})، حاول لاحقًا",
+ "connexion sécurisée refusée : vérifie la date et l'heure de l'ordinateur, ou ton antivirus": "رُفض الاتصال الآمن: تحقق من تاريخ ووقت الحاسوب أو من برنامج مكافحة الفيروسات",
+ "pas de connexion internet, ou site injoignable": "لا يوجد اتصال بالإنترنت، أو يتعذر الوصول إلى الموقع",
+ "le site ne répond pas, réessaie plus tard": "الموقع لا يستجيب، حاول لاحقًا",
+ "la connexion a été coupée, réessaie": "انقطع الاتصال، أعد المحاولة",
+ "le disque est plein": "القرص ممتلئ",
+ "fichier ouvert dans un autre programme, ou bloqué par l'antivirus : {path}": "الملف مفتوح في برنامج آخر أو محظور من مكافح الفيروسات: {path}",
+ "fichier introuvable : {path}": "الملف غير موجود: {path}",
+ "plus assez de mémoire : ferme un jeu ou un autre programme": "الذاكرة غير كافية: أغلق لعبة أو برنامجًا آخر",
+ "la sortie audio ne répond pas : vérifie qu'elle est branchée, ou choisis-en une autre dans les Paramètres": "مخرج الصوت لا يستجيب: تحقق من توصيله، أو اختر مخرجًا آخر في الإعدادات",
+ "le moteur léger s'est arrêté (détails dans data/moteur-leger.log)": "توقف المحرك الخفيف (التفاصيل في data/moteur-leger.log)",
+ "fichier incomplet ou modifié": "الملف ناقص أو معدَّل",
+ "Voix « {name} » créée": "تم إنشاء الصوت «{name}»",
+ "Son moteur n'est pas encore prêt : {error}": "محركه غير جاهز بعد: {error}",
+ "La voix est bien enregistrée. Elle se préparera toute seule à sa première phrase, une fois le problème réglé.": "تم حفظ الصوت. سيجهز تلقائيًا عند أول جملة بعد حل المشكلة.",
+ "Audio trop court ({seconds} s). Il faut au moins {minimum} s de parole, idéalement 15 à 30 s.": "الصوت قصير جدًا ({seconds} ث). يلزم {minimum} ث على الأقل من الكلام، والأفضل من 15 إلى 30 ث."
 }

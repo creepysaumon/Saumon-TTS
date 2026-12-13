@@ -316,5 +316,22 @@
  "L'installation de la version {version} n'est pas terminée.": "The installation of version {version} is not finished.",
  "Modèle : téléchargement, {percent} % de {size} Go": "Model: downloading, {percent}% of {size} GB",
  "Pas assez de place sur le disque : il faut {needed} Go libres, il en reste {free}.": "Not enough disk space: {needed} GB free needed, {free} left.",
- "Un fichier du moteur léger disparaît dès qu'il est installé : ton antivirus le bloque sans doute. Ajoute ce dossier à ses exclusions, puis réessaie : {path}": "A file of the light engine disappears as soon as it is installed: your antivirus is probably blocking it. Add this folder to its exclusions, then try again: {path}"
+ "Un fichier du moteur léger disparaît dès qu'il est installé : ton antivirus le bloque sans doute. Ajoute ce dossier à ses exclusions, puis réessaie : {path}": "A file of the light engine disappears as soon as it is installed: your antivirus is probably blocking it. Add this folder to its exclusions, then try again: {path}",
+ "le fichier n'est plus sur le site": "the file is no longer on the site",
+ "le site refuse ou est en panne (code {code}), réessaie plus tard": "the site refuses or is down (code {code}), try again later",
+ "connexion sécurisée refusée : vérifie la date et l'heure de l'ordinateur, ou ton antivirus": "secure connection refused: check the computer's date and time, or your antivirus",
+ "pas de connexion internet, ou site injoignable": "no internet connection, or the site cannot be reached",
+ "le site ne répond pas, réessaie plus tard": "the site is not responding, try again later",
+ "la connexion a été coupée, réessaie": "the connection was lost, try again",
+ "le disque est plein": "the disk is full",
+ "fichier ouvert dans un autre programme, ou bloqué par l'antivirus : {path}": "file open in another program, or blocked by the antivirus: {path}",
+ "fichier introuvable : {path}": "file not found: {path}",
+ "plus assez de mémoire : ferme un jeu ou un autre programme": "out of memory: close a game or another program",
+ "la sortie audio ne répond pas : vérifie qu'elle est branchée, ou choisis-en une autre dans les Paramètres": "the audio output is not responding: check that it is plugged in, or choose another one in Settings",
+ "le moteur léger s'est arrêté (détails dans data/moteur-leger.log)": "the light engine stopped (details in data/moteur-leger.log)",
+ "fichier incomplet ou modifié": "incomplete or modified file",
+ "Voix « {name} » créée": "Voice \"{name}\" created",
+ "Son moteur n'est pas encore prêt : {error}": "Its engine is not ready yet: {error}",
+ "La voix est bien enregistrée. Elle se préparera toute seule à sa première phrase, une fois le problème réglé.": "The voice is saved. It will get ready by itself at its first sentence, once the problem is solved.",
+ "Audio trop court ({seconds} s). Il faut au moins {minimum} s de parole, idéalement 15 à 30 s.": "Audio too short ({seconds} s). At least {minimum} s of speech is needed, ideally 15 to 30 s."
 }
