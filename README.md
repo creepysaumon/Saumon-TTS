@@ -118,7 +118,7 @@ Ta personnalisation (dossier `config/`) et le modèle (dossier `data/`) sont con
 | Instagram | — | impossible pour l'instant : Instagram ne laisse pas les applis lire le chat d'un live (seulement les comptes pro via une appli Meta validée) |
 
 Les rôles sont reconnus partout pour les permissions et `!ttsskip` : streamer, modérateurs (Twitch, Kick, YouTube, TikTok), VIP/OG (Twitch, Kick), abonnés et membres (Twitch, Kick, YouTube, TikTok). Le délai entre deux messages d'un même viewer est compté par plateforme.
-- Boutons : **Pause**, **Passer** (coupe le message en cours), **Vider la file**, et la case **TTS activé**.
+- Boutons : **Pause**, **Passer** (coupe le message en cours, ou abandonne celui qui se prépare), **Vider la file**, et la case **TTS activé**.
 
 ### Syntaxe dans le chat
 | Message | Effet |
@@ -126,7 +126,7 @@ Les rôles sont reconnus partout pour les permissions et `!ttsskip` : streamer, 
 | `!tts Salut tout le monde` | lu avec la voix par défaut |
 | `!tts saumon: Salut tout le monde` | lu avec la voix « Saumon » |
 | `!tts voix inconnue: texte` | voix inexistante : tout le texte est lu avec la voix par défaut |
-| `!ttsskip` | (modos et toi) coupe le message en cours |
+| `!ttsskip` | (modos et toi) passe le message en cours : celui qu'on entend, ou celui qui se prépare si rien ne joue |
 
 Le nom de voix ne tient pas compte des majuscules ni des accents.
 

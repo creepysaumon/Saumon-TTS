@@ -68,6 +68,10 @@ Une erreur au lancement passe par `startup.py` : une fenêtre (celle de Windows,
 - `load_config()` vérifie chaque réglage d'après son type dans `DEFAULT_CONFIG` (et `_LIMITS`, `_CHOICES`). Un réglage invalide revient à sa valeur par défaut, un fichier illisible est remplacé. Dans les deux cas, l'ancien fichier est d'abord copié (`config.abime-<date>.json`), et `config.NOTICES` dit à l'interface quoi annoncer. Un nouveau réglage numérique doit avoir ses bornes dans `_LIMITS`.
 - `VoiceLibrary.unreadable()` donne les voix dont la fiche est abîmée. Elles restent visibles dans la liste et ne sont jamais effacées sans confirmation.
 
+## File de lecture
+
+`player.py` a deux fils, synthèse et lecture, qui doivent vivre autant que l'appli : tout ce qui peut échouer pour un message reste dans `_prepare` et `_play`, dont les erreurs sont annoncées sans arrêter la boucle. `!ttsskip` marque le plus ancien message pas encore fini. S'il est en synthèse, le moteur l'abandonne entre deux phrases (`Cancelled`) : une phrase commencée va jusqu'au bout.
+
 ## Traductions
 
 Les traductions sont dans `saumon_tts/locales/<langue>.json` (texte français → traduction). `python scripts/i18n_strings.py` liste les textes manquants.
@@ -90,7 +94,7 @@ Ce qui est couvert :
 - **Nettoyage** (séparateur simulé) : décision, originaux, retour en arrière, voix existantes nettoyées une seule fois, échec sans conséquence, voix supprimée pendant le nettoyage.
 - **Moteur léger** (faux serveur) : repli sur le processeur, redémarrage, extrait imité, silences retirés sans couper les consonnes faibles, phrase ratée redemandée une fois, empreintes des téléchargements.
 - **Moteur** : fin des phrases jouée en entier, découpage du texte, cache des voix, téléchargement du modèle sans jeton Hugging Face.
-- **File de lecture** : ordre, volume, sortie audio, passer, vider, pause, erreurs.
+- **File de lecture** : ordre, volume, sortie audio, passer (pendant la lecture, la synthèse ou la pause), vider, pause, erreurs qui n'arrêtent pas la file.
 - **Mise à jour** : choix de la bonne archive, vérification SHA-256, remplacement du code sans toucher à config/, data/ ni python/, détection des dépendances modifiées, coupure à chaque étape puis reprise, disque plein.
 - **Lancement** : message et journal quand un composant manque.
 - **Fichiers abîmés** : `config.json` et fiches de voix coupés, vides, mal encodés ou aux valeurs invalides ; coupure pendant l'enregistrement.

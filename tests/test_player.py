@@ -199,3 +199,119 @@ def test_queue_limit_holds_with_concurrent_adds(sq, cfg, fake_sd):
     # la synthèse peut déjà avoir sorti quelques messages de la file d'attente
     assert 5 <= accepted <= 5 + 4
     sq.set_paused(False)
+
+
+# --------------------------------------------------------------------------- fils qui ne meurent jamais
+def _broken_once(real):
+    """Échoue au premier appel seulement."""
+    calls = []
+
+    def fn(*a, **k):
+        calls.append(a)
+        if len(calls) == 1:
+            raise OSError("dossier verrouillé")
+        return real(*a, **k)
+    return fn
+
+
+def test_voice_folder_error_does_not_kill_synthesis(sq, fake_sd, events):
+    sq.library.get = _broken_once(sq.library.get)
+    sq.add(req("perdu"))
+    sq.add(req("entendu"))
+    assert fake_sd.wait_played(1)
+    assert any(k == "error" and "dossier verrouillé" in t for k, t in events)
+
+
+@pytest.mark.parametrize("volume", ["fort", None, [1]])
+def test_bad_volume_does_not_kill_playback(sq, fake_sd, cfg, events, volume):
+    cfg["audio"]["volume"] = volume
+    sq.add(req("perdu"))
+    assert wait_until(lambda: any(k == "error" and "Lecture" in t for k, t in events))
+    cfg["audio"]["volume"] = 1.0
+    sq.add(req("entendu"))
+    assert fake_sd.wait_played(1)
+
+
+def test_event_handler_error_does_not_kill_threads(sq, fake_sd):
+    def broken(kind, text):
+        if kind != "info":
+            raise RuntimeError("fenêtre fermée")
+    sq.on_event = broken
+    for i in range(3):
+        sq.add(req(f"m{i}"))
+    assert fake_sd.wait_played(3)
+
+
+# --------------------------------------------------------------------------- passer pendant la synthèse
+@pytest.fixture
+def slow_model(fake_model):
+    """Le modèle attend `gate` avant de rendre chaque phrase."""
+    import threading
+
+    fake_model.gate, fake_model.started = threading.Event(), threading.Event()
+    real = fake_model.generate
+
+    def generate(*a, **k):
+        fake_model.started.set()
+        assert fake_model.gate.wait(10)
+        return real(*a, **k)
+    fake_model.generate = generate
+    return fake_model
+
+
+def test_skip_during_synthesis(sq, fake_sd, slow_model):
+    sq.add(req("Une phrase de spam. " * 40))  # plusieurs morceaux
+    assert slow_model.started.wait(5)
+    sq.skip()
+    sq.add(req("la suite"))
+    slow_model.gate.set()
+    assert fake_sd.wait_played(1)
+    time.sleep(0.2)
+    texts = [c["text"] for c in slow_model.generate_calls]
+    assert len(texts) == 2 and texts[-1] == "la suite"  # abandonné après le morceau en cours
+    assert len(fake_sd.played) == 1
+
+
+def test_skip_while_playing_keeps_the_next_message(sq, fake_sd, slow_model):
+    fake_sd.play_seconds = 30
+    slow_model.gate.set()
+    sq.add(req("premier"))
+    assert fake_sd.wait_played(1)
+    slow_model.gate.clear()
+    slow_model.started.clear()
+    sq.add(req("second"))
+    assert slow_model.started.wait(5)
+    sq.skip()  # « premier » joue, « second » se prépare : seul le premier est passé
+    assert wait_until(lambda: fake_sd.stops == 1, timeout=2)
+    slow_model.gate.set()
+    assert fake_sd.wait_played(2)
+
+
+def test_clear_during_synthesis(sq, fake_sd, slow_model):
+    sq.add(req("a"))
+    sq.add(req("b"))
+    assert slow_model.started.wait(5)
+    sq.clear()
+    slow_model.gate.set()
+    sq.add(req("c"))
+    assert fake_sd.wait_played(1)
+    time.sleep(0.2)
+    assert len(fake_sd.played) == 1 and slow_model.generate_calls[-1]["text"] == "c"
+
+
+def test_skip_with_nothing_running_spares_the_next_message(sq, fake_sd):
+    sq.skip()
+    sq.add(req("bonjour"))
+    assert fake_sd.wait_played(1)
+
+
+def test_skip_while_paused(sq, fake_sd, fake_model):
+    sq.set_paused(True)
+    sq.add(req("un"))
+    sq.add(req("deux"))
+    assert wait_until(lambda: len(fake_model.generate_calls) == 2)
+    sq.skip()
+    sq.set_paused(False)
+    assert fake_sd.wait_played(1)
+    time.sleep(0.3)
+    assert len(fake_sd.played) == 1

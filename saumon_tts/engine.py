@@ -130,6 +130,10 @@ def time_stretch(audio: np.ndarray, speed: float) -> np.ndarray:
     return librosa.effects.time_stretch(audio.astype(np.float32), rate=speed).astype(np.float32)
 
 
+class Cancelled(Exception):
+    """Synthèse abandonnée : le message a été passé (!ttsskip) ou la file vidée."""
+
+
 class TTSEngine:
     def __init__(self, device: str = "auto"):
         self.requested_device = device
@@ -472,8 +476,8 @@ class TTSEngine:
     def _with_cpu_fallback(self, fn):
         try:
             return fn()
-        except light.LightError:
-            raise  # il a déjà essayé le processeur ; les autres moteurs restent sur la carte
+        except (Cancelled, light.LightError):
+            raise  # le léger a déjà essayé le processeur ; les autres moteurs restent sur la carte
         except Exception as exc:
             if self.device == "cpu":
                 raise
@@ -505,7 +509,7 @@ class TTSEngine:
     # ------------------------------------------------------------------ synthèse
     def synthesize(
         self, text: str, voice: Voice, speed: float = 1.0, temperature: float = 0.8,
-        styles: list[str] | None = None, get_voice=None,
+        styles: list[str] | None = None, get_voice=None, cancelled=None,
     ) -> np.ndarray:
         """Retourne un signal float32 mono à 48 kHz (SAMPLE_RATE).
 
@@ -513,11 +517,12 @@ class TTSEngine:
         styles : variations appliquées dès le début du texte. get_voice(nom) -> Voice | None
         sert aux balises (vox:...) ; une voix introuvable laisse la voix du message.
         temperature : moteur classique seulement.
+        cancelled() -> bool est consulté entre deux phrases : vrai, la synthèse s'arrête (Cancelled).
         """
         segs = styles_mod.segments(text, styles or [])
         with self._lock:
             pieces = self._with_cpu_fallback(
-                lambda: self._synthesize(segs, voice, temperature, get_voice)
+                lambda: self._synthesize(segs, voice, temperature, get_voice, cancelled)
             )
         # Vitesse et effets sonores hors du verrou : la synthèse suivante peut commencer.
         out = []
@@ -532,7 +537,7 @@ class TTSEngine:
         return np.concatenate(out).astype(np.float32)
 
     def _synthesize(
-        self, segs, voice: Voice, temperature: float, get_voice=None
+        self, segs, voice: Voice, temperature: float, get_voice=None, cancelled=None
     ) -> list[tuple[np.ndarray, tuple[str, ...]]]:
         """Synthèse brute. Les morceaux consécutifs de mêmes variations sont regroupés, pour
         que les effets (écho...) s'appliquent d'un seul tenant."""
@@ -545,6 +550,12 @@ class TTSEngine:
                     log.warning("Voix introuvable : %s (voix du message utilisée)", name)
                 voices[name] = found or voice
             return voices[name]
+
+        def sentences(text, *limit):
+            for chunk in split_text(text, *limit):
+                if cancelled and cancelled():
+                    raise Cancelled
+                yield chunk
 
         silence = np.zeros(int(SAMPLE_RATE * PAUSE_SECONDS), dtype=np.float32)
         groups: list[tuple[list[np.ndarray], tuple[str, ...]]] = []
@@ -568,21 +579,21 @@ class TTSEngine:
                             ENGINE_CLASSIC if self.uses_classic(v) else ENGINE_EXPRESSIVE] = time.monotonic()
             if v.is_light:
                 model, ref = self.load_light(), self._light_ref(v, keys)
-                for chunk in split_text(text):
+                for chunk in sentences(text):
                     parts.extend([upsample(model.speak(chunk, lang, ref)), silence])
                 continue
             if self.uses_classic(v):
                 gpt, spk = self._classic_voice(v)  # en cache après la première fois
                 gpt = self._classic_emotion(v, keys, gpt, self._classic_pitch(v))
                 temp = styles_mod.classic_temperature(temperature)
-                for chunk in split_text(text, 220):
+                for chunk in sentences(text, 220):
                     wav = self._classic.speak(chunk, lang, gpt, spk, temperature=temp)
                     parts.extend([upsample(np.asarray(wav, dtype=np.float32)), silence])
                 continue
             self._load_expressive()
             cond = self._emotion_cond(v, self._get_cond(v), keys)  # en cache après la première fois
             instruction = styles_mod.instruction(keys, model_language(lang))
-            for chunk in split_text(text):
+            for chunk in sentences(text):
                 wav = self._model.generate(chunk, cond, instruction)
                 parts.extend([np.asarray(wav, dtype=np.float32), silence])
         return [(np.concatenate(p), k) for p, k in groups if p]

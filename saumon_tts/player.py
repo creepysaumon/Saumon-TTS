@@ -11,7 +11,7 @@ from typing import Callable
 import numpy as np
 
 from .commands import TTSRequest
-from .engine import SAMPLE_RATE, TTSEngine
+from .engine import SAMPLE_RATE, Cancelled, TTSEngine
 from .i18n import tr
 from .styles import describe
 from .voices import VoiceLibrary
@@ -36,6 +36,15 @@ def _label(req: TTSRequest) -> str:
     return f"{req.voice}, {extra}" if extra else req.voice
 
 
+class _Job:
+    """Un message accepté, de son arrivée dans la file à la fin de sa lecture."""
+
+    def __init__(self, req: TTSRequest):
+        self.req = req
+        self.audio: np.ndarray | None = None
+        self.skipped = threading.Event()
+
+
 class SpeechQueue:
     def __init__(
         self,
@@ -48,12 +57,12 @@ class SpeechQueue:
         self.library = library
         self.get_config = get_config
         self.on_event = on_event  # (type, texte) : "info" | "speaking" | "idle" | "error"
-        self._requests: queue.Queue[TTSRequest | None] = queue.Queue()
-        self._audio: queue.Queue[tuple[int, TTSRequest, np.ndarray] | None] = queue.Queue(maxsize=2)
-        self._skip = threading.Event()
-        self._generation = 0
+        self._requests: queue.Queue[_Job] = queue.Queue()
+        self._audio: queue.Queue[_Job] = queue.Queue(maxsize=2)
+        self._jobs: list[_Job] = []  # tous les messages pas encore finis, dans l'ordre
+        self._sd = None  # module sounddevice
         self._paused = threading.Event()
-        self._add_lock = threading.Lock()  # plusieurs chats (Twitch, TikTok...) ajoutent en même temps
+        self._lock = threading.Lock()  # plusieurs chats (Twitch, TikTok...) ajoutent en même temps
         threading.Thread(target=self._synth_loop, name="tts-synth", daemon=True).start()
         threading.Thread(target=self._play_loop, name="tts-play", daemon=True).start()
 
@@ -63,26 +72,36 @@ class SpeechQueue:
 
     def add(self, req: TTSRequest) -> bool:
         max_queue = int(self.get_config()["tts"].get("max_queue", 10))
-        with self._add_lock:
-            if max_queue > 0 and self.pending() >= max_queue:
-                self.on_event("info", tr("File pleine, message de {user} ignoré", user=req.display_name))
-                return False
-            self._requests.put(req)
+        with self._lock:
+            full = max_queue > 0 and self.pending() >= max_queue
+            if not full:
+                job = _Job(req)
+                self._jobs.append(job)
+                self._requests.put(job)
+        if full:
+            self.on_event("info", tr("File pleine, message de {user} ignoré", user=req.display_name))
+            return False
         self.on_event("info", tr("En file ({voice}) {user} : {text}", voice=_label(req), user=req.display_name, text=req.text))
         return True
 
     def skip(self) -> None:
-        self._skip.set()
+        """Passe le message en cours : celui qu'on entend, sinon celui qui se prépare."""
+        with self._lock:
+            for job in self._jobs:
+                if not job.skipped.is_set():
+                    job.skipped.set()
+                    return
 
     def clear(self) -> None:
-        self._generation += 1
-        for q in (self._requests, self._audio):
-            while True:
-                try:
-                    q.get_nowait()
-                except queue.Empty:
-                    break
-        self.skip()
+        with self._lock:
+            for job in self._jobs:
+                job.skipped.set()
+            for q in (self._requests, self._audio):
+                while True:
+                    try:
+                        self._jobs.remove(q.get_nowait())
+                    except queue.Empty:
+                        break
         self.on_event("info", tr("File vidée"))
 
     def set_paused(self, paused: bool) -> None:
@@ -92,57 +111,85 @@ class SpeechQueue:
             self._paused.clear()
 
     # --- threads ---
+    # Ces deux boucles ne doivent jamais s'arrêter : l'appli resterait muette jusqu'à sa
+    # relance. Tout ce qui peut échouer pour un message est donc dans _prepare et _play.
+    def _finish(self, job: _Job) -> None:
+        with self._lock:
+            if job in self._jobs:
+                self._jobs.remove(job)
+
+    def _tell(self, kind: str, text: str) -> None:
+        try:
+            self.on_event(kind, text)
+        except Exception:  # fenêtre en cours de fermeture, par exemple
+            log.exception("Événement perdu")
+
     def _synth_loop(self) -> None:
         while True:
-            req = self._requests.get()
-            if req is None:
-                return
-            gen = self._generation
-            voice = self.library.get(req.voice)
-            if voice is None:
-                self.on_event("error", tr("Voix introuvable : {name}", name=req.voice))
-                continue
-            audio_cfg = self.get_config()["audio"]
+            job = self._requests.get()
             try:
-                audio = self.engine.synthesize(
-                    req.text,
-                    voice,
-                    speed=float(audio_cfg.get("speed", 1.0)),
-                    temperature=float(audio_cfg.get("temperature", 0.8)),
-                    get_voice=self.library.get,
-                )
+                ready = not job.skipped.is_set() and self._prepare(job)
+            except Cancelled:
+                ready = False
             except Exception as exc:
                 log.exception("Synthèse impossible")
-                self.on_event("error", tr("Synthèse impossible : {error}", error=exc))
-                continue
-            if gen == self._generation:
-                self._audio.put((gen, req, audio))
+                self._tell("error", tr("Synthèse impossible : {error}", error=exc))
+                ready = False
+            if ready and not job.skipped.is_set():
+                self._audio.put(job)
+            else:
+                self._finish(job)
+
+    def _prepare(self, job: _Job) -> bool:
+        req = job.req
+        voice = self.library.get(req.voice)
+        if voice is None:
+            self._tell("error", tr("Voix introuvable : {name}", name=req.voice))
+            return False
+        audio_cfg = self.get_config()["audio"]
+        job.audio = self.engine.synthesize(
+            req.text,
+            voice,
+            speed=float(audio_cfg.get("speed", 1.0)),
+            temperature=float(audio_cfg.get("temperature", 0.8)),
+            get_voice=self.library.get,
+            cancelled=job.skipped.is_set,
+        )
+        return True
 
     def _play_loop(self) -> None:
-        import sounddevice as sd
-
+        try:
+            self._sound()
+        except Exception:  # nouvel essai, avec un message d'erreur, à la première lecture
+            log.exception("Système audio indisponible")
         while True:
-            item = self._audio.get()
-            if item is None:
-                return
-            while self._paused.is_set():
+            job = self._audio.get()
+            while self._paused.is_set() and not job.skipped.is_set():
                 time.sleep(0.2)
-            gen, req, audio = item
-            if gen != self._generation:  # la file a été vidée entre-temps
-                continue
-            audio_cfg = self.get_config()["audio"]
-            volume = max(0.0, min(1.5, float(audio_cfg.get("volume", 0.9))))
-            device = audio_cfg.get("output_device")
-            self._skip.clear()
-            self.on_event("speaking", f"{req.display_name} ({_label(req)}) : {req.text}")
-            try:
-                sd.play(np.clip(audio * volume, -1, 1), SAMPLE_RATE, device=device)
-                stream = sd.get_stream()
-                while stream.active:
-                    if self._skip.wait(0.05):
-                        sd.stop()
-                        break
-            except Exception as exc:
-                log.exception("Lecture impossible")
-                self.on_event("error", tr("Lecture audio impossible : {error}", error=exc))
-            self.on_event("idle", "")
+            if not job.skipped.is_set():
+                self._tell("speaking", f"{job.req.display_name} ({_label(job.req)}) : {job.req.text}")
+                try:
+                    self._play(job)
+                except Exception as exc:
+                    log.exception("Lecture impossible")
+                    self._tell("error", tr("Lecture audio impossible : {error}", error=exc))
+                self._tell("idle", "")
+            self._finish(job)
+
+    def _sound(self):
+        if self._sd is None:
+            import sounddevice
+
+            self._sd = sounddevice
+        return self._sd
+
+    def _play(self, job: _Job) -> None:
+        sd = self._sound()
+        audio_cfg = self.get_config()["audio"]
+        volume = max(0.0, min(1.5, float(audio_cfg.get("volume", 0.9))))
+        sd.play(np.clip(job.audio * volume, -1, 1), SAMPLE_RATE, device=audio_cfg.get("output_device"))
+        stream = sd.get_stream()
+        while stream.active:
+            if job.skipped.wait(0.05):
+                sd.stop()
+                break
