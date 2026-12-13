@@ -244,9 +244,11 @@ class TTSEngine:
             self._unload(other)
         return False
 
-    def release_unused(self, used) -> None:
-        """Décharge les moteurs qui ne servent plus à aucune voix (`used` : ceux qui servent)."""
+    def release_unused(self, engines_in_use) -> None:
+        """Décharge les moteurs qui ne servent plus à aucune voix. engines_in_use() donne ceux qui
+        servent : appelé une fois le moteur libre, au cas où une voix aurait changé entre-temps."""
         with self._lock:
+            used = engines_in_use()
             for engine in (ENGINE_EXPRESSIVE, ENGINE_CLASSIC, ENGINE_LIGHT):
                 if engine not in used and self.is_loaded(engine):
                     log.info("Plus aucune voix n'utilise le moteur %s : il est déchargé.", engine)

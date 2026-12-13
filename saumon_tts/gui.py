@@ -857,9 +857,9 @@ class MainWindow(QMainWindow):
     def _release_unused_engines(self):
         """Après la suppression d'une voix ou un changement de moteur : rend la mémoire inutile."""
         used = self._engines_in_use()
-        if not self._model_loading and any(self.engine.is_loaded(e) for e in ENGINE_LABELS if e not in used):
-            # à part : une phrase en cours garde le moteur occupé
-            threading.Thread(target=self.engine.release_unused, args=(used,), daemon=True).start()
+        if self._model_loading or any(self.engine.is_loaded(e) for e in ENGINE_LABELS if e not in used):
+            # à part : une phrase ou un chargement en cours garde le moteur occupé
+            threading.Thread(target=self.engine.release_unused, args=(self._engines_in_use,), daemon=True).start()
 
     def _refresh_voices(self):
         self._release_unused_engines()

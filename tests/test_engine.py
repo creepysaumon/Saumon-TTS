@@ -769,9 +769,41 @@ def test_nothing_unloaded_when_free_memory_is_unknown(engine, fake_model, fake_c
 
 def test_unused_engines_are_released(engine, fake_model, fake_light):
     engine._light = fake_light
-    engine.release_unused({"expressif"})
+    engine.release_unused(lambda: {"expressif"})
     assert engine._model is fake_model and engine._classic is None
     assert engine._light is None and fake_light.closed
+
+
+def test_release_waits_for_the_engine_then_checks_again(engine, fake_classic):
+    """Une voix repasse au classique pendant qu'une phrase occupe le moteur : il n'est pas déchargé."""
+    import threading
+
+    used = {"expressif"}
+    with engine.lock:
+        thread = threading.Thread(target=engine.release_unused, args=(lambda: used,))
+        thread.start()
+        used.add("classique")
+    thread.join(5)
+    assert engine._classic is fake_classic
+
+
+@pytest.mark.parametrize("first, second", [("expressif", "classique"), ("classique", "expressif")])
+def test_big_engines_take_turns_on_a_small_card(small_gpu, voice, classic_voice, fake_model, fake_classic,
+                                                tmp_path, monkeypatch, first, second):
+    """Carte de 8 Go : jamais les deux gros moteurs à la fois, et chaque voix est lue."""
+    from saumon_tts import classic, expressive
+
+    monkeypatch.setattr(classic, "ensure_model_downloaded", lambda: "dir")
+    monkeypatch.setattr(classic, "ClassicModel", lambda d, dev: fake_classic)
+    monkeypatch.setattr(engine_mod, "ensure_model_downloaded", lambda: tmp_path)
+    monkeypatch.setattr(expressive, "ExpressiveModel", lambda d, dev: fake_model)
+    monkeypatch.setattr(engine_mod, "OLD_MODEL_DIR", tmp_path / "absent")
+    eng = small_gpu(8)
+    eng.device = "cpu"  # les faux latents ne quittent pas le processeur ; seule la mémoire est simulée
+    voices = {"expressif": voice, "classique": classic_voice}
+    for name in (first, second, first):
+        assert eng.synthesize("Bonjour", voices[name]).size
+        assert eng.is_loaded(name) and not eng.is_loaded({"expressif": "classique", "classique": "expressif"}[name])
 
 
 # --------------------------------------------------------------------------- fin des phrases
