@@ -74,7 +74,7 @@ class Cleaner:
 
         accel.prepare_environment()
         device = accel.pick_device(torch, self.requested_device)
-        if device == "cuda" and torch.cuda.mem_get_info()[0] / 2**30 < VRAM_NEEDED:
+        if device == "cuda" and (accel.free_memory(torch, device) or 0.0) < VRAM_NEEDED:
             log.info("Mémoire graphique occupée : nettoyage des extraits sur le processeur.")
             return "cpu"
         return device
