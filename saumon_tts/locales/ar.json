@@ -225,6 +225,7 @@
  "TTS : {example}": "TTS: {example}",
  "Choisir la voix : {example}": "اختيار الصوت: {example}",
  "Pet : {sound}": "ضرطة: {sound}",
+ "Rot : {sound}": "تجشؤ: {sound}",
  "{normal} = voix normale": "‏{normal} = الصوت العادي",
  "Exemple : {example}": "مثال: {example}",
  "Modos : {command} coupe la lecture": "المشرفون: {command} يوقف القراءة",

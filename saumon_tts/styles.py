@@ -295,6 +295,8 @@ def parse_styles(text: str) -> tuple[list[str], str]:
         if kind in ("sound", "voice", "lang"):  # restent dans le texte, à leur place
             kept += m.group(0).strip() + " "
         elif kind == "normal":
+            if kept:  # « (echo) (burp) (normal) ouf » : le bruitage garde son effet
+                break
             keys = []
         elif key not in keys and len(keys) < MAX_STYLES_PER_MESSAGE:
             keys.append(key)
@@ -403,7 +405,9 @@ def segments(text: str, initial=()) -> list[Segment]:
         if not in_group:
             current = []
             in_group = True
-        if kind == "style" and key not in current and len(current) < MAX_STYLES_PER_MESSAGE:
+        if kind == "normal":  # même juste après un bruitage : « (echo) (burp) (normal) ouf »
+            current = []
+        elif key not in current and len(current) < MAX_STYLES_PER_MESSAGE:
             current.append(key)
     flush_text(text[pos:])
     return out

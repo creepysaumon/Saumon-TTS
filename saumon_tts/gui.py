@@ -1502,7 +1502,7 @@ class MainWindow(QMainWindow):
             txt += "<br>" + tr("Effets : {list}", list=effects)
             txt += "<br>" + tr(
                 "Bruitage : {sound}. Tout se place n'importe où dans le message, {normal} remet la voix normale.",
-                sound="(fart)", normal="(normal)",
+                sound="(fart) (burp)", normal="(normal)",
             )
             txt += "<br>" + tr(
                 "Changer de voix ou de langue pour la suite du message : {voice} {lang}",

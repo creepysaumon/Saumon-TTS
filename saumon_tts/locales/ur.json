@@ -225,6 +225,7 @@
  "TTS : {example}": "TTS: {example}",
  "Choisir la voix : {example}": "آواز چنیں: {example}",
  "Pet : {sound}": "پاد: {sound}",
+ "Rot : {sound}": "ڈکار: {sound}",
  "{normal} = voix normale": "‏{normal} = عام آواز",
  "Exemple : {example}": "مثال: {example}",
  "Modos : {command} coupe la lecture": "موڈز: {command} پڑھنا روکتا ہے",

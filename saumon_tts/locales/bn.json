@@ -225,6 +225,7 @@
  "TTS : {example}": "TTS: {example}",
  "Choisir la voix : {example}": "কণ্ঠ বেছে নিন: {example}",
  "Pet : {sound}": "পাদ: {sound}",
+ "Rot : {sound}": "ঢেকুর: {sound}",
  "{normal} = voix normale": "{normal} = স্বাভাবিক কণ্ঠ",
  "Exemple : {example}": "উদাহরণ: {example}",
  "Modos : {command} coupe la lecture": "মডারেটর: {command} পড়া থামায়",

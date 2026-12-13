@@ -225,6 +225,7 @@
  "TTS : {example}": "TTS: {example}",
  "Choisir la voix : {example}": "आवाज़ चुनें: {example}",
  "Pet : {sound}": "पाद: {sound}",
+ "Rot : {sound}": "डकार: {sound}",
  "{normal} = voix normale": "{normal} = सामान्य आवाज़",
  "Exemple : {example}": "उदाहरण: {example}",
  "Modos : {command} coupe la lecture": "मॉड: {command} प्लेबैक रोकता है",

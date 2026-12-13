@@ -33,7 +33,8 @@ def build_manual(cfg: dict, voice_names: list[str], limit: int = MAX_CHARS) -> s
         effects = " ".join(f"({s.key})" for s in styles.STYLES.values() if not s.emotion)
         parts.append((0, tr("Émotions : {list}", list=emotions)))
         parts.append((2, tr("Effets : {list}", list=effects)))
-        parts.append((2, tr("Pet : {sound}", sound="(fart)")))
+        parts.append((0, tr("Pet : {sound}", sound="(fart)")))
+        parts.append((0, tr("Rot : {sound}", sound="(burp)")))
         if allow_choice:
             parts.append((3, tr("Changer en cours de message : {voice} {lang}",
                                 voice=f"(vox:{example_voice})", lang="(lang:en)")))
