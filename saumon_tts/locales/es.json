@@ -304,5 +304,10 @@
  "Le fichier de réglages (config.json) était illisible : les réglages par défaut sont utilisés.": "No se pudo leer el archivo de ajustes (config.json): se usan los ajustes predeterminados.",
  "Des réglages invalides ont été remis à leur valeur par défaut : {names}.": "Se restablecieron a su valor predeterminado los ajustes no válidos: {names}.",
  "L'ancien fichier est gardé dans le dossier config : {file}": "El archivo anterior se conserva en la carpeta config: {file}",
- "Ses extraits seront effacés aussi : {path}": "Sus fragmentos también se borrarán: {path}"
+ "Ses extraits seront effacés aussi : {path}": "Sus fragmentos también se borrarán: {path}",
+ "Saumon-TTS n'a pas pu démarrer.": "Saumon-TTS no pudo iniciarse.",
+ "Un composant manque ou est bloqué (antivirus, installation interrompue) : relance {script}, dans le dossier de l'application. Tes réglages et tes voix sont conservés.": "Falta un componente o está bloqueado (antivirus, instalación interrumpida): vuelve a ejecutar {script}, en la carpeta de la aplicación. Tus ajustes y tus voces se conservan.",
+ "Redémarre le PC puis réessaie. Si le problème revient, signale-le en joignant le journal.": "Reinicia el PC e inténtalo de nuevo. Si el problema vuelve, avísanos adjuntando el registro.",
+ "Détail : {error}": "Detalle: {error}",
+ "Journal : {path}": "Registro: {path}"
 }

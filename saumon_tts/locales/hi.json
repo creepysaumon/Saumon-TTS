@@ -304,5 +304,10 @@
  "Le fichier de réglages (config.json) était illisible : les réglages par défaut sont utilisés.": "सेटिंग फ़ाइल (config.json) पढ़ी नहीं जा सकी: डिफ़ॉल्ट सेटिंग इस्तेमाल हो रही हैं।",
  "Des réglages invalides ont été remis à leur valeur par défaut : {names}.": "ग़लत सेटिंग को डिफ़ॉल्ट मान पर वापस कर दिया गया: {names}.",
  "L'ancien fichier est gardé dans le dossier config : {file}": "पुरानी फ़ाइल config फ़ोल्डर में रखी गई है: {file}",
- "Ses extraits seront effacés aussi : {path}": "इसके ऑडियो क्लिप भी मिटा दिए जाएँगे: {path}"
+ "Ses extraits seront effacés aussi : {path}": "इसके ऑडियो क्लिप भी मिटा दिए जाएँगे: {path}",
+ "Saumon-TTS n'a pas pu démarrer.": "Saumon-TTS शुरू नहीं हो सका।",
+ "Un composant manque ou est bloqué (antivirus, installation interrompue) : relance {script}, dans le dossier de l'application. Tes réglages et tes voix sont conservés.": "कोई हिस्सा ग़ायब है या रोका गया है (एंटीवायरस, अधूरा इंस्टॉलेशन): ऐप के फ़ोल्डर में {script} फिर से चलाओ। तुम्हारी सेटिंग और आवाज़ें सुरक्षित रहेंगी।",
+ "Redémarre le PC puis réessaie. Si le problème revient, signale-le en joignant le journal.": "PC को रीस्टार्ट करके फिर कोशिश करो। समस्या फिर आए तो लॉग के साथ इसकी जानकारी दो।",
+ "Détail : {error}": "विवरण: {error}",
+ "Journal : {path}": "लॉग: {path}"
 }

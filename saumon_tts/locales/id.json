@@ -304,5 +304,10 @@
  "Le fichier de réglages (config.json) était illisible : les réglages par défaut sont utilisés.": "Berkas pengaturan (config.json) tidak terbaca: pengaturan bawaan digunakan.",
  "Des réglages invalides ont été remis à leur valeur par défaut : {names}.": "Pengaturan yang tidak valid dikembalikan ke nilai bawaan: {names}.",
  "L'ancien fichier est gardé dans le dossier config : {file}": "Berkas lama disimpan di folder config: {file}",
- "Ses extraits seront effacés aussi : {path}": "Klipnya juga akan dihapus: {path}"
+ "Ses extraits seront effacés aussi : {path}": "Klipnya juga akan dihapus: {path}",
+ "Saumon-TTS n'a pas pu démarrer.": "Saumon-TTS tidak dapat dijalankan.",
+ "Un composant manque ou est bloqué (antivirus, installation interrompue) : relance {script}, dans le dossier de l'application. Tes réglages et tes voix sont conservés.": "Ada komponen yang hilang atau diblokir (antivirus, instalasi terputus): jalankan lagi {script} di folder aplikasi. Pengaturan dan suaramu tetap disimpan.",
+ "Redémarre le PC puis réessaie. Si le problème revient, signale-le en joignant le journal.": "Nyalakan ulang PC lalu coba lagi. Jika masalah muncul lagi, laporkan dengan melampirkan log.",
+ "Détail : {error}": "Rincian: {error}",
+ "Journal : {path}": "Log: {path}"
 }

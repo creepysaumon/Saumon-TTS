@@ -194,7 +194,7 @@ Certains antivirus se méfient quand même des scripts qui téléchargent des fi
 - **Message « réglages illisibles » ou « réglages invalides » au lancement** : le fichier `config/config.json` était abîmé. L'application repart avec des réglages sains et garde l'ancien fichier à côté, sous le nom `config.abime-<date>.json`.
 - **Une voix apparaît avec ⚠ et « fiche illisible »** : ses extraits sont intacts dans `config/voices/`. Crée une nouvelle voix avec ces fichiers, puis supprime celle qui est abîmée.
 - **Rien ne se passe dans le chat** : vérifie l'orthographe de la chaîne, le statut affiché à côté du champ (YouTube et TikTok ne se connectent que pendant un live), la case *TTS activé*, la permission choisie et l'onglet *Journal*.
-- **L'application ne s'ouvre pas** : lance `lancer-debug.bat` pour voir le message d'erreur.
+- **« Saumon-TTS n'a pas pu démarrer »** : suis l'indication de la fenêtre. Le plus souvent, relancer `install.bat` (ou `bash install.sh`) suffit. Si aucune fenêtre n'apparaît, lance `lancer-debug.bat`.
 - Les détails des erreurs sont dans `data/saumon-tts.log` (et `data/moteur-leger.log` pour le moteur léger).
 
 ## Licence

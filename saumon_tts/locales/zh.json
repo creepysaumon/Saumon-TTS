@@ -304,5 +304,10 @@
  "Le fichier de réglages (config.json) était illisible : les réglages par défaut sont utilisés.": "设置文件（config.json）无法读取：现在使用默认设置。",
  "Des réglages invalides ont été remis à leur valeur par défaut : {names}.": "无效的设置已恢复为默认值：{names}。",
  "L'ancien fichier est gardé dans le dossier config : {file}": "旧文件保留在 config 文件夹中：{file}",
- "Ses extraits seront effacés aussi : {path}": "其音频片段也会被删除：{path}"
+ "Ses extraits seront effacés aussi : {path}": "其音频片段也会被删除：{path}",
+ "Saumon-TTS n'a pas pu démarrer.": "Saumon-TTS 无法启动。",
+ "Un composant manque ou est bloqué (antivirus, installation interrompue) : relance {script}, dans le dossier de l'application. Tes réglages et tes voix sont conservés.": "缺少某个组件或组件被阻止（杀毒软件、安装中断）：请在应用文件夹中重新运行 {script}。你的设置和声音会保留。",
+ "Redémarre le PC puis réessaie. Si le problème revient, signale-le en joignant le journal.": "请重启电脑后再试。如果问题再次出现，请反馈并附上日志。",
+ "Détail : {error}": "详情：{error}",
+ "Journal : {path}": "日志：{path}"
 }

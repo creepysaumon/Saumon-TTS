@@ -304,5 +304,10 @@
  "Le fichier de réglages (config.json) était illisible : les réglages par défaut sont utilisés.": "تعذّرت قراءة ملف الإعدادات (config.json): تُستخدم الإعدادات الافتراضية.",
  "Des réglages invalides ont été remis à leur valeur par défaut : {names}.": "أُعيدت الإعدادات غير الصالحة إلى قيمها الافتراضية: {names}.",
  "L'ancien fichier est gardé dans le dossier config : {file}": "احتُفظ بالملف القديم في مجلد config: {file}",
- "Ses extraits seront effacés aussi : {path}": "ستُحذف مقاطعه أيضًا: {path}"
+ "Ses extraits seront effacés aussi : {path}": "ستُحذف مقاطعه أيضًا: {path}",
+ "Saumon-TTS n'a pas pu démarrer.": "تعذّر تشغيل Saumon-TTS.",
+ "Un composant manque ou est bloqué (antivirus, installation interrompue) : relance {script}, dans le dossier de l'application. Tes réglages et tes voix sont conservés.": "أحد المكوّنات مفقود أو محظور (مضاد فيروسات أو تثبيت متوقف): شغّل {script} مجددًا من مجلد التطبيق. إعداداتك وأصواتك محفوظة.",
+ "Redémarre le PC puis réessaie. Si le problème revient, signale-le en joignant le journal.": "أعد تشغيل الحاسوب ثم حاول مجددًا. إن تكررت المشكلة فأبلغ عنها وأرفق السجل.",
+ "Détail : {error}": "التفاصيل: {error}",
+ "Journal : {path}": "السجل: {path}"
 }
