@@ -80,7 +80,7 @@ Si tu viens de la version 0.2.0 ou d'avant, tes réglages (`config.json`), tes v
 
 Ta personnalisation (dossier `config/`) et le modèle (dossier `data/`) sont conservés, ainsi que le Python embarqué.
 
-- **Depuis l'application** : au démarrage, Saumon-TTS regarde sur GitHub s'il existe une nouvelle version et l'indique en bas à droite de la fenêtre (« ⬆ Version X disponible »). Clique dessus, ou sur **Rechercher une mise à jour** (onglet *Paramètres* ou menu *Fichier*). La nouvelle version est téléchargée, vérifiée (empreinte SHA-256) puis installée ; l'application propose ensuite de redémarrer. Si les dépendances ont changé, elle se ferme et relance `install.bat` (sous macOS/Linux : lance `bash install.sh`). La vérification au démarrage se désactive dans *Paramètres*.
+- **Depuis l'application** : au démarrage, Saumon-TTS regarde sur GitHub s'il existe une nouvelle version et l'indique en bas à droite de la fenêtre (« ⬆ Version X disponible »). Clique dessus, ou sur **Rechercher une mise à jour** (onglet *Paramètres* ou menu *Fichier*). La nouvelle version est téléchargée, vérifiée (empreinte SHA-256) puis installée ; l'application propose ensuite de redémarrer. Si la mise à jour est coupée en route (panne de courant, PC éteint), elle se termine toute seule au lancement suivant. Si les dépendances ont changé, elle se ferme et relance `install.bat` (sous macOS/Linux : lance `bash install.sh`). La vérification au démarrage se désactive dans *Paramètres*.
 - **Sans ouvrir l'application** : ferme Saumon-TTS puis double-clique sur `upgrade.bat` (Windows) ou lance `./upgrade.sh` (macOS/Linux).
 - **Depuis la version 0.1.1** (qui n'a pas encore la mise à jour intégrée) : télécharge la nouvelle version sur la page [Releases](https://github.com/creepysaumon/Saumon-TTS/releases/latest), décompresse-la, puis copie le **contenu** du dossier obtenu dans ton dossier Saumon-TTS en acceptant de remplacer les fichiers. Ta personnalisation n'est pas dans l'archive, elle reste en place.
 
@@ -191,8 +191,10 @@ Certains antivirus se méfient quand même des scripts qui téléchargent des fi
 - **« Modèle : prêt sur Processeur » alors que j'ai une carte graphique** : mets à jour le pilote de ta carte (NVIDIA, AMD Adrenalin ou Intel), puis relance `install.bat` (il remplace PyTorch si la carte détectée a changé). Vérifie aussi dans la table plus haut que ta carte est prise en charge.
 - **Carte AMD sous Windows, erreur de DLL manquante** : installe le [Visual C++ Redistributable x64](https://aka.ms/vs/17/release/vc_redist.x64.exe). Désactive aussi Smart App Control s'il bloque ROCm.
 - **Fichier audio illisible** : vérifie qu'il se lit dans un lecteur multimédia ; sinon convertis-le en wav (Audacity, par exemple).
+- **Message « réglages illisibles » ou « réglages invalides » au lancement** : le fichier `config/config.json` était abîmé. L'application repart avec des réglages sains et garde l'ancien fichier à côté, sous le nom `config.abime-<date>.json`.
+- **Une voix apparaît avec ⚠ et « fiche illisible »** : ses extraits sont intacts dans `config/voices/`. Crée une nouvelle voix avec ces fichiers, puis supprime celle qui est abîmée.
 - **Rien ne se passe dans le chat** : vérifie l'orthographe de la chaîne, le statut affiché à côté du champ (YouTube et TikTok ne se connectent que pendant un live), la case *TTS activé*, la permission choisie et l'onglet *Journal*.
-- **L'application ne s'ouvre pas** : lance `lancer-debug.bat` pour voir le message d'erreur.
+- **« Saumon-TTS n'a pas pu démarrer »** : suis l'indication de la fenêtre. Le plus souvent, relancer `install.bat` (ou `bash install.sh`) suffit. Si aucune fenêtre n'apparaît, lance `lancer-debug.bat`.
 - Les détails des erreurs sont dans `data/saumon-tts.log` (et `data/moteur-leger.log` pour le moteur léger).
 
 ## Licence

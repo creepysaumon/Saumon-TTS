@@ -298,5 +298,20 @@
  "Léger (conseillé) : le moins gourmand en mémoire graphique, 10 langues (les autres sont lues en anglais). Il ne joue une émotion que si la voix a un extrait de cette émotion, sinon il garde la voix normale. Expressif : émotions plus marquées, 23 langues, demande une carte graphique avec 8 Go de mémoire ou plus. Classique : parfois plus fidèle à certaines voix, 17 langues (les autres sont lues en anglais), usage non commercial. Le moteur se change à tout moment dans la colonne « Moteur ».": "हल्का (सुझाया गया): सबसे कम ग्राफ़िक्स मेमोरी लेता है, 10 भाषाएँ (बाकी अंग्रेज़ी में पढ़ी जाती हैं)। यह कोई भावना तभी निभाता है जब आवाज़ के पास उस भावना का क्लिप हो, नहीं तो सामान्य आवाज़ रहती है। अभिव्यंजक: भावनाएँ ज़्यादा स्पष्ट, 23 भाषाएँ, 8 GB या अधिक मेमोरी वाला ग्राफ़िक्स कार्ड चाहिए। क्लासिक: कुछ आवाज़ों के लिए कभी-कभी ज़्यादा मिलता-जुलता, 17 भाषाएँ (बाकी अंग्रेज़ी में पढ़ी जाती हैं), केवल गैर-व्यावसायिक उपयोग। इंजन कभी भी \"इंजन\" कॉलम में बदला जा सकता है।",
  "Léger : le moins gourmand en mémoire graphique": "हल्का: सबसे कम ग्राफ़िक्स मेमोरी लेता है",
  "Classique : parfois plus fidèle à la voix": "क्लासिक: कभी-कभी आवाज़ से ज़्यादा मिलता-जुलता",
- "Léger": "हल्का"
+ "Léger": "हल्का",
+ "fiche illisible": "फ़ाइल पढ़ी नहीं जा सकी",
+ "La fiche de la voix « {name} » est abîmée, mais ses extraits sont toujours là : {path}. Crée une nouvelle voix avec ces fichiers, puis supprime l'ancienne.": "आवाज़ \"{name}\" की जानकारी वाली फ़ाइल ख़राब है, लेकिन उसके ऑडियो क्लिप अब भी यहाँ हैं: {path}. इन फ़ाइलों से नई आवाज़ बनाओ, फिर पुरानी को हटा दो।",
+ "Le fichier de réglages (config.json) était illisible : les réglages par défaut sont utilisés.": "सेटिंग फ़ाइल (config.json) पढ़ी नहीं जा सकी: डिफ़ॉल्ट सेटिंग इस्तेमाल हो रही हैं।",
+ "Des réglages invalides ont été remis à leur valeur par défaut : {names}.": "ग़लत सेटिंग को डिफ़ॉल्ट मान पर वापस कर दिया गया: {names}.",
+ "L'ancien fichier est gardé dans le dossier config : {file}": "पुरानी फ़ाइल config फ़ोल्डर में रखी गई है: {file}",
+ "Ses extraits seront effacés aussi : {path}": "इसके ऑडियो क्लिप भी मिटा दिए जाएँगे: {path}",
+ "Saumon-TTS n'a pas pu démarrer.": "Saumon-TTS शुरू नहीं हो सका।",
+ "Un composant manque ou est bloqué (antivirus, installation interrompue) : relance {script}, dans le dossier de l'application. Tes réglages et tes voix sont conservés.": "कोई हिस्सा ग़ायब है या रोका गया है (एंटीवायरस, अधूरा इंस्टॉलेशन): ऐप के फ़ोल्डर में {script} फिर से चलाओ। तुम्हारी सेटिंग और आवाज़ें सुरक्षित रहेंगी।",
+ "Redémarre le PC puis réessaie. Si le problème revient, signale-le en joignant le journal.": "PC को रीस्टार्ट करके फिर कोशिश करो। समस्या फिर आए तो लॉग के साथ इसकी जानकारी दो।",
+ "Détail : {error}": "विवरण: {error}",
+ "Journal : {path}": "लॉग: {path}",
+ "Mise à jour non installée, rien n'a été modifié ({error}).": "अपडेट इंस्टॉल नहीं हुआ, कुछ भी नहीं बदला ({error})।",
+ "Un fichier de l'application est bloqué ({error}). Ferme Saumon-TTS puis relance-le : la mise à jour se terminera toute seule.": "ऐप की एक फ़ाइल लॉक है ({error})। Saumon-TTS बंद करके फिर से खोलो: अपडेट अपने आप पूरा हो जाएगा।",
+ "Cette version ne peut pas être vérifiée (empreinte SHA-256 absente) : elle n'est pas installée. Réessaie plus tard.": "इस संस्करण की जाँच नहीं हो सकती (SHA-256 चेकसम नहीं है): इसे इंस्टॉल नहीं किया गया। बाद में फिर कोशिश करो।",
+ "L'installation de la version {version} n'est pas terminée.": "संस्करण {version} का इंस्टॉलेशन पूरा नहीं हुआ है।"
 }

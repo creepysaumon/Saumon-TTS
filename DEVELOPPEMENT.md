@@ -37,7 +37,7 @@ saumon_tts/          code source
 
 - **Classique** (`saumon_tts/classic.py`) : XTTS-v2. Le timbre et le ton sont calculés sur 60 s d'extraits au plus, puis gardés dans `latents.pt`, dans le dossier de la voix. Pour une émotion, il prend le ton de l'extrait d'émotion de la voix. S'il n'y en a pas, il ajoute l'écart entre un acteur ému et le même acteur neutre (`saumon_tts/assets/emotions/`).
 - **Expressif** (`saumon_tts/expressive.py`) : VoxCPM2. La référence est le passage de 60 s le plus parlé et le plus vivant des extraits, gardée dans `voix.pt`. L'émotion est une courte consigne écrite entre parenthèses devant le texte (« en colère, crie »). Les parenthèses tapées dans le chat sont donc retirées avant la synthèse.
-- **Léger** (`saumon_tts/light.py`) : Qwen3-TTS 0.6B Base, fichiers GGUF publiés par mradermacher (Q8_0). Il tourne dans `llama-server`, le programme officiel de llama.cpp (version figée, variante Vulkan ou Metal), téléchargé avec le modèle dans `data/models/qwen3tts/` ; toutes les empreintes SHA-256 sont vérifiées. Le serveur écoute sur 127.0.0.1 avec une clé tirée au hasard et s'arrête avec l'appli ; son journal est `data/moteur-leger.log`. La référence est le passage de 15 s le plus posé des extraits (et le tirage est plus sage que celui du serveur, voir `SAMPLING`, pour éviter les envolées dans les aigus), ou l'extrait de l'émotion demandée s'il existe. En cas de panne sur la carte, il redémarre sur le processeur sans toucher aux autres moteurs.
+- **Léger** (`saumon_tts/light.py`) : Qwen3-TTS 0.6B Base, fichiers GGUF publiés par mradermacher (Q8_0). Il tourne dans `llama-server`, le programme officiel de llama.cpp (version figée, variante Vulkan ou Metal), téléchargé avec le modèle dans `data/models/qwen3tts/` ; toutes les empreintes SHA-256 sont vérifiées. Le serveur écoute sur 127.0.0.1 avec une clé tirée au hasard et s'arrête avec l'appli ; son journal est `data/moteur-leger.log`. La référence est le passage de 15 s le plus posé des extraits (et le tirage est plus sage que celui du serveur, voir `SAMPLING`, pour éviter les envolées dans les aigus), ou l'extrait de l'émotion demandée s'il existe. Le modèle rate parfois une phrase (muette, ou sans fin jusqu'au garde-fou de durée) : elle est redemandée une seule fois, et les silences autour de la voix sont retirés (`trim_silence`). En cas de panne sur la carte, il redémarre sur le processeur sans toucher aux autres moteurs.
 - `saumon_tts/engine.py` choisit le moteur de chaque voix, charge les modèles à la demande et repasse sur le processeur si le GPU échoue. Toute l'application sort du son à 48 kHz.
 - `voxcpm` est installé avec `--no-deps` (`requirements-modele.txt`) : ses dépendances utiles sont dans `requirements.txt`.
 
@@ -48,6 +48,18 @@ saumon_tts/          code source
 - `saumon_tts/cleanup.py` décide quoi garder : la voix seule, ou l'extrait tel quel s'il est déjà propre (reste sous -25 dB) ou si la séparation a raté. `saumon_tts/separator.py` contient le séparateur : Hybrid Demucs, fourni avec torchaudio (~320 Mo, téléchargé au premier nettoyage dans `data/models/hdemucs/`, empreinte vérifiée). Le code de Demucs est sous licence MIT.
 - `VoiceLibrary.clean()` repart toujours des originaux, travaille dans `config/voices/<voix>.tmp`, puis remplace les fichiers et efface les caches des deux moteurs sous le verrou du moteur. En cas d'erreur, rien ne change.
 - Dans `meta.json`, `cleaned` vaut `true` (fait), `false` (refusé ou annulé par l'utilisateur) ou est absent (voix d'avant la 0.3.2 ou échec : l'appli essaie au lancement).
+
+## Mise à jour
+
+`updater.py` télécharge et vérifie l'archive (une version sans empreinte SHA-256 est refusée), puis `pending.py` l'installe en deux temps : tout est copié dans `.maj-en-cours/`, puis chaque fichier est déplacé à sa place, `saumon_tts/__init__.py` (la version) en dernier. `main.py` appelle `pending.finish()` avant tout autre import, pour terminer une mise à jour coupée. `pending.py` n'importe donc rien de l'application : garde-le ainsi. Si les dépendances ont changé, `data/installation-a-finir` fait reproposer `install.bat` à chaque lancement, jusqu'à ce que l'installation aille au bout.
+
+Une erreur au lancement passe par `startup.py` : une fenêtre (celle de Windows, sans Qt) et le détail dans `data/saumon-tts.log`.
+
+## Réglages et fiches des voix
+
+- `config.json` et les `meta.json` s'écrivent avec `paths.write_text_atomic` : une coupure laisse l'ancien fichier intact.
+- `load_config()` vérifie chaque réglage d'après son type dans `DEFAULT_CONFIG` (et `_LIMITS`, `_CHOICES`). Un réglage invalide revient à sa valeur par défaut, un fichier illisible est remplacé. Dans les deux cas, l'ancien fichier est d'abord copié (`config.abime-<date>.json`), et `config.NOTICES` dit à l'interface quoi annoncer. Un nouveau réglage numérique doit avoir ses bornes dans `_LIMITS`.
+- `VoiceLibrary.unreadable()` donne les voix dont la fiche est abîmée. Elles restent visibles dans la liste et ne sont jamais effacées sans confirmation.
 
 ## Traductions
 
@@ -69,10 +81,12 @@ Ce qui est couvert :
 - **Multi-live** : Twitch + Kick en même temps vers la même file, sans superposition, et plusieurs chats qui ajoutent des messages au même instant.
 - **Voix** : lecture de nombreux formats audio et vidéo (m4a, opus, wma, mp4, mkv, webm...), nettoyage des silences, refus sans consentement, audio trop court, suppression.
 - **Nettoyage** (séparateur simulé) : décision, originaux, retour en arrière, voix existantes nettoyées une seule fois, échec sans conséquence, voix supprimée pendant le nettoyage.
-- **Moteur léger** (faux serveur) : repli sur le processeur, redémarrage, extrait imité, empreintes des téléchargements.
+- **Moteur léger** (faux serveur) : repli sur le processeur, redémarrage, extrait imité, silences retirés sans couper les consonnes faibles, phrase ratée redemandée une fois, empreintes des téléchargements.
 - **Moteur** : fin des phrases jouée en entier, découpage du texte, cache des voix, téléchargement du modèle sans jeton Hugging Face.
 - **File de lecture** : ordre, volume, sortie audio, passer, vider, pause, erreurs.
-- **Mise à jour** : choix de la bonne archive, vérification SHA-256, remplacement du code sans toucher à config/, data/ ni python/, détection des dépendances modifiées.
+- **Mise à jour** : choix de la bonne archive, vérification SHA-256, remplacement du code sans toucher à config/, data/ ni python/, détection des dépendances modifiées, coupure à chaque étape puis reprise, disque plein.
+- **Lancement** : message et journal quand un composant manque.
+- **Fichiers abîmés** : `config.json` et fiches de voix coupés, vides, mal encodés ou aux valeurs invalides ; coupure pendant l'enregistrement.
 - **Dossier config** : déplacement automatique des anciens réglages, voix et sons, sans rien écraser.
 - **Interface** : réglages enregistrés, création de voix, onglet Tester, et un scénario complet du chat Twitch jusqu'au son.
 

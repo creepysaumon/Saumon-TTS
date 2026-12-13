@@ -298,5 +298,20 @@
  "Léger (conseillé) : le moins gourmand en mémoire graphique, 10 langues (les autres sont lues en anglais). Il ne joue une émotion que si la voix a un extrait de cette émotion, sinon il garde la voix normale. Expressif : émotions plus marquées, 23 langues, demande une carte graphique avec 8 Go de mémoire ou plus. Classique : parfois plus fidèle à certaines voix, 17 langues (les autres sont lues en anglais), usage non commercial. Le moteur se change à tout moment dans la colonne « Moteur ».": "Ringan (disarankan): paling hemat memori grafis, 10 bahasa (bahasa lain dibaca dalam bahasa Inggris). Mesin ini hanya memainkan emosi jika suara punya klip emosi tersebut; jika tidak, suara normal dipakai. Ekspresif: emosi lebih kuat, 23 bahasa, butuh kartu grafis dengan memori 8 GB atau lebih. Klasik: kadang lebih mirip untuk suara tertentu, 17 bahasa (bahasa lain dibaca dalam bahasa Inggris), penggunaan nonkomersial. Mesin bisa diganti kapan saja di kolom \"Mesin\".",
  "Léger : le moins gourmand en mémoire graphique": "Ringan: paling hemat memori grafis",
  "Classique : parfois plus fidèle à la voix": "Klasik: kadang lebih mirip suaranya",
- "Léger": "Ringan"
+ "Léger": "Ringan",
+ "fiche illisible": "berkas tidak terbaca",
+ "La fiche de la voix « {name} » est abîmée, mais ses extraits sont toujours là : {path}. Crée une nouvelle voix avec ces fichiers, puis supprime l'ancienne.": "Berkas informasi suara \"{name}\" rusak, tetapi klipnya masih ada: {path}. Buat suara baru dengan berkas ini, lalu hapus yang lama.",
+ "Le fichier de réglages (config.json) était illisible : les réglages par défaut sont utilisés.": "Berkas pengaturan (config.json) tidak terbaca: pengaturan bawaan digunakan.",
+ "Des réglages invalides ont été remis à leur valeur par défaut : {names}.": "Pengaturan yang tidak valid dikembalikan ke nilai bawaan: {names}.",
+ "L'ancien fichier est gardé dans le dossier config : {file}": "Berkas lama disimpan di folder config: {file}",
+ "Ses extraits seront effacés aussi : {path}": "Klipnya juga akan dihapus: {path}",
+ "Saumon-TTS n'a pas pu démarrer.": "Saumon-TTS tidak dapat dijalankan.",
+ "Un composant manque ou est bloqué (antivirus, installation interrompue) : relance {script}, dans le dossier de l'application. Tes réglages et tes voix sont conservés.": "Ada komponen yang hilang atau diblokir (antivirus, instalasi terputus): jalankan lagi {script} di folder aplikasi. Pengaturan dan suaramu tetap disimpan.",
+ "Redémarre le PC puis réessaie. Si le problème revient, signale-le en joignant le journal.": "Nyalakan ulang PC lalu coba lagi. Jika masalah muncul lagi, laporkan dengan melampirkan log.",
+ "Détail : {error}": "Rincian: {error}",
+ "Journal : {path}": "Log: {path}",
+ "Mise à jour non installée, rien n'a été modifié ({error}).": "Pembaruan tidak dipasang, tidak ada yang berubah ({error}).",
+ "Un fichier de l'application est bloqué ({error}). Ferme Saumon-TTS puis relance-le : la mise à jour se terminera toute seule.": "Sebuah berkas aplikasi terkunci ({error}). Tutup Saumon-TTS lalu buka lagi: pembaruan akan selesai sendiri.",
+ "Cette version ne peut pas être vérifiée (empreinte SHA-256 absente) : elle n'est pas installée. Réessaie plus tard.": "Versi ini tidak dapat diverifikasi (checksum SHA-256 tidak ada): tidak dipasang. Coba lagi nanti.",
+ "L'installation de la version {version} n'est pas terminée.": "Pemasangan versi {version} belum selesai."
 }

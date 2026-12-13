@@ -265,7 +265,8 @@ class TTSEngine:
         path = voice.cond_path
         if path.exists():
             try:
-                data = torch.load(path, map_location="cpu", weights_only=False)
+                # weights_only : un dossier de voix reçu d'ailleurs ne peut pas exécuter de code.
+                data = torch.load(path, map_location="cpu", weights_only=True)
                 if data.get("version") == CACHE_VERSION and data.get("samples") == voice.samples:
                     cond = VoiceCond.from_state(data["state"])
                     self._voices[key] = (cond, list(voice.samples))
@@ -358,7 +359,8 @@ class TTSEngine:
         lat = None
         if cache is not None and cache.exists():
             try:
-                data = torch.load(cache, map_location="cpu", weights_only=False)
+                # weights_only : voir _get_cond
+                data = torch.load(cache, map_location="cpu", weights_only=True)
                 if (data.get("samples") == names and "spk" in data
                         and data.get("seconds") == COND_SECONDS):  # sinon : calculé sur 30 s avant la 0.3.1
                     lat = (data["gpt"].to(self.device), data["spk"].to(self.device))

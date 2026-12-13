@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -40,6 +41,28 @@ ASSETS_DIR = Path(__file__).resolve().parent / "assets"
 # Messages de la migration, écrits dans le journal au démarrage (le journal n'existe
 # pas encore au moment de l'import).
 MIGRATION_LOG: list[str] = []
+
+
+def retry(action, attempts: int = 10):
+    """Windows refuse un instant l'accès à un fichier ouvert ailleurs (autre fil, antivirus) : on insiste."""
+    for left in reversed(range(attempts)):
+        try:
+            return action()
+        except PermissionError:
+            if not left:
+                raise
+            time.sleep(0.05)
+
+
+def write_text_atomic(path: Path, text: str) -> None:
+    """Écrit tout ou rien : une coupure laisse l'ancien fichier intact, jamais un fichier coupé."""
+    path = Path(path)
+    tmp = path.with_name(path.name + ".tmp")
+    with open(tmp, "w", encoding="utf-8") as out:
+        out.write(text)
+        out.flush()
+        os.fsync(out.fileno())
+    retry(lambda: os.replace(tmp, path))
 
 
 def _merge_move(src: Path, dst: Path, notes: list[str]) -> bool:

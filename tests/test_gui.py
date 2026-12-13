@@ -1015,3 +1015,47 @@ def test_new_voice_clean_checkbox(window_factory, qapp, noisy_audio, monkeypatch
     assert pump(qapp, lambda: w.voice_table.rowCount() == 1)
     voice = w.library.get("Saumon")
     assert voice.cleaned is checked and voice.has_originals() is checked
+
+
+# --------------------------------------------------------------------------- fichiers abîmés
+def test_damaged_files_are_shown_at_startup(window_factory, dialogs, audio_factory, tmp_path):
+    w = window_factory()
+    folder = add_voice(w, audio_factory).folder
+    (folder / "meta.json").write_text("", encoding="utf-8")
+    config_mod.NOTICES[:] = [("unreadable", [], "config.abime-1.json"), ("values", ["tts.max_chars"], None)]
+    w._refresh_voices()
+    w.show_startup_notices()
+    (shown,) = [d for d in dialogs if d[0] == "warning"]
+    for expected in ("config.json", "config.abime-1.json", "tts.max_chars", str(folder)):
+        assert expected in shown[2]
+    w.show_startup_notices()  # les réglages : une seule fois
+    assert "config.json" not in dialogs[-1][2]
+    # La voix reste visible et peut être supprimée, sans toucher au reste.
+    assert w.voice_table.rowCount() == 1 and "saumon" in w.voice_table.item(0, 0).text()
+    w.voice_table.selectRow(0)
+    assert w._selected_voice() is None
+    w.delete_voice()
+    assert not folder.exists() and w.voice_table.rowCount() == 0
+
+
+def test_no_message_when_everything_is_fine(window_factory, dialogs):
+    config_mod.NOTICES.clear()
+    window_factory().show_startup_notices()
+    assert not dialogs
+
+
+def test_unfinished_installation_is_offered_again(window_factory, dialogs, monkeypatch, tmp_path):
+    w = window_factory()
+    monkeypatch.setattr(gui_mod.updater, "APP_ROOT", tmp_path)
+    ran = []
+    monkeypatch.setattr(w, "_run_after_exit", ran.append)
+    (tmp_path / "data").mkdir()
+    mark = tmp_path / gui_mod.pending.INSTALL_MARK
+    mark.write_text("", encoding="utf-8")
+    w.show_startup_notices()
+    assert "pas terminée" in dialogs[-1][2] and "install." in dialogs[-1][2]
+    assert ran == (["install"] if gui_mod.sys.platform == "win32" else [])
+    mark.unlink()
+    dialogs.clear()
+    w.show_startup_notices()
+    assert not dialogs

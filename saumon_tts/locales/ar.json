@@ -298,5 +298,20 @@
  "Léger (conseillé) : le moins gourmand en mémoire graphique, 10 langues (les autres sont lues en anglais). Il ne joue une émotion que si la voix a un extrait de cette émotion, sinon il garde la voix normale. Expressif : émotions plus marquées, 23 langues, demande une carte graphique avec 8 Go de mémoire ou plus. Classique : parfois plus fidèle à certaines voix, 17 langues (les autres sont lues en anglais), usage non commercial. Le moteur se change à tout moment dans la colonne « Moteur ».": "الخفيف (موصى به): الأقل استهلاكاً لذاكرة الرسومات، 10 لغات (تُقرأ اللغات الأخرى بالإنجليزية). لا يؤدي الشعور إلا إذا كان للصوت مقطع بذلك الشعور، وإلا يحتفظ بالصوت العادي. التعبيري: مشاعر أوضح، 23 لغة، ويحتاج إلى بطاقة رسومات بذاكرة 8 غيغابايت أو أكثر. الكلاسيكي: أحياناً أقرب إلى بعض الأصوات، 17 لغة (تُقرأ اللغات الأخرى بالإنجليزية)، للاستخدام غير التجاري. يمكن تغيير المحرك في أي وقت من عمود «المحرك».",
  "Léger : le moins gourmand en mémoire graphique": "الخفيف: الأقل استهلاكاً لذاكرة الرسومات",
  "Classique : parfois plus fidèle à la voix": "الكلاسيكي: أحياناً أقرب إلى الصوت",
- "Léger": "الخفيف"
+ "Léger": "الخفيف",
+ "fiche illisible": "ملف غير قابل للقراءة",
+ "La fiche de la voix « {name} » est abîmée, mais ses extraits sont toujours là : {path}. Crée une nouvelle voix avec ces fichiers, puis supprime l'ancienne.": "ملف معلومات الصوت «{name}» تالف، لكن مقاطعه ما زالت موجودة: {path}. أنشئ صوتًا جديدًا بهذه الملفات ثم احذف القديم.",
+ "Le fichier de réglages (config.json) était illisible : les réglages par défaut sont utilisés.": "تعذّرت قراءة ملف الإعدادات (config.json): تُستخدم الإعدادات الافتراضية.",
+ "Des réglages invalides ont été remis à leur valeur par défaut : {names}.": "أُعيدت الإعدادات غير الصالحة إلى قيمها الافتراضية: {names}.",
+ "L'ancien fichier est gardé dans le dossier config : {file}": "احتُفظ بالملف القديم في مجلد config: {file}",
+ "Ses extraits seront effacés aussi : {path}": "ستُحذف مقاطعه أيضًا: {path}",
+ "Saumon-TTS n'a pas pu démarrer.": "تعذّر تشغيل Saumon-TTS.",
+ "Un composant manque ou est bloqué (antivirus, installation interrompue) : relance {script}, dans le dossier de l'application. Tes réglages et tes voix sont conservés.": "أحد المكوّنات مفقود أو محظور (مضاد فيروسات أو تثبيت متوقف): شغّل {script} مجددًا من مجلد التطبيق. إعداداتك وأصواتك محفوظة.",
+ "Redémarre le PC puis réessaie. Si le problème revient, signale-le en joignant le journal.": "أعد تشغيل الحاسوب ثم حاول مجددًا. إن تكررت المشكلة فأبلغ عنها وأرفق السجل.",
+ "Détail : {error}": "التفاصيل: {error}",
+ "Journal : {path}": "السجل: {path}",
+ "Mise à jour non installée, rien n'a été modifié ({error}).": "لم يُثبَّت التحديث ولم يتغيّر شيء ({error}).",
+ "Un fichier de l'application est bloqué ({error}). Ferme Saumon-TTS puis relance-le : la mise à jour se terminera toute seule.": "أحد ملفات التطبيق مقفل ({error}). أغلق Saumon-TTS ثم افتحه من جديد: سيكتمل التحديث تلقائيًا.",
+ "Cette version ne peut pas être vérifiée (empreinte SHA-256 absente) : elle n'est pas installée. Réessaie plus tard.": "لا يمكن التحقق من هذا الإصدار (بصمة SHA-256 مفقودة): لم يُثبَّت. حاول لاحقًا.",
+ "L'installation de la version {version} n'est pas terminée.": "لم يكتمل تثبيت الإصدار {version}."
 }

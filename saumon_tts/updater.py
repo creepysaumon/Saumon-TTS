@@ -7,7 +7,8 @@ embarqué (python/) et les raccourcis créés par l'installation.
 
 Si les dépendances ont changé (requirements.txt ou script d'installation), il
 faut relancer install.bat / install.sh après la mise à jour : apply_update le
-signale (UpdateResult.needs_install).
+signale (UpdateResult.needs_install), et data/installation-a-finir le rappelle tant
+que ce n'est pas fait.
 
 En ligne de commande (utilisé par upgrade.bat / upgrade.sh) :
     python -m saumon_tts.updater          vérifie, télécharge et installe
@@ -34,7 +35,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from . import __version__
+from . import __version__, pending
 from .i18n import tr
 
 log = logging.getLogger(__name__)
@@ -46,7 +47,7 @@ APP_ROOT = Path(__file__).resolve().parent.parent
 
 # Jamais écrits ni supprimés par la mise à jour (noms au premier niveau du dossier).
 PROTECTED = {
-    "config", "data", "config.json", "python", ".git", ".venv", "venv",
+    "config", "data", "config.json", "python", pending.STAGE_DIR, ".git", ".venv", "venv",
     "Saumon-TTS.lnk", "Saumon-TTS.app", "Saumon-TTS.desktop",
 }
 # Dossiers entièrement fournis par la release : les fichiers qui n'y sont plus sont supprimés.
@@ -226,20 +227,12 @@ def _file_digest(path: Path) -> str | None:
     return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
 
 
-def _replace_file(src: Path, dst: Path) -> None:
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    tmp = dst.with_name(dst.name + ".maj-tmp")
-    shutil.copyfile(src, tmp)
-    shutil.copymode(src, tmp)
-    os.replace(tmp, dst)
-
-
 def apply_update(archive: Path, root: Path = APP_ROOT, platform: str = sys.platform) -> UpdateResult:
-    """Installe le contenu de l'archive dans root, sans toucher aux données."""
+    """Installe le contenu de l'archive dans root, sans toucher aux données (étapes : voir pending.py)."""
     root = Path(root)
+    pending.finish(root)  # reste d'une mise à jour coupée
     old_version = read_version(root) if (root / "saumon_tts" / "__init__.py").is_file() else "?"
     deps = ("requirements.txt", "requirements-modele.txt", install_script_name(platform))
-    before = {name: _file_digest(root / name) for name in deps}
 
     with tempfile.TemporaryDirectory(prefix="saumon-maj-") as tmp:
         tmp = Path(tmp)
@@ -247,26 +240,28 @@ def apply_update(archive: Path, root: Path = APP_ROOT, platform: str = sys.platf
         new = _find_app_dir(tmp)
         new_version = read_version(new)
 
-        files = [p for p in new.rglob("*") if p.is_file() and "__pycache__" not in p.parts]
-        rel_files = {p.relative_to(new) for p in files}
-        for rel in sorted(rel_files):
-            if rel.parts[0] in PROTECTED:
-                continue
-            _replace_file(new / rel, root / rel)
-
-        # Fichiers de code qui n'existent plus dans la nouvelle version, et caches Python
-        for d in MANAGED_DIRS:
-            base = root / d
-            if not base.is_dir() or not (new / d).is_dir():
-                continue
-            for cache in [p for p in base.rglob("__pycache__") if p.is_dir()]:
-                shutil.rmtree(cache, ignore_errors=True)
-            for p in [p for p in base.rglob("*") if p.is_file()]:
-                if p.relative_to(root) not in rel_files:
-                    p.unlink()
-
-    after = {name: _file_digest(root / name) for name in deps}
-    return UpdateResult(old_version, new_version, needs_install=before != after)
+        files = sorted(
+            rel.as_posix() for p in new.rglob("*") if p.is_file()
+            and "__pycache__" not in (rel := p.relative_to(new)).parts and rel.parts[0] not in PROTECTED)
+        kept = set(files)
+        # Fichiers de code qui n'existent plus dans la nouvelle version
+        obsolete = sorted(
+            rel for d in MANAGED_DIRS if (root / d).is_dir() and (new / d).is_dir()
+            for p in (root / d).rglob("*") if p.is_file() and "__pycache__" not in p.parts
+            and (rel := p.relative_to(root).as_posix()) not in kept)
+        needs_install = pending.install_pending(root) or any(
+            (new / name).is_file() and _file_digest(root / name) != _file_digest(new / name) for name in deps)
+        try:
+            pending.stage(new, root, files, obsolete, needs_install)
+        except OSError as exc:  # disque plein, dossier protégé : l'application n'a pas changé
+            shutil.rmtree(root / pending.STAGE_DIR, ignore_errors=True)
+            raise UpdateError(tr("Mise à jour non installée, rien n'a été modifié ({error}).", error=exc)) from exc
+    try:
+        pending.finish(root)
+    except OSError as exc:
+        raise UpdateError(tr("Un fichier de l'application est bloqué ({error}). Ferme Saumon-TTS puis relance-le : "
+                             "la mise à jour se terminera toute seule.", error=exc)) from exc
+    return UpdateResult(old_version, new_version, needs_install)
 
 
 def download_and_apply(info: ReleaseInfo, root: Path = APP_ROOT,
@@ -274,12 +269,16 @@ def download_and_apply(info: ReleaseInfo, root: Path = APP_ROOT,
     if is_dev_checkout(root):
         raise UpdateError(tr("Ce dossier est un clone git : mets-le à jour avec « git pull »."))
     with tempfile.TemporaryDirectory(prefix="saumon-dl-") as tmp:
-        archive = download(info.asset_url, Path(tmp) / info.asset_name, progress)
+        want = None
         if info.sums_url:
             sums = download(info.sums_url, Path(tmp) / "SHA256SUMS.txt").read_text(encoding="utf-8")
             want = expected_hash(sums, info.asset_name)
-            if want and want != sha256(archive):
-                raise UpdateError(tr("Le fichier téléchargé est corrompu (empreinte SHA-256 différente)."))
+        if not want:
+            raise UpdateError(tr("Cette version ne peut pas être vérifiée (empreinte SHA-256 absente) : elle n'est "
+                                 "pas installée. Réessaie plus tard."))
+        archive = download(info.asset_url, Path(tmp) / info.asset_name, progress)
+        if want != sha256(archive):
+            raise UpdateError(tr("Le fichier téléchargé est corrompu (empreinte SHA-256 différente)."))
         return apply_update(archive, root)
 
 
@@ -291,10 +290,16 @@ def main(argv: list[str] | None = None) -> int:
         if is_dev_checkout():
             print("Ce dossier est un clone git : mets-le à jour avec « git pull ».")
             return 1
+        if pending.finish(APP_ROOT):
+            print(f"La mise à jour interrompue est maintenant terminée : version {read_version(APP_ROOT)}.")
+            return EXIT_NEEDS_INSTALL if pending.install_pending(APP_ROOT) else 0
         print("Recherche de la dernière version sur GitHub...")
         info = check_for_update()
         if info is None:
             print("Tu as déjà la dernière version.")
+            if pending.install_pending(APP_ROOT) and "--check" not in argv:
+                print("Son installation n'est pas terminée : elle va être relancée.")
+                return EXIT_NEEDS_INSTALL
             return 0
         print(f"Nouvelle version disponible : {info.version} ({info.page_url})")
         if "--check" in argv:
@@ -309,7 +314,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"  téléchargement... {pct} %", flush=True)
 
         result = download_and_apply(info, progress=progress)
-    except UpdateError as exc:
+    except (UpdateError, OSError) as exc:
         print(f"*** Mise à jour impossible : {exc}")
         return 1
     print(f"Mise à jour terminée : {result.old_version} -> {result.new_version}.")

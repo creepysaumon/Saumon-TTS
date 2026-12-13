@@ -41,6 +41,7 @@ log = logging.getLogger(__name__)
 SR = 24000          # extraits des voix et son produit
 REF_SECONDS = 15    # passage imité
 FRAMES_PER_SECOND = 12.5
+MUTE_LEVEL = 0.005  # -46 dB : aucune tranche plus forte = aucune parole
 CONTEXT = 4096      # largement assez pour une phrase (la valeur du modèle réserverait 3,5 Go)
 START_TIMEOUT = 120
 SPEAK_TIMEOUT = 300
@@ -228,6 +229,58 @@ def _die_with_us(process: subprocess.Popen):
     return job
 
 
+# --------------------------------------------------------------------------- phrases ratées
+def _sound(wav: np.ndarray, ratio: float = 0.01) -> np.ndarray:
+    """Tranches de 10 ms où il y a du son : au moins `ratio` fois la plus forte (0.01 = -40 dB)."""
+    hop = SR // 100
+    n = wav.size // hop
+    rms = np.sqrt(np.mean(wav[: n * hop].reshape(n, hop) ** 2, axis=1)) if n else np.zeros(0)
+    if not n or rms.max() < MUTE_LEVEL:
+        return np.zeros(n, dtype=bool)
+    return rms > ratio * rms.max()
+
+
+def is_mute(wav: np.ndarray) -> bool:
+    return wav.size >= SR // 100 and not _sound(wav).any()
+
+
+def take_problem(wav: np.ndarray, limit: float) -> str | None:
+    """« muette », « sans fin » (arrêtée par le garde-fou de `limit` secondes), ou None."""
+    if is_mute(wav):
+        return "muette"
+    return "sans fin" if wav.size / SR > limit - 0.2 else None
+
+
+def cut_gaps(wav: np.ndarray) -> np.ndarray:
+    """Phrase sans fin : ramène à 0,6 s les blancs de plusieurs secondes qu'elle contient."""
+    hop = SR // 100
+    near = np.convolve(_sound(wav, 0.03), np.ones(61), "same") > 0.5  # à moins de 0,3 s de la voix
+    return wav[: near.size * hop][np.repeat(near, hop)]
+
+
+def trim_silence(wav: np.ndarray) -> np.ndarray:
+    """Retire le silence avant et après la voix, avec une marge pour ne couper aucun son.
+
+    `faint` (-40 dB) voit les « s », « f » et « ch » faibles, mais aussi le souffle de certaines
+    voix. D'où `clear` (-30 dB) : une consonne dure moins de 0,3 s, le souffle au-delà est retiré.
+    """
+    faint, clear = np.flatnonzero(_sound(wav)), np.flatnonzero(_sound(wav, 0.03))
+    if not clear.size:
+        return wav
+    hop = SR // 100
+    start = max(0, faint[0] - 8, clear[0] - 30) * hop
+    end = min(wav.size, min(faint[-1] + 15, clear[-1] + 40) * hop)
+    if start == 0 and end == wav.size:
+        return wav
+    out = wav[start:end].copy()
+    fade = min(hop, out.size)  # 10 ms, dans la marge : pas de « clic »
+    if start:
+        out[:fade] *= np.linspace(0.0, 1.0, fade, dtype=np.float32)
+    if end < wav.size:
+        out[-fade:] *= np.linspace(1.0, 0.0, fade, dtype=np.float32)
+    return out
+
+
 # --------------------------------------------------------------------------- modèle
 class LightModel:
     """Démarre llama-server et lui demande les phrases. Repasse sur le processeur si la carte échoue."""
@@ -315,10 +368,24 @@ class LightModel:
         try:
             if self._process is None or self._process.poll() is not None:
                 self._start()  # le serveur s'est arrêté entre deux messages
-            return self._request(body)
+            return self._good_take(body)
         except Exception as exc:
             self._use_cpu(exc)
             try:
-                return self._request(body)
+                return self._good_take(body)
             except Exception as again:
                 raise LightError(str(again)) from again
+
+    def _good_take(self, body: dict) -> np.ndarray:
+        """Le modèle rate parfois une phrase (muette, ou sans fin) : on la redemande une seule fois."""
+        limit = body["n_predict"] / FRAMES_PER_SECOND
+        first = self._request(body)
+        if not (problem := take_problem(first, limit)):
+            return trim_silence(first)
+        log.info("Moteur léger : phrase %s, nouvel essai.", problem)
+        second = self._request(body)
+        if not take_problem(second, limit):
+            return trim_silence(second)
+        # Deux essais ratés : le plus court des deux qui parlent, sans ses longs blancs.
+        takes = [trim_silence(cut_gaps(w)) for w in (second, first) if not is_mute(w)]
+        return min(takes, key=len, default=second[:0])
