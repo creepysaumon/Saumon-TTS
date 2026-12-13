@@ -13,10 +13,12 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 from pathlib import Path
 
 import numpy as np
 
+from . import light
 from .i18n import tr
 from .paths import MODELS_DIR
 
@@ -24,6 +26,7 @@ log = logging.getLogger(__name__)
 
 SR = 24000
 COND_SECONDS = 60  # durée d'extraits lue pour le ton (au total) et pour le timbre (par extrait)
+CODES_PER_SECOND = 22050 / 1024  # pas de génération du modèle
 LICENSE_URL = "https://coqui.ai/cpml"
 MODEL_DIR = MODELS_DIR / "xtts_v2"
 MODEL_REPOS = ("coqui/XTTS-v2", "tts-hub/XTTS-v2")
@@ -61,6 +64,13 @@ def ensure_model_downloaded() -> Path:
     raise RuntimeError(tr("Téléchargement du modèle impossible.") + "\n" + "\n".join(errors))
 
 
+def longest(text: str) -> float:
+    """Durée maximale (s) d'une phrase. Un chiffre ou un caractère chinois, japonais ou coréen
+    se dit bien plus lentement qu'une lettre."""
+    spoken = re.sub(r"\d", "0000", text)
+    return light.longest(re.sub(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]", "000", spoken))
+
+
 class ClassicModel:
     """XTTS-v2 chargé directement (sans le gestionnaire de Coqui)."""
 
@@ -96,9 +106,21 @@ class ClassicModel:
         )
 
     def speak(self, text: str, language: str | None, gpt, spk, temperature: float = 0.7) -> np.ndarray:
-        out = self.xtts.inference(text, xtts_language(language), gpt, spk, temperature=temperature,
-                                  speed=1.0, enable_text_splitting=False)
-        wav = out["wav"]
-        if hasattr(wav, "cpu"):
-            wav = wav.cpu().numpy()
-        return np.asarray(wav, dtype=np.float32)
+        """Une phrase -> signal float32 à 24 kHz. Sans limite, une phrase de trois mots qui ne
+        s'arrête pas durerait 25 s."""
+        head = self.xtts.gpt
+        usual = head.max_gen_mel_tokens  # limite du modèle, quel que soit le texte
+        codes = min(usual, int(longest(text) * CODES_PER_SECOND))
+
+        def ask() -> np.ndarray:
+            wav = self.xtts.inference(text, xtts_language(language), gpt, spk, temperature=temperature,
+                                      speed=1.0, enable_text_splitting=False)["wav"]
+            if hasattr(wav, "cpu"):
+                wav = wav.cpu().numpy()
+            return np.asarray(wav, dtype=np.float32)
+
+        head.max_gen_mel_tokens = codes
+        try:
+            return light.good_take(ask, codes / CODES_PER_SECOND)
+        finally:
+            head.max_gen_mel_tokens = usual

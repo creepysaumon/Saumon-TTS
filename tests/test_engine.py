@@ -892,3 +892,64 @@ def test_trapped_cache_runs_no_code_and_is_rebuilt(engine, voice, classic_voice,
     assert not temoin.exists()
     assert len(fake_model.analyze_calls) + len(fake_classic.latent_calls) == 1  # voix réanalysée
     assert torch.load(path, weights_only=True)["samples"] == v.samples          # cache sain, relu ensuite
+
+
+# --------------------------------------------------------------------------- durée du moteur classique
+@pytest.fixture
+def classic_takes():
+    """Vrai ClassicModel sur un faux XTTS : chaque essai rend le son suivant, coupé à la limite."""
+    from types import SimpleNamespace
+
+    from saumon_tts.classic import CODES_PER_SECOND, SR, ClassicModel
+
+    def make(*seconds):
+        left, limits = list(seconds), []
+
+        def inference(text, *a, **k):
+            limits.append(model.xtts.gpt.max_gen_mel_tokens / CODES_PER_SECOND)
+            s = left.pop(0)
+            t = np.arange(int(SR * min(abs(s), limits[-1]))) / SR
+            return {"wav": (0.3 * np.sin(1400 * t) * (s > 0)).astype(np.float32)}
+
+        model = ClassicModel.__new__(ClassicModel)
+        model.xtts = SimpleNamespace(gpt=SimpleNamespace(max_gen_mel_tokens=533), inference=inference)
+        return model, limits
+
+    return make
+
+
+def speak_seconds(model, text="Salut à tous"):
+    from saumon_tts.classic import SR
+
+    return model.speak(text, "fr", None, None).size / SR
+
+
+def test_classic_endless_sentence_is_asked_again_once(classic_takes):
+    model, limits = classic_takes(24, 1.2)
+    assert speak_seconds(model) == pytest.approx(1.2, abs=0.01)
+    assert len(limits) == 2 and limits[0] == pytest.approx(8.2, abs=0.1)  # et non 25 s
+    assert model.xtts.gpt.max_gen_mel_tokens == 533
+    model, limits = classic_takes(24, 24)
+    assert speak_seconds(model) < 8.3 and len(limits) == 2
+
+
+def test_classic_mute_sentence_is_asked_again(classic_takes):
+    assert speak_seconds(classic_takes(-2, 1.5)[0]) == pytest.approx(1.5, abs=0.01)
+    assert speak_seconds(classic_takes(-2, -2)[0]) == 0
+
+
+@pytest.mark.parametrize("text, seconds", [
+    ("Salut tout le monde, bienvenue sur le stream.", 12.0),  # 3,7 caractères par seconde
+    ("06 12 34 56 78", 10.0), ("你好大家好欢迎来到直播间", 8.0), ("Oui.", 5.0),
+    ("mot " * 55, 24.0),
+])
+def test_classic_slow_voice_is_not_cut(classic_takes, text, seconds):
+    model, limits = classic_takes(seconds)
+    assert speak_seconds(model, text) == pytest.approx(seconds, abs=0.01) and len(limits) == 1
+
+
+def test_classic_limit_restored_after_an_error(classic_takes):
+    model, _ = classic_takes()
+    with pytest.raises(IndexError):
+        model.speak("Salut", "fr", None, None)
+    assert model.xtts.gpt.max_gen_mel_tokens == 533

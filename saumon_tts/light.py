@@ -279,6 +279,27 @@ def cut_gaps(wav: np.ndarray) -> np.ndarray:
     return wav[: near.size * hop][np.repeat(near, hop)]
 
 
+def longest(text: str) -> float:
+    """Durée (s) qu'une phrase ne dépasse jamais, même dite lentement : 5 s + 4 fois le débit normal."""
+    return 5 + len(text) * 4 / 15
+
+
+def good_take(ask, limit: float, tidy=lambda wav: wav) -> np.ndarray:
+    """Un modèle rate parfois une phrase (muette, ou sans fin) : on la redemande une seule fois.
+
+    ask() -> son, arrêté au plus tard à `limit` secondes ; tidy : retouche d'une phrase réussie."""
+    first = ask()
+    if not (problem := take_problem(first, limit)):
+        return tidy(first)
+    log.info("Phrase %s, nouvel essai.", problem)
+    second = ask()
+    if not take_problem(second, limit):
+        return tidy(second)
+    # Deux essais ratés : le plus court des deux qui parlent, sans ses longs blancs.
+    takes = [trim_silence(cut_gaps(w)) for w in (second, first) if not is_mute(w)]
+    return min(takes, key=len, default=second[:0])
+
+
 def trim_silence(wav: np.ndarray) -> np.ndarray:
     """Retire le silence avant et après la voix, avec une marge pour ne couper aucun son.
 
@@ -408,8 +429,7 @@ class LightModel:
             return np.zeros(0, dtype=np.float32)
         body = {"input": text, "lang": light_language(language), "response_format": "pcm", **SAMPLING,
                 "speaker_ref_b64": base64.b64encode(ref).decode(),
-                # Garde-fou : 5 s + 4 fois le débit normal, si le modèle ne s'arrête pas tout seul.
-                "n_predict": int(FRAMES_PER_SECOND * (5 + len(text) * 4 / 15))}
+                "n_predict": int(FRAMES_PER_SECOND * longest(text))}  # si le modèle ne s'arrête pas tout seul
         try:
             if self._process is None or self._process.poll() is not None:
                 self._start()  # le serveur s'est arrêté entre deux messages
@@ -427,15 +447,4 @@ class LightModel:
                 raise LightError(str(again)) from again
 
     def _good_take(self, body: dict) -> np.ndarray:
-        """Le modèle rate parfois une phrase (muette, ou sans fin) : on la redemande une seule fois."""
-        limit = body["n_predict"] / FRAMES_PER_SECOND
-        first = self._request(body)
-        if not (problem := take_problem(first, limit)):
-            return trim_silence(first)
-        log.info("Moteur léger : phrase %s, nouvel essai.", problem)
-        second = self._request(body)
-        if not take_problem(second, limit):
-            return trim_silence(second)
-        # Deux essais ratés : le plus court des deux qui parlent, sans ses longs blancs.
-        takes = [trim_silence(cut_gaps(w)) for w in (second, first) if not is_mute(w)]
-        return min(takes, key=len, default=second[:0])
+        return good_take(lambda: self._request(body), body["n_predict"] / FRAMES_PER_SECOND, trim_silence)
