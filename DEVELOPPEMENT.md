@@ -114,6 +114,10 @@ Ce qui est couvert :
 
 Sur GitHub, les tests tournent aussi automatiquement sur Windows et Linux à chaque push sur `main` et à chaque pull request (onglet *Actions*). Ceux de macOS se lancent à la main depuis cet onglet.
 
+## Versions des dépendances
+
+Toutes les versions sont figées dans `requirements*.txt`, y compris celles des dépendances indirectes, et les modèles le sont dans le code (`expressive.py`, `classic.py`, `light.py`, `separator.py`). Pour les mettre à jour, installe les nouvelles versions dans un dossier à part, lance les tests, écoute chaque moteur, puis recopie les numéros. Vérifie que chaque paquet existe pour Python 3.11 et 3.12 (cartes AMD sous Windows), Windows, Linux et macOS. Un changement de `requirements.txt` relance `install.bat` chez les utilisateurs à la mise à jour suivante.
+
 ## Publier une version
 
 1. Mets à jour `__version__` dans `saumon_tts/__init__.py` (par exemple `0.2.0`) et pousse ce changement.

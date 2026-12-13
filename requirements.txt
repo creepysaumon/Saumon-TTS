@@ -3,25 +3,117 @@
 #   torch==2.8.0 torchaudio==2.8.0   (AMD sous Windows : 2.9.1 ROCm 7.2.1, Python 3.12)
 # Moteur classique (XTTS-v2, licence non commerciale), demande aussi docopt (installé à part) :
 coqui-tts==0.28.0
-six
+six==1.17.0
 # transformers >= 5.24 casse la génération de XTTS dans coqui-tts 0.28 (past_key_values à None)
 # Le moteur expressif (VoxCPM2) est installé sans ses dépendances superflues
 # (requirements-modele.txt, avec --no-deps) : ses dépendances utiles sont ici.
 transformers==5.20.2
-huggingface-hub>=1.0
-safetensors>=0.5
-einops>=0.7
-pydantic>=2
-tqdm
-PySide6>=6.7
-sounddevice>=0.4.6
-soundfile>=0.12.1
-numpy
-scipy
-librosa>=0.11
-imageio-ffmpeg>=0.5
-certifi
+huggingface-hub==2.7.0
+safetensors==0.8.0
+einops==0.8.2
+pydantic==2.14.4
+tqdm==4.70.1
+# Jusqu'à la version vérifiée : macOS 13 et les vieux Linux en prennent une plus ancienne.
+PySide6>=6.7,<=6.12.1
+sounddevice==0.5.6
+soundfile==0.14.0
+numpy==2.4.6
+scipy==1.17.1
+librosa==0.11.0
+imageio-ffmpeg==0.8.2
+# Seule exception aux versions figées : les certificats des sites vieillissent.
+certifi>=2026.11.20
 # Chat Kick (websocket public)
-websocket-client>=1.8
+websocket-client==1.9.2
 # Chat TikTok LIVE (bibliothèque non officielle, figée : TikTok casse souvent les anciennes versions)
 TikTokLive==7.0.1
+
+# Dépendances des paquets ci-dessus, figées elles aussi : une nouvelle version publiée demain ne peut
+# plus casser une installation. Pour les mettre à jour : voir DEVELOPPEMENT.md.
+absl-py==2.5.1
+annotated-doc==0.0.7
+annotated-types==0.8.0
+anyascii==0.3.3
+anyio==4.16.0
+async-timeout==5.0.1
+attrs==26.1.0
+audioread==3.1.0
+betterproto2==0.9.1
+cffi==2.1.1
+charset-normalizer==3.5.3
+click==8.5.1
+cloudpickle==3.1.3
+colorama==0.4.6; sys_platform == "win32"
+contourpy==1.3.3
+coqpit-config==0.2.6
+coqui-tts-trainer==0.4.0
+cycler==0.12.1
+decorator==5.3.2
+EulerApiSdk==0.1.0
+ffmpy==1.0.0
+filelock==4.2.4
+fonttools==4.69.1
+fsspec==2026.9.0
+grpcio==1.86.0
+h11==0.16.0
+hf-xet==1.8.2
+httpcore==1.0.9
+httpcore2==2.18.1
+httpx==0.28.1
+httpx2==2.18.1
+idna==3.21
+inflect==7.6.0
+jaraco.functools==4.6.0
+joblib==1.6.0
+kiwisolver==1.5.1
+ko-speech-tools==0.1.1
+lazy-loader==0.6
+llvmlite==0.50.0
+Markdown==3.11.4
+markdown-it-py==4.3.0
+MarkupSafe==3.0.3
+mashumaro==3.23
+matplotlib==3.11.2
+mdurl==0.1.2
+monotonic-alignment-search==0.2.2
+more-itertools==11.2.1
+msgpack==1.2.4
+narwhals==2.31.0
+num2words==0.5.14
+numba==0.68.1
+packaging==26.4
+pillow==13.0.0
+platformdirs==4.14.10
+pooch==1.9.0
+protobuf==7.37.0
+protobuf3-to-dict==0.1.5
+psutil==7.2.2
+pycparser==3.12
+pydantic_core==2.50.5
+pyee==13.0.1
+Pygments==2.21.0
+pyparsing==3.3.3
+pysbd==0.3.4
+python-dateutil==2.9.0.post0
+python-socks==3.2.2
+PyYAML==6.0.4
+regex==2026.12.8
+requests==2.34.2
+rich==15.0.0
+scikit-learn==1.9.1
+shellingham==1.5.4
+soxr==1.2.0
+tensorboard==2.22.0
+tensorboard-data-server==0.7.2
+threadpoolctl==3.8.0
+TikTokLiveProto==0.2.2
+tokenizers==0.23.3
+truststore==0.10.5
+typeguard==4.7.0
+typer==0.29.3
+typing_extensions==4.16.0
+typing-inspection==0.4.5
+urllib3==2.8.0
+websockets==17.4
+websockets_proxy==0.1.3
+Werkzeug==3.1.9
