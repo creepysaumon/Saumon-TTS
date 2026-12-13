@@ -195,6 +195,12 @@ Certains antivirus se méfient quand même des scripts qui téléchargent des fi
 - **L'application ne s'ouvre pas** : lance `lancer-debug.bat` pour voir le message d'erreur.
 - Les détails des erreurs sont dans `data/saumon-tts.log` (et `data/moteur-leger.log` pour le moteur léger).
 
+## Licence
+
+Saumon-TTS est un logiciel libre, sous licence [GNU GPL v3](LICENSE) (Copyright © 2026 creepysaumon). Tu peux l'utiliser, le modifier et le partager. Si tu distribues une version modifiée, elle doit rester sous GPL v3, avec son code source. Il est fourni sans aucune garantie.
+
+Cette licence couvre le code de Saumon-TTS. Les modèles de voix, téléchargés à part, et les extraits audio fournis gardent leur propre licence (voir **Licences** en haut de page). En particulier, le moteur classique (XTTS-v2) reste réservé à un usage **non commercial**. La lecture du chat TikTok utilise [TikTokLive](https://github.com/isaackogan/TikTokLive), sous licence AGPL v3 modifiée, qui encadre son usage dans un service en ligne proposé à d'autres.
+
 ---
 
 Tu veux modifier le code ou lancer les tests ? Voir le [guide de développement](https://github.com/creepysaumon/Saumon-TTS/blob/main/DEVELOPPEMENT.md).

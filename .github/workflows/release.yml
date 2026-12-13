@@ -36,7 +36,7 @@ jobs:
           NAME="Saumon-TTS-${GITHUB_REF_NAME}"
           mkdir -p dist/stage/"$NAME"
           # Seulement ce qu'il faut pour installer et lancer l'application
-          cp -r saumon_tts main.py requirements.txt requirements-modele.txt README.md dist/stage/"$NAME"/
+          cp -r saumon_tts main.py requirements.txt requirements-modele.txt README.md LICENSE dist/stage/"$NAME"/
           find dist/stage -name '__pycache__' -prune -exec rm -rf {} +
 
           # Windows : scripts .bat, fins de ligne CRLF déjà assurées par .gitattributes
