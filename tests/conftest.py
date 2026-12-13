@@ -190,6 +190,7 @@ def fake_light(monkeypatch):
     fake = FakeLight()
     monkeypatch.setattr(light, "ensure_runtime_downloaded", lambda: Path("llama-server"))
     monkeypatch.setattr(light, "ensure_model_downloaded", lambda: Path("modele"))
+    monkeypatch.setattr(light, "installed", lambda: True)
     fake.real = light.LightModel
     monkeypatch.setattr(light, "LightModel", lambda *a, **k: fake)
     return fake

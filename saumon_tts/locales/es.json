@@ -313,5 +313,8 @@
  "Mise à jour non installée, rien n'a été modifié ({error}).": "Actualización no instalada, no se ha modificado nada ({error}).",
  "Un fichier de l'application est bloqué ({error}). Ferme Saumon-TTS puis relance-le : la mise à jour se terminera toute seule.": "Un archivo de la aplicación está bloqueado ({error}). Cierra Saumon-TTS y vuelve a abrirlo: la actualización terminará sola.",
  "Cette version ne peut pas être vérifiée (empreinte SHA-256 absente) : elle n'est pas installée. Réessaie plus tard.": "No se puede verificar esta versión (falta la huella SHA-256): no se ha instalado. Inténtalo más tarde.",
- "L'installation de la version {version} n'est pas terminée.": "La instalación de la versión {version} no ha terminado."
+ "L'installation de la version {version} n'est pas terminée.": "La instalación de la versión {version} no ha terminado.",
+ "Modèle : téléchargement, {percent} % de {size} Go": "Modelo: descargando, {percent} % de {size} GB",
+ "Pas assez de place sur le disque : il faut {needed} Go libres, il en reste {free}.": "No hay espacio suficiente en el disco: hacen falta {needed} GB libres y quedan {free}.",
+ "Un fichier du moteur léger disparaît dès qu'il est installé : ton antivirus le bloque sans doute. Ajoute ce dossier à ses exclusions, puis réessaie : {path}": "Un archivo del motor ligero desaparece en cuanto se instala: seguramente tu antivirus lo bloquea. Añade esta carpeta a sus exclusiones y vuelve a intentarlo: {path}"
 }

@@ -313,5 +313,8 @@
  "Mise à jour non installée, rien n'a été modifié ({error}).": "अपडेट इंस्टॉल नहीं हुआ, कुछ भी नहीं बदला ({error})।",
  "Un fichier de l'application est bloqué ({error}). Ferme Saumon-TTS puis relance-le : la mise à jour se terminera toute seule.": "ऐप की एक फ़ाइल लॉक है ({error})। Saumon-TTS बंद करके फिर से खोलो: अपडेट अपने आप पूरा हो जाएगा।",
  "Cette version ne peut pas être vérifiée (empreinte SHA-256 absente) : elle n'est pas installée. Réessaie plus tard.": "इस संस्करण की जाँच नहीं हो सकती (SHA-256 चेकसम नहीं है): इसे इंस्टॉल नहीं किया गया। बाद में फिर कोशिश करो।",
- "L'installation de la version {version} n'est pas terminée.": "संस्करण {version} का इंस्टॉलेशन पूरा नहीं हुआ है।"
+ "L'installation de la version {version} n'est pas terminée.": "संस्करण {version} का इंस्टॉलेशन पूरा नहीं हुआ है।",
+ "Modèle : téléchargement, {percent} % de {size} Go": "मॉडल: डाउनलोड हो रहा है, {size} GB का {percent}%",
+ "Pas assez de place sur le disque : il faut {needed} Go libres, il en reste {free}.": "डिस्क में पर्याप्त जगह नहीं है: {needed} GB खाली चाहिए, {free} GB बची है।",
+ "Un fichier du moteur léger disparaît dès qu'il est installé : ton antivirus le bloque sans doute. Ajoute ce dossier à ses exclusions, puis réessaie : {path}": "लाइट इंजन की एक फ़ाइल इंस्टॉल होते ही गायब हो जाती है: शायद आपका एंटीवायरस उसे रोक रहा है। इस फ़ोल्डर को उसकी अपवाद सूची में जोड़ें, फिर दोबारा कोशिश करें: {path}"
 }

@@ -23,12 +23,11 @@ from pathlib import Path
 
 import numpy as np
 
-from . import accel, light, sounds, styles as styles_mod
+from . import accel, download, light, sounds, styles as styles_mod
 from .classic import COND_SECONDS
 from .classic import SR as CLASSIC_SR
 from .expressive import DEVICES as EXPRESSIVE_DEVICES
-from .expressive import MODEL_FILES, OUTPUT_SR, REPO_ID, REQUIRED_FILES, SR, model_language
-from .i18n import tr
+from .expressive import MODEL_FILES, OUTPUT_SR, REPO_ID, REQUIRED_FILES, REVISION, SR, model_language
 from .paths import ASSETS_DIR, MODELS_DIR
 from .voices import ENGINE_CLASSIC, ENGINE_EXPRESSIVE, ENGINE_LIGHT, Voice, remove_tree
 
@@ -75,19 +74,9 @@ OLD_MODEL_DIR = MODELS_DIR / "chatterbox"  # ancien moteur expressif (0.3.0)
 
 def ensure_model_downloaded() -> Path:
     """Télécharge le modèle (~5 Go) dans data/models/voxcpm2 s'il n'y est pas déjà."""
-    if all((MODEL_DIR / f).exists() for f in REQUIRED_FILES):
-        return MODEL_DIR
-    from huggingface_hub import snapshot_download
-
-    try:
-        log.info("Téléchargement du modèle depuis huggingface.co/%s (~5 Go)...", REPO_ID)
-        snapshot_download(REPO_ID, local_dir=str(MODEL_DIR), token=False, allow_patterns=list(MODEL_FILES))
-    except Exception as exc:
-        log.warning("Échec du téléchargement : %s", exc)
-        raise RuntimeError(tr("Téléchargement du modèle impossible.") + f"\n{REPO_ID} : {exc}") from exc
     if not all((MODEL_DIR / f).exists() for f in REQUIRED_FILES):
-        raise RuntimeError(tr("Téléchargement du modèle impossible.") + f"\n{REPO_ID} : fichiers manquants")
-    log.info("Modèle téléchargé dans %s", MODEL_DIR)
+        download.fetch_all(download.huggingface_url(REPO_ID, REVISION), MODEL_FILES, MODEL_DIR)
+        log.info("Modèle téléchargé dans %s", MODEL_DIR)
     return MODEL_DIR
 
 
@@ -178,8 +167,7 @@ class TTSEngine:
     def _prepare_device(self) -> None:
         if self._device_ready:
             return
-        # Un éventuel jeton Hugging Face invalide sur le PC ferait échouer le
-        # téléchargement (erreur 401) : les modèles sont publics, on n'en envoie aucun.
+        # Les bibliothèques des moteurs n'ont pas à utiliser un jeton Hugging Face du PC.
         os.environ["HF_HUB_DISABLE_IMPLICIT_TOKEN"] = "1"
         accel.prepare_environment()
         accel.keep_full_speed()
@@ -350,6 +338,17 @@ class TTSEngine:
                     self._light.retry.postpone()
                 log.info("Moteur léger chargé (%s).", "processeur" if self._light.cpu else "carte graphique")
             return self._light
+
+    def _speak_light(self, text: str, lang: str | None, ref: bytes) -> np.ndarray:
+        try:
+            return self.load_light().speak(text, lang, ref)
+        except light.LightError:
+            if light.installed():
+                raise
+            log.warning("Moteur léger incomplet (fichiers effacés, antivirus...) : réinstallation.")
+            if self._light is not None:
+                self._unload(ENGINE_LIGHT)
+            return self.load_light().speak(text, lang, ref)
 
     def _light_ref(self, voice: Voice, keys=()) -> bytes:
         """Extrait que le modèle imite : celui de l'émotion demandée si la voix en a un, sinon la voix."""
@@ -625,9 +624,9 @@ class TTSEngine:
             lang = seg.lang or v.language
             self._last_used[self._engine_of(v)] = time.monotonic()
             if v.is_light:
-                model, ref = self.load_light(), self._light_ref(v, keys)
+                ref = self._light_ref(v, keys)
                 for chunk in sentences(text):
-                    parts.extend([upsample(model.speak(chunk, lang, ref)), silence])
+                    parts.extend([upsample(self._speak_light(chunk, lang, ref)), silence])
                 continue
             if self.uses_classic(v):
                 gpt, spk = self._classic_voice(v)  # en cache après la première fois

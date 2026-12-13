@@ -313,5 +313,8 @@
  "Mise à jour non installée, rien n'a été modifié ({error}).": "আপডেট ইনস্টল হয়নি, কিছুই বদলায়নি ({error})।",
  "Un fichier de l'application est bloqué ({error}). Ferme Saumon-TTS puis relance-le : la mise à jour se terminera toute seule.": "অ্যাপের একটি ফাইল আটকে আছে ({error})। Saumon-TTS বন্ধ করে আবার চালাও: আপডেট নিজে থেকেই শেষ হবে।",
  "Cette version ne peut pas être vérifiée (empreinte SHA-256 absente) : elle n'est pas installée. Réessaie plus tard.": "এই সংস্করণ যাচাই করা যাচ্ছে না (SHA-256 চেকসাম নেই): এটি ইনস্টল করা হয়নি। পরে আবার চেষ্টা করো।",
- "L'installation de la version {version} n'est pas terminée.": "সংস্করণ {version}-এর ইনস্টলেশন শেষ হয়নি।"
+ "L'installation de la version {version} n'est pas terminée.": "সংস্করণ {version}-এর ইনস্টলেশন শেষ হয়নি।",
+ "Modèle : téléchargement, {percent} % de {size} Go": "মডেল: ডাউনলোড হচ্ছে, {size} GB-এর {percent}%",
+ "Pas assez de place sur le disque : il faut {needed} Go libres, il en reste {free}.": "ডিস্কে যথেষ্ট জায়গা নেই: {needed} GB খালি দরকার, আছে {free} GB।",
+ "Un fichier du moteur léger disparaît dès qu'il est installé : ton antivirus le bloque sans doute. Ajoute ce dossier à ses exclusions, puis réessaie : {path}": "হালকা ইঞ্জিনের একটি ফাইল ইনস্টল হতেই উধাও হয়ে যাচ্ছে: সম্ভবত আপনার অ্যান্টিভাইরাস সেটি আটকাচ্ছে। এই ফোল্ডারটি তার ব্যতিক্রম তালিকায় যোগ করে আবার চেষ্টা করুন: {path}"
 }

@@ -313,5 +313,8 @@
  "Mise à jour non installée, rien n'a été modifié ({error}).": "Update not installed, nothing was changed ({error}).",
  "Un fichier de l'application est bloqué ({error}). Ferme Saumon-TTS puis relance-le : la mise à jour se terminera toute seule.": "An application file is locked ({error}). Close Saumon-TTS, then start it again: the update will finish by itself.",
  "Cette version ne peut pas être vérifiée (empreinte SHA-256 absente) : elle n'est pas installée. Réessaie plus tard.": "This version cannot be verified (missing SHA-256 checksum): it was not installed. Try again later.",
- "L'installation de la version {version} n'est pas terminée.": "The installation of version {version} is not finished."
+ "L'installation de la version {version} n'est pas terminée.": "The installation of version {version} is not finished.",
+ "Modèle : téléchargement, {percent} % de {size} Go": "Model: downloading, {percent}% of {size} GB",
+ "Pas assez de place sur le disque : il faut {needed} Go libres, il en reste {free}.": "Not enough disk space: {needed} GB free needed, {free} left.",
+ "Un fichier du moteur léger disparaît dès qu'il est installé : ton antivirus le bloque sans doute. Ajoute ce dossier à ses exclusions, puis réessaie : {path}": "A file of the light engine disappears as soon as it is installed: your antivirus is probably blocking it. Add this folder to its exclusions, then try again: {path}"
 }

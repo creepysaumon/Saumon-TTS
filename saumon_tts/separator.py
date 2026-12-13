@@ -7,22 +7,20 @@ loin celui qui abîme le moins une voix déjà propre, et aucune dépendance de 
 
 from __future__ import annotations
 
-import hashlib
 import logging
-import ssl
-import urllib.request
 import warnings
 from pathlib import Path
 
 import numpy as np
 
-from .i18n import tr
+from .download import fetch
 from .paths import MODELS_DIR
 
 log = logging.getLogger(__name__)
 
 MODEL_URL = "https://download.pytorch.org/torchaudio/models/hdemucs_high_trained.pt"
 MODEL_SHA256 = "a004b2790d73ffeaa535db458a1a79b539dfdbafbccc31f275d07e632ebd7816"
+MODEL_SIZE = 334697255
 MODEL_PATH = MODELS_DIR / "hdemucs" / "hdemucs_high_trained.pt"
 SOURCES = ["drums", "bass", "other", "vocals"]
 SR = 44100
@@ -34,26 +32,7 @@ def ensure_model_downloaded() -> Path:
     if MODEL_PATH.exists():
         return MODEL_PATH
     log.info("Téléchargement du séparateur voix / musique (~320 Mo)...")
-    MODEL_PATH.parent.mkdir(parents=True, exist_ok=True)
-    part = MODEL_PATH.with_suffix(".part")
-    digest = hashlib.sha256()
-    try:
-        try:
-            import certifi
-
-            context = ssl.create_default_context(cafile=certifi.where())
-        except ImportError:
-            context = ssl.create_default_context()
-        with urllib.request.urlopen(MODEL_URL, timeout=60, context=context) as src, open(part, "wb") as dst:
-            while block := src.read(1 << 20):
-                digest.update(block)
-                dst.write(block)
-        if digest.hexdigest() != MODEL_SHA256:
-            raise ValueError("fichier incomplet ou modifié")
-        part.replace(MODEL_PATH)
-    except Exception as exc:
-        part.unlink(missing_ok=True)
-        raise RuntimeError(tr("Téléchargement du modèle impossible.") + f"\n{exc}") from exc
+    fetch(MODEL_URL, MODEL_PATH, MODEL_SHA256, MODEL_SIZE)
     return MODEL_PATH
 
 

@@ -313,5 +313,8 @@
  "Mise à jour non installée, rien n'a été modifié ({error}).": "لم يُثبَّت التحديث ولم يتغيّر شيء ({error}).",
  "Un fichier de l'application est bloqué ({error}). Ferme Saumon-TTS puis relance-le : la mise à jour se terminera toute seule.": "أحد ملفات التطبيق مقفل ({error}). أغلق Saumon-TTS ثم افتحه من جديد: سيكتمل التحديث تلقائيًا.",
  "Cette version ne peut pas être vérifiée (empreinte SHA-256 absente) : elle n'est pas installée. Réessaie plus tard.": "لا يمكن التحقق من هذا الإصدار (بصمة SHA-256 مفقودة): لم يُثبَّت. حاول لاحقًا.",
- "L'installation de la version {version} n'est pas terminée.": "لم يكتمل تثبيت الإصدار {version}."
+ "L'installation de la version {version} n'est pas terminée.": "لم يكتمل تثبيت الإصدار {version}.",
+ "Modèle : téléchargement, {percent} % de {size} Go": "النموذج: جارٍ التنزيل، {percent}% من {size} غيغابايت",
+ "Pas assez de place sur le disque : il faut {needed} Go libres, il en reste {free}.": "لا توجد مساحة كافية على القرص: يلزم {needed} غيغابايت، والمتبقي {free}.",
+ "Un fichier du moteur léger disparaît dès qu'il est installé : ton antivirus le bloque sans doute. Ajoute ce dossier à ses exclusions, puis réessaie : {path}": "يختفي أحد ملفات المحرك الخفيف فور تثبيته: غالبًا ما يحظره برنامج مكافحة الفيروسات. أضف هذا المجلد إلى الاستثناءات ثم أعد المحاولة: {path}"
 }

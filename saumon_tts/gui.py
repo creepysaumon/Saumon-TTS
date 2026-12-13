@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
     QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget,
 )
 
-from . import __version__, i18n, pending, styles, updater
+from . import __version__, download, i18n, pending, styles, updater
 from . import cleanup
 from . import config as config_mod
 from .audio_io import AUDIO_EXTENSIONS, VIDEO_EXTENSIONS
@@ -111,6 +111,7 @@ class Bridge(QObject):
     log_line = Signal(str)
     chat_status = Signal(str, str, str, object)  # plateforme, texte, état, client
     model_status = Signal(str)
+    download = Signal(int, str)       # pour cent (-1 : fini), taille en Go
     voice_created = Signal(str, str)  # nom, erreur ("" si ok)
     update_checked = Signal(object, str, bool)  # ReleaseInfo ou None, erreur, demandé par l'utilisateur
     update_progress = Signal(str)
@@ -388,6 +389,9 @@ class MainWindow(QMainWindow):
             tr("Modèle : le GPU a échoué, passage sur {device}", device=label)
             if self.engine.device == "cpu" else tr("Modèle : prêt sur {device}", device=label)
         )
+        download.on_progress = lambda percent, total: self.bridge.download.emit(
+            -1 if percent is None else percent, f"{total / download.GB:.1f}")
+        self._model_status = ""  # dernier état annoncé, à remettre après un téléchargement
         self.queue = SpeechQueue(self.engine, self.library, lambda: self.config, self.bridge.event.emit)
         self.processor = CommandProcessor(lambda: self.config, self.library.names, self._voice_language)
         self.chats: dict = {}  # plateforme -> client de chat connecté (plusieurs à la fois)
@@ -430,7 +434,8 @@ class MainWindow(QMainWindow):
         self.bridge.event.connect(self._on_event)
         self.bridge.log_line.connect(self.log_view.appendPlainText)
         self.bridge.chat_status.connect(self._on_chat_status)
-        self.bridge.model_status.connect(self.model_label.setText)
+        self.bridge.model_status.connect(self._on_model_status)
+        self.bridge.download.connect(self._on_download)
         self.bridge.voice_created.connect(self._on_voice_created)
         self.bridge.update_checked.connect(self._on_update_checked)
         self.bridge.update_progress.connect(self._on_update_progress)
@@ -829,6 +834,17 @@ class MainWindow(QMainWindow):
             used.discard(ENGINE_CLASSIC)
             used.add(ENGINE_EXPRESSIVE)
         return [e for e in (ENGINE_LIGHT, ENGINE_CLASSIC, ENGINE_EXPRESSIVE) if e in used]
+
+    def _on_model_status(self, text: str):
+        self._model_status = text
+        self.model_label.setText(text)
+
+    def _on_download(self, percent: int, size: str):
+        if percent >= 0:
+            self.model_label.setText(tr("Modèle : téléchargement, {percent} % de {size} Go",
+                                        percent=percent, size=size))
+        elif self._model_status:
+            self.model_label.setText(self._model_status)
 
     def load_model_async(self):
         engines = [e for e in self._engines_in_use() if not self.engine.is_loaded(e)]

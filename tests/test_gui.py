@@ -514,6 +514,22 @@ def test_compute_choice_saved(window_factory, device):
     assert json.loads(config_mod.CONFIG_PATH.read_text(encoding="utf-8"))["model"]["device"] == device
 
 
+def test_download_progress_shown_then_removed(window_factory, qapp):
+    from saumon_tts import download
+
+    w = window_factory()
+    assert pump(qapp, lambda: not w._model_loading)
+    qapp.processEvents()
+    w.bridge.model_status.emit("Modèle : chargement...")
+    qapp.processEvents()
+    download.on_progress(42, 4_580_080_592)
+    qapp.processEvents()
+    assert w.model_label.text() == "Modèle : téléchargement, 42 % de 4.6 Go"
+    download.on_progress(None, 0)
+    qapp.processEvents()
+    assert w.model_label.text() == "Modèle : chargement..."
+
+
 def test_gpu_fallback_shown_in_status(window_factory, qapp):
     w = window_factory()
     statuses = []

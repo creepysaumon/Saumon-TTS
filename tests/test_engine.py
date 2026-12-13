@@ -112,57 +112,74 @@ def test_load_is_noop_when_loaded(engine):
 
 
 # --------------------------------------------------------------------------- téléchargement
-def _fake_snapshot(calls, tmp_dir, fail=False, files=None):
-    def snapshot_download(repo, local_dir, token, allow_patterns):
-        calls.append({"repo": repo, "token": token, "local_dir": local_dir, "allow": allow_patterns})
-        if fail:
-            raise RuntimeError(f"401 {repo}")
-        for f in files if files is not None else allow_patterns:
-            (tmp_dir / f).write_text("x")
-        return str(tmp_dir)
-    return snapshot_download
-
-
-def test_download_never_sends_a_token(tmp_path, monkeypatch):
-    import huggingface_hub
+def test_expressive_model_download(tmp_path, monkeypatch):
+    """Version figée, tous les fichiers, puis plus rien à télécharger."""
+    from saumon_tts.expressive import REQUIRED_FILES
 
     calls = []
+
+    def fetch(url, dest, sha256, size=0):
+        calls.append(url)
+        dest.write_text("x")
+
     monkeypatch.setattr(engine_mod, "MODEL_DIR", tmp_path)
-    monkeypatch.setattr(huggingface_hub, "snapshot_download", _fake_snapshot(calls, tmp_path))
+    monkeypatch.setattr(engine_mod.download, "check_space", lambda folder, needed: None)
+    monkeypatch.setattr(engine_mod.download, "fetch", fetch)
     assert engine_mod.ensure_model_downloaded() == tmp_path
-    assert calls[0]["token"] is False
-    assert calls[0]["repo"] == "openbmb/VoxCPM2"
-    assert "model.safetensors" in calls[0]["allow"]
+    assert len(calls) == 7 and all((tmp_path / f).exists() for f in REQUIRED_FILES)
+    assert all(u.startswith("https://huggingface.co/openbmb/VoxCPM2/resolve/7936080b4116") for u in calls)
+    engine_mod.ensure_model_downloaded()
+    assert len(calls) == 7
 
 
 def test_download_fails(tmp_path, monkeypatch):
-    import huggingface_hub
+    def broken(*a, **k):
+        raise OSError("coupure")
 
     monkeypatch.setattr(engine_mod, "MODEL_DIR", tmp_path)
-    monkeypatch.setattr(huggingface_hub, "snapshot_download", _fake_snapshot([], tmp_path, fail=True))
+    monkeypatch.setattr(engine_mod.download, "check_space", lambda folder, needed: None)
+    monkeypatch.setattr(engine_mod.download, "_receive", broken)
     with pytest.raises(RuntimeError, match="impossible"):
         engine_mod.ensure_model_downloaded()
 
 
-def test_download_incomplete(tmp_path, monkeypatch):
-    import huggingface_hub
+def test_classic_model_comes_from_the_copy_if_the_first_site_fails(tmp_path, monkeypatch):
+    from saumon_tts import classic
 
-    monkeypatch.setattr(engine_mod, "MODEL_DIR", tmp_path)
-    monkeypatch.setattr(huggingface_hub, "snapshot_download", _fake_snapshot([], tmp_path, files=["config.json"]))
-    with pytest.raises(RuntimeError, match="manquants"):
-        engine_mod.ensure_model_downloaded()
+    urls = []
+
+    def fetch(url, dest, sha256, size=0):
+        urls.append(url)
+        if "/coqui/" in url:
+            raise classic.download.DownloadError("404 coqui")
+        dest.write_text("x")
+
+    monkeypatch.setattr(classic, "MODEL_DIR", tmp_path)
+    monkeypatch.setattr(classic.download, "check_space", lambda folder, needed: None)
+    monkeypatch.setattr(classic.download, "fetch", fetch)
+    assert classic.ensure_model_downloaded() == tmp_path and (tmp_path / "model.pth").exists()
+    assert "/coqui/" in urls[0] and "/tts-hub/" in urls[-1]
 
 
-def test_download_skipped_when_present(tmp_path, monkeypatch):
-    import huggingface_hub
+def test_light_engine_is_reinstalled_if_files_vanished(engine, light_voice, fake_light, monkeypatch):
+    """Antivirus qui efface llama-server pendant que l'appli tourne."""
+    from saumon_tts import light
 
-    from saumon_tts.expressive import REQUIRED_FILES
+    state = {"installs": 0}
 
-    for f in REQUIRED_FILES:
-        (tmp_path / f).write_text("x")
-    monkeypatch.setattr(engine_mod, "MODEL_DIR", tmp_path)
-    monkeypatch.setattr(huggingface_hub, "snapshot_download", lambda *a, **k: pytest.fail("téléchargé"))
-    assert engine_mod.ensure_model_downloaded() == tmp_path
+    def install():
+        state["installs"] += 1
+        return "llama-server"
+
+    def speak(text, lang, ref, real=fake_light.speak):
+        if state["installs"] < 2:
+            raise light.LightError("llama-server : fichier introuvable")
+        return real(text, lang, ref)
+
+    monkeypatch.setattr(light, "installed", lambda: False)
+    monkeypatch.setattr(light, "ensure_runtime_downloaded", install)
+    monkeypatch.setattr(fake_light, "speak", speak)
+    assert engine.synthesize("Bonjour", light_voice).size and state["installs"] == 2
 
 
 # --------------------------------------------------------------------------- repli GPU -> processeur

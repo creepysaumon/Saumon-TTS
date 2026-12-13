@@ -313,5 +313,8 @@
  "Mise à jour non installée, rien n'a été modifié ({error}).": "更新未安装，没有任何改动（{error}）。",
  "Un fichier de l'application est bloqué ({error}). Ferme Saumon-TTS puis relance-le : la mise à jour se terminera toute seule.": "应用的某个文件被占用（{error}）。请关闭 Saumon-TTS 后重新启动：更新会自动完成。",
  "Cette version ne peut pas être vérifiée (empreinte SHA-256 absente) : elle n'est pas installée. Réessaie plus tard.": "无法验证此版本（缺少 SHA-256 校验值）：未安装。请稍后再试。",
- "L'installation de la version {version} n'est pas terminée.": "版本 {version} 的安装尚未完成。"
+ "L'installation de la version {version} n'est pas terminée.": "版本 {version} 的安装尚未完成。",
+ "Modèle : téléchargement, {percent} % de {size} Go": "模型：正在下载，{percent}%（共 {size} GB）",
+ "Pas assez de place sur le disque : il faut {needed} Go libres, il en reste {free}.": "磁盘空间不足：需要 {needed} GB 可用空间，目前剩余 {free} GB。",
+ "Un fichier du moteur léger disparaît dès qu'il est installé : ton antivirus le bloque sans doute. Ajoute ce dossier à ses exclusions, puis réessaie : {path}": "轻量引擎的一个文件刚安装就消失了：很可能被杀毒软件拦截。请将此文件夹加入排除列表，然后重试：{path}"
 }

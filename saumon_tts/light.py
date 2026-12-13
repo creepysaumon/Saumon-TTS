@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import atexit
 import base64
-import hashlib
 import io
 import json
 import logging
@@ -21,7 +20,6 @@ import platform
 import re
 import secrets
 import socket
-import ssl
 import subprocess
 import sys
 import tarfile
@@ -34,8 +32,10 @@ from pathlib import Path
 import numpy as np
 
 from .accel import CardRetry
+from .download import DownloadError, fetch
 from .i18n import tr
-from .paths import DATA_DIR, MODELS_DIR
+from .paths import DATA_DIR, MODELS_DIR, retry
+from .voices import remove_tree
 
 log = logging.getLogger(__name__)
 
@@ -64,7 +64,11 @@ MODEL_FILES = {
     CODEC_FILE: "202c1fbf3a0f00b7586ca45b8328d696cc6cd980c3798979eaa4fefe8efd8320",
 }
 
+MODEL_SIZES = {MODEL_FILE: 646211264, CODEC_FILE: 401129632}
+
 RUNTIME_VERSION = "b13171"
+RUNTIME_LIST = "fichiers.json"  # fichiers utiles et leur taille, écrit à l'installation
+_installed_at = float("-inf")
 RUNTIME_URL = f"https://github.com/ggml-org/llama.cpp/releases/download/{RUNTIME_VERSION}/"
 # (système, processeur) -> (archive officielle, empreinte SHA-256)
 RUNTIMES = {
@@ -116,27 +120,7 @@ def clean_text(text: str) -> str:
 
 # --------------------------------------------------------------------------- téléchargements
 def _download(url: str, dest: Path, sha256: str) -> None:
-    """Télécharge un fichier et n'en garde rien si son empreinte n'est pas la bonne."""
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    part = dest.with_name(dest.name + ".part")
-    digest = hashlib.sha256()
-    try:
-        try:
-            import certifi
-
-            context = ssl.create_default_context(cafile=certifi.where())
-        except ImportError:
-            context = ssl.create_default_context()
-        with urllib.request.urlopen(url, timeout=60, context=context) as src, open(part, "wb") as dst:
-            while block := src.read(1 << 20):
-                digest.update(block)
-                dst.write(block)
-        if digest.hexdigest() != sha256:
-            raise ValueError("fichier incomplet ou modifié")
-        part.replace(dest)
-    except Exception as exc:
-        part.unlink(missing_ok=True)
-        raise RuntimeError(tr("Téléchargement du modèle impossible.") + f"\n{dest.name} : {exc}") from exc
+    fetch(url, dest, sha256, MODEL_SIZES.get(dest.name, 0))
 
 
 def _server_name() -> str:
@@ -147,12 +131,59 @@ def _find_server(folder: Path) -> Path | None:
     return next(iter(sorted(folder.rglob(_server_name()))), None) if folder.is_dir() else None
 
 
+def _useful(name: str) -> bool:
+    """Fichier nécessaire au serveur. L'archive contient aussi des outils que l'appli ne lance jamais :
+    si un antivirus en retire un, rien à réparer."""
+    if name == _server_name():
+        return True
+    library = re.search(r"\.(dll|dylib|so)\b", name)
+    return bool(library) and "rpc" not in name and ("-impl" not in name or "llama-server" in name)
+
+
+def _runtime_files(folder: Path) -> dict[str, int]:
+    return {p.relative_to(folder).as_posix(): p.stat().st_size
+            for p in folder.rglob("*") if p.is_file() and _useful(p.name)}
+
+
+def _runtime(folder: Path) -> Path | None:
+    """Le serveur, si rien ne manque depuis son installation (antivirus, copie interrompue...)."""
+    server = _find_server(folder)
+    if server is None:
+        return None
+    try:
+        expected = json.loads((folder / RUNTIME_LIST).read_text(encoding="utf-8"))
+    except (OSError, ValueError):  # installé par une version précédente
+        return server if sys.platform != "win32" or len(_runtime_files(folder)) >= 10 else None
+    now = _runtime_files(folder)
+    return server if all(now.get(name) == size for name, size in expected.items()) else None
+
+
+def installed() -> bool:
+    """Programme et modèle présents et complets."""
+    return (_runtime(MODEL_DIR / f"llama-{RUNTIME_VERSION}") is not None
+            and all(_model_ok(MODEL_DIR / name) for name in MODEL_FILES))
+
+
+def _model_ok(path: Path) -> bool:
+    return path.is_file() and path.stat().st_size == MODEL_SIZES[path.name]
+
+
+def _blocked(folder: Path) -> DownloadError:
+    return DownloadError(tr(
+        "Un fichier du moteur léger disparaît dès qu'il est installé : ton antivirus le bloque sans doute. "
+        "Ajoute ce dossier à ses exclusions, puis réessaie : {path}", path=folder))
+
+
 def ensure_runtime_downloaded() -> Path:
-    """Le programme llama-server (~40 Mo), pris sur la page officielle de llama.cpp."""
+    """Le programme llama-server (~40 Mo), pris sur la page officielle de llama.cpp. Réinstallé s'il
+    en manque un morceau."""
+    global _installed_at
     folder = MODEL_DIR / f"llama-{RUNTIME_VERSION}"
-    found = _find_server(folder)
+    found = _runtime(folder)
     if found:
         return found
+    if time.monotonic() - _installed_at < 600:  # ne pas le retélécharger à chaque message
+        raise _blocked(folder)
     machine = "arm64" if platform.machine().lower() in ("arm64", "aarch64") else "x64"
     if (sys.platform, machine) not in RUNTIMES:
         raise RuntimeError(f"llama.cpp : {sys.platform} {machine} ?")
@@ -161,24 +192,35 @@ def ensure_runtime_downloaded() -> Path:
     log.info("Téléchargement de llama.cpp %s...", RUNTIME_VERSION)
     _download(RUNTIME_URL + name, archive, sha256)
     tmp = folder.with_name(folder.name + ".tmp")
-    if name.endswith(".zip"):
-        with zipfile.ZipFile(archive) as z:
-            z.extractall(tmp)
-    else:
-        with tarfile.open(archive) as t:
-            t.extractall(tmp, filter="data")
-    tmp.replace(folder)  # en dernier : un dossier présent est un dossier complet
+    remove_tree(tmp)
+    try:
+        if name.endswith(".zip"):
+            with zipfile.ZipFile(archive) as z:
+                z.extractall(tmp)
+                expected = {i.filename: i.file_size for i in z.infolist() if _useful(Path(i.filename).name)}
+        else:
+            with tarfile.open(archive) as t:
+                t.extractall(tmp, filter="data")
+                expected = {m.name.removeprefix("./"): m.size for m in t if m.isfile() and _useful(Path(m.name).name)}
+        (tmp / RUNTIME_LIST).write_text(json.dumps(expected), encoding="utf-8")
+        remove_tree(folder)
+        retry(lambda: tmp.replace(folder))  # en dernier : un dossier présent est un dossier complet
+    except OSError as exc:
+        if getattr(exc, "winerror", None) in (225, 226):  # « le fichier contient un virus »
+            raise _blocked(folder) from exc
+        raise DownloadError(f"llama.cpp : {exc}") from exc
+    _installed_at = time.monotonic()
     archive.unlink(missing_ok=True)
-    found = _find_server(folder)
+    found = _runtime(folder)
     if found is None:
-        raise RuntimeError(f"{_server_name()} absent de {name}")
+        raise _blocked(folder)
     return found
 
 
 def ensure_model_downloaded() -> Path:
     """Télécharge le modèle (~1 Go) dans data/models/qwen3tts s'il n'y est pas déjà."""
     for name, sha256 in MODEL_FILES.items():
-        if not (MODEL_DIR / name).exists():
+        if not _model_ok(MODEL_DIR / name):
             log.info("Téléchargement du moteur léger : %s...", name)
             _download(MODEL_URL + name, MODEL_DIR / name, sha256)
     for name in OLD_MODEL_FILES:

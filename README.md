@@ -190,6 +190,8 @@ Certains antivirus se méfient quand même des scripts qui téléchargent des fi
 ## Dépannage
 - **« Modèle : prêt sur Processeur » alors que j'ai une carte graphique** : mets à jour le pilote de ta carte (NVIDIA, AMD Adrenalin ou Intel), puis relance `install.bat` (il remplace PyTorch si la carte détectée a changé). Vérifie aussi dans la table plus haut que ta carte est prise en charge.
 - **Carte AMD sous Windows, erreur de DLL manquante** : installe le [Visual C++ Redistributable x64](https://aka.ms/vs/17/release/vc_redist.x64.exe). Désactive aussi Smart App Control s'il bloque ROCm.
+- **Téléchargement d'un moteur coupé** : l'application reprend où elle en était, même après avoir été fermée. Le pourcentage s'affiche dans la barre d'état. S'il n'y a pas assez de place sur le disque, elle le dit avant de commencer.
+- **« ton antivirus le bloque sans doute »** : l'antivirus a effacé un morceau du moteur léger. L'application le réinstalle une fois toute seule ; s'il disparaît de nouveau, ajoute le dossier indiqué aux exclusions de l'antivirus, puis attends 10 minutes ou relance l'application.
 - **Fichier audio illisible** : vérifie qu'il se lit dans un lecteur multimédia ; sinon convertis-le en wav (Audacity, par exemple).
 - **Message « réglages illisibles » ou « réglages invalides » au lancement** : le fichier `config/config.json` était abîmé. L'application repart avec des réglages sains et garde l'ancien fichier à côté, sous le nom `config.abime-<date>.json`.
 - **Une voix apparaît avec ⚠ et « fiche illisible »** : ses extraits sont intacts dans `config/voices/`. Crée une nouvelle voix avec ces fichiers, puis supprime celle qui est abîmée.

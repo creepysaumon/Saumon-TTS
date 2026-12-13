@@ -313,5 +313,8 @@
  "Mise à jour non installée, rien n'a été modifié ({error}).": "Pembaruan tidak dipasang, tidak ada yang berubah ({error}).",
  "Un fichier de l'application est bloqué ({error}). Ferme Saumon-TTS puis relance-le : la mise à jour se terminera toute seule.": "Sebuah berkas aplikasi terkunci ({error}). Tutup Saumon-TTS lalu buka lagi: pembaruan akan selesai sendiri.",
  "Cette version ne peut pas être vérifiée (empreinte SHA-256 absente) : elle n'est pas installée. Réessaie plus tard.": "Versi ini tidak dapat diverifikasi (checksum SHA-256 tidak ada): tidak dipasang. Coba lagi nanti.",
- "L'installation de la version {version} n'est pas terminée.": "Pemasangan versi {version} belum selesai."
+ "L'installation de la version {version} n'est pas terminée.": "Pemasangan versi {version} belum selesai.",
+ "Modèle : téléchargement, {percent} % de {size} Go": "Model: mengunduh, {percent}% dari {size} GB",
+ "Pas assez de place sur le disque : il faut {needed} Go libres, il en reste {free}.": "Ruang disk tidak cukup: perlu {needed} GB kosong, tersisa {free} GB.",
+ "Un fichier du moteur léger disparaît dès qu'il est installé : ton antivirus le bloque sans doute. Ajoute ce dossier à ses exclusions, puis réessaie : {path}": "Sebuah berkas mesin ringan hilang begitu dipasang: mungkin antivirus memblokirnya. Tambahkan folder ini ke pengecualiannya, lalu coba lagi: {path}"
 }

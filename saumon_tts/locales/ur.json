@@ -313,5 +313,8 @@
  "Mise à jour non installée, rien n'a été modifié ({error}).": "اپ ڈیٹ انسٹال نہیں ہوئی، کچھ بھی نہیں بدلا ({error})۔",
  "Un fichier de l'application est bloqué ({error}). Ferme Saumon-TTS puis relance-le : la mise à jour se terminera toute seule.": "ایپ کی ایک فائل لاک ہے ({error})۔ Saumon-TTS بند کر کے دوبارہ کھولو: اپ ڈیٹ خود ہی مکمل ہو جائے گی۔",
  "Cette version ne peut pas être vérifiée (empreinte SHA-256 absente) : elle n'est pas installée. Réessaie plus tard.": "اس ورژن کی تصدیق نہیں ہو سکتی (SHA-256 چیک سم موجود نہیں): اسے انسٹال نہیں کیا گیا۔ بعد میں دوبارہ کوشش کرو۔",
- "L'installation de la version {version} n'est pas terminée.": "ورژن {version} کی انسٹالیشن مکمل نہیں ہوئی۔"
+ "L'installation de la version {version} n'est pas terminée.": "ورژن {version} کی انسٹالیشن مکمل نہیں ہوئی۔",
+ "Modèle : téléchargement, {percent} % de {size} Go": "ماڈل: ڈاؤن لوڈ ہو رہا ہے، {size} GB کا {percent}%",
+ "Pas assez de place sur le disque : il faut {needed} Go libres, il en reste {free}.": "ڈسک پر جگہ کافی نہیں: {needed} GB خالی چاہیے، {free} GB باقی ہے۔",
+ "Un fichier du moteur léger disparaît dès qu'il est installé : ton antivirus le bloque sans doute. Ajoute ce dossier à ses exclusions, puis réessaie : {path}": "ہلکے انجن کی ایک فائل انسٹال ہوتے ہی غائب ہو جاتی ہے: شاید آپ کا اینٹی وائرس اسے روک رہا ہے۔ اس فولڈر کو اس کے استثنا میں شامل کریں، پھر دوبارہ کوشش کریں: {path}"
 }
