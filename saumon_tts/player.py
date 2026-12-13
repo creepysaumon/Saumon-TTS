@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import queue
+import re
 import threading
 import time
 from typing import Callable
@@ -19,6 +20,8 @@ from .voices import VoiceLibrary
 
 log = logging.getLogger(__name__)
 
+STUCK_SECONDS = 15  # lecture bien plus longue que son texte : la sortie ne répond plus
+
 
 def list_output_devices() -> list[tuple[int, str]]:
     import sounddevice as sd
@@ -30,6 +33,26 @@ def list_output_devices() -> list[tuple[int, str]]:
             api = hostapis[dev["hostapi"]]["name"]
             devices.append((idx, f"{dev['name']} ({api})"))
     return devices
+
+
+def find_output(saved: str | int | None, devices: list[tuple[int, str]]) -> tuple[int, str] | None:
+    """La sortie enregistrée, retrouvée par son nom : les numéros changent quand on branche un appareil.
+
+    Accepte aussi un ancien réglage (numéro) et un nom écrit à la main, en entier ou en partie.
+    """
+    if isinstance(saved, int):
+        return next((d for d in devices if d[0] == saved), None)
+    wanted = " ".join((saved or "").split()).casefold()
+    if not wanted:
+        return None
+    names = [(d, " ".join(d[1].split()).casefold()) for d in devices]
+    for same in (lambda n: n == wanted, lambda n: n.rpartition(" (")[0] == wanted):
+        for device, name in names:
+            if same(name):
+                return device
+    if re.search(r"\((mme|windows|core audio|alsa|jack|oss|pulse|asio)[^()]*\)$", wanted):
+        return None  # nom complet d'un appareil débranché : surtout pas un autre qui lui ressemble
+    return next((device for device, name in names if wanted in name), None)
 
 
 def _label(req: TTSRequest) -> str:
@@ -62,6 +85,8 @@ class SpeechQueue:
         self._audio: queue.Queue[_Job] = queue.Queue(maxsize=2)
         self._jobs: list[_Job] = []  # tous les messages pas encore finis, dans l'ordre
         self._sd = None  # module sounddevice
+        self._sound_lock = threading.Lock()  # tenu pendant une lecture
+        self._missing: str | int | None = None  # sortie introuvable déjà signalée
         self._paused = threading.Event()
         self._lock = threading.Lock()  # plusieurs chats (Twitch, TikTok...) ajoutent en même temps
         threading.Thread(target=self._synth_loop, name="tts-synth", daemon=True).start()
@@ -184,13 +209,60 @@ class SpeechQueue:
             self._sd = sounddevice
         return self._sd
 
-    def _play(self, job: _Job) -> None:
+    def refresh_outputs(self) -> bool:
+        """Relit les sorties audio du système, qui ne sont sinon lues qu'au lancement.
+        Faux pendant une lecture : elle serait coupée."""
+        if not self._sound_lock.acquire(blocking=False):
+            return False
+        try:
+            self._restart_sound()
+            return True
+        finally:
+            self._sound_lock.release()
+
+    def _restart_sound(self) -> None:
         sd = self._sound()
-        audio_cfg = self.get_config()["audio"]
-        volume = max(0.0, min(1.5, float(audio_cfg.get("volume", 0.9))))
-        sd.play(np.clip(job.audio * volume, -1, 1), SAMPLE_RATE, device=audio_cfg.get("output_device"))
-        stream = sd.get_stream()
-        while stream.active:
-            if job.skipped.wait(0.05):
-                sd.stop()
-                break
+        sd.stop()
+        if hasattr(sd, "_terminate"):  # fonctions internes : absentes un jour, on garde l'ancienne liste
+            sd._terminate()
+            sd._initialize()
+
+    def _output(self, saved: str | int | None) -> int | None:
+        """Numéro actuel de la sortie choisie. Débranchée : celle du système, en le disant une fois."""
+        if saved is None or saved == "":
+            return None
+        found = find_output(saved, list_output_devices())
+        if found is None:
+            self._restart_sound()  # peut-être rebranchée depuis le lancement
+            found = find_output(saved, list_output_devices())
+        if found is None:
+            if self._missing != saved:
+                self._tell("error", tr("Sortie audio « {name} » introuvable : lecture sur la sortie du système.",
+                                       name=saved))
+            self._missing = saved
+            return None
+        self._missing = None
+        return found[0]
+
+    def _play(self, job: _Job) -> None:
+        with self._sound_lock:
+            sd = self._sound()
+            audio_cfg = self.get_config()["audio"]
+            volume = max(0.0, min(1.5, float(audio_cfg.get("volume", 0.9))))
+            audio = np.clip(job.audio * volume, -1, 1)
+            try:
+                sd.play(audio, SAMPLE_RATE, device=self._output(audio_cfg.get("output_device")))
+            except Exception as exc:  # appareil débranché depuis la dernière lecture
+                log.warning("Sortie audio : %s. Nouvel essai avec la liste à jour.", exc)
+                self._restart_sound()
+                sd.play(audio, SAMPLE_RATE, device=self._output(audio_cfg.get("output_device")))
+            stream = sd.get_stream()
+            deadline = time.monotonic() + len(audio) / SAMPLE_RATE + STUCK_SECONDS
+            while stream.active:
+                if job.skipped.wait(0.05):
+                    sd.stop()
+                    break
+                if time.monotonic() > deadline:  # casque débranché : certains pilotes ne finissent jamais
+                    self._restart_sound()
+                    raise RuntimeError(tr("la sortie audio ne répond pas : vérifie qu'elle est branchée, ou "
+                                          "choisis-en une autre dans les Paramètres"))

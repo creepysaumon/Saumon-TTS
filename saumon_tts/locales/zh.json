@@ -333,5 +333,11 @@
  "Voix « {name} » créée": "声音“{name}”已创建",
  "Son moteur n'est pas encore prêt : {error}": "它的引擎尚未就绪：{error}",
  "La voix est bien enregistrée. Elle se préparera toute seule à sa première phrase, une fois le problème réglé.": "声音已保存。问题解决后，它会在第一句话时自动准备好。",
- "Audio trop court ({seconds} s). Il faut au moins {minimum} s de parole, idéalement 15 à 30 s.": "音频太短（{seconds} 秒）。至少需要 {minimum} 秒的语音，最好 15 到 30 秒。"
+ "Audio trop court ({seconds} s). Il faut au moins {minimum} s de parole, idéalement 15 à 30 s.": "音频太短（{seconds} 秒）。至少需要 {minimum} 秒的语音，最好 15 到 30 秒。",
+ "Actualiser": "刷新",
+ "Relit la liste après avoir branché ou débranché un appareil": "插入或拔出设备后重新读取列表",
+ "{name} (introuvable)": "{name}（未找到）",
+ "Un message est en cours de lecture : réessaie juste après.": "正在朗读消息：请稍后再试。",
+ "Liste des sorties audio à jour.": "音频输出列表已更新。",
+ "Sortie audio « {name} » introuvable : lecture sur la sortie du système.": "找不到音频输出“{name}”：改用系统输出播放。"
 }

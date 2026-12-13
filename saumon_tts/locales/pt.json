@@ -333,5 +333,11 @@
  "Voix « {name} » créée": "Voz \"{name}\" criada",
  "Son moteur n'est pas encore prêt : {error}": "O motor dela ainda não está pronto: {error}",
  "La voix est bien enregistrée. Elle se préparera toute seule à sa première phrase, une fois le problème réglé.": "A voz está salva. Ela se preparará sozinha na primeira frase, quando o problema for resolvido.",
- "Audio trop court ({seconds} s). Il faut au moins {minimum} s de parole, idéalement 15 à 30 s.": "Áudio curto demais ({seconds} s). São necessários pelo menos {minimum} s de fala, de preferência 15 a 30 s."
+ "Audio trop court ({seconds} s). Il faut au moins {minimum} s de parole, idéalement 15 à 30 s.": "Áudio curto demais ({seconds} s). São necessários pelo menos {minimum} s de fala, de preferência 15 a 30 s.",
+ "Actualiser": "Atualizar",
+ "Relit la liste après avoir branché ou débranché un appareil": "Lê a lista de novo depois de conectar ou desconectar um aparelho",
+ "{name} (introuvable)": "{name} (não encontrada)",
+ "Un message est en cours de lecture : réessaie juste après.": "Uma mensagem está sendo lida: tente de novo logo depois.",
+ "Liste des sorties audio à jour.": "Lista de saídas de áudio atualizada.",
+ "Sortie audio « {name} » introuvable : lecture sur la sortie du système.": "Saída de áudio \"{name}\" não encontrada: tocando na saída do sistema."
 }

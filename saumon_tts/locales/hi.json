@@ -333,5 +333,11 @@
  "Voix « {name} » créée": "आवाज़ \"{name}\" बन गई",
  "Son moteur n'est pas encore prêt : {error}": "इसका इंजन अभी तैयार नहीं है: {error}",
  "La voix est bien enregistrée. Elle se préparera toute seule à sa première phrase, une fois le problème réglé.": "आवाज़ सहेज ली गई है। समस्या ठीक होने पर वह अपने पहले वाक्य पर खुद तैयार हो जाएगी।",
- "Audio trop court ({seconds} s). Il faut au moins {minimum} s de parole, idéalement 15 à 30 s.": "ऑडियो बहुत छोटा है ({seconds} सेकंड)। कम से कम {minimum} सेकंड की बोली चाहिए, बेहतर हो 15 से 30 सेकंड।"
+ "Audio trop court ({seconds} s). Il faut au moins {minimum} s de parole, idéalement 15 à 30 s.": "ऑडियो बहुत छोटा है ({seconds} सेकंड)। कम से कम {minimum} सेकंड की बोली चाहिए, बेहतर हो 15 से 30 सेकंड।",
+ "Actualiser": "ताज़ा करें",
+ "Relit la liste après avoir branché ou débranché un appareil": "डिवाइस लगाने या निकालने के बाद सूची फिर से पढ़ता है",
+ "{name} (introuvable)": "{name} (नहीं मिला)",
+ "Un message est en cours de lecture : réessaie juste après.": "एक संदेश पढ़ा जा रहा है: उसके तुरंत बाद फिर कोशिश करें।",
+ "Liste des sorties audio à jour.": "ऑडियो आउटपुट की सूची ताज़ा है।",
+ "Sortie audio « {name} » introuvable : lecture sur la sortie du système.": "ऑडियो आउटपुट \"{name}\" नहीं मिला: सिस्टम के आउटपुट पर चलाया जा रहा है।"
 }

@@ -333,5 +333,11 @@
  "Voix « {name} » créée": "Suara \"{name}\" dibuat",
  "Son moteur n'est pas encore prêt : {error}": "Mesinnya belum siap: {error}",
  "La voix est bien enregistrée. Elle se préparera toute seule à sa première phrase, une fois le problème réglé.": "Suara sudah tersimpan. Suara akan siap sendiri pada kalimat pertamanya, setelah masalahnya teratasi.",
- "Audio trop court ({seconds} s). Il faut au moins {minimum} s de parole, idéalement 15 à 30 s.": "Audio terlalu pendek ({seconds} dtk). Perlu minimal {minimum} dtk ucapan, idealnya 15 sampai 30 dtk."
+ "Audio trop court ({seconds} s). Il faut au moins {minimum} s de parole, idéalement 15 à 30 s.": "Audio terlalu pendek ({seconds} dtk). Perlu minimal {minimum} dtk ucapan, idealnya 15 sampai 30 dtk.",
+ "Actualiser": "Segarkan",
+ "Relit la liste après avoir branché ou débranché un appareil": "Membaca ulang daftar setelah perangkat dipasang atau dicabut",
+ "{name} (introuvable)": "{name} (tidak ditemukan)",
+ "Un message est en cours de lecture : réessaie juste après.": "Sebuah pesan sedang dibacakan: coba lagi setelahnya.",
+ "Liste des sorties audio à jour.": "Daftar keluaran audio sudah diperbarui.",
+ "Sortie audio « {name} » introuvable : lecture sur la sortie du système.": "Keluaran audio \"{name}\" tidak ditemukan: diputar di keluaran sistem."
 }

@@ -35,7 +35,7 @@ from .i18n import tr
 from .manual import MAX_CHARS, build_manual
 from . import paths
 from .paths import ASSETS_DIR, CONFIG_DIR, LOG_PATH
-from .player import SpeechQueue, list_output_devices
+from .player import SpeechQueue, find_output, list_output_devices
 from .kick_chat import KickChatClient
 from .tiktok_chat import TikTokChatClient
 from .twitch_chat import CONNECTED, CONNECTING, DISCONNECTED, WAITING, ChatMessage, TwitchChatClient
@@ -705,14 +705,13 @@ class MainWindow(QMainWindow):
             edit.setAlignment(Qt.AlignLeft)
 
         self.s_device = QComboBox()
-        self.s_device.addItem(tr("Périphérique par défaut du système"), None)
-        try:
-            for idx, name in list_output_devices():
-                self.s_device.addItem(name, idx)
-        except Exception as exc:
-            log.error("Impossible de lister les sorties audio : %s", exc)
-        i = self.s_device.findData(a.get("output_device"))
-        self.s_device.setCurrentIndex(max(0, i))
+        self._fill_outputs(a.get("output_device"), convert=True)
+        refresh_btn = QPushButton(tr("Actualiser"))
+        refresh_btn.setToolTip(tr("Relit la liste après avoir branché ou débranché un appareil"))
+        refresh_btn.clicked.connect(self.refresh_outputs)
+        device_row = QHBoxLayout()
+        device_row.addWidget(self.s_device, 1)
+        device_row.addWidget(refresh_btn)
         self.s_volume = QSpinBox(maximum=150, suffix=" %")
         self.s_volume.setValue(int(round(float(a.get("volume", 0.9)) * 100)))
         self.s_speed = QDoubleSpinBox(minimum=0.5, maximum=2.0, singleStep=0.1)
@@ -754,7 +753,7 @@ class MainWindow(QMainWindow):
 
         g2 = QGroupBox(tr("Audio et modèle"))
         f2 = QFormLayout(g2)
-        f2.addRow(tr("Sortie audio"), self.s_device)
+        f2.addRow(tr("Sortie audio"), device_row)
         f2.addRow(tr("Volume"), self.s_volume)
         f2.addRow(tr("Vitesse"), self.s_speed)
         f2.addRow(tr("Expressivité (température, moteur classique)"), self.s_temp)
@@ -1512,6 +1511,40 @@ class MainWindow(QMainWindow):
         self.syntax_label.setText(txt)
 
     # ---------------------------------------------------------------- settings
+    def _fill_outputs(self, selected: str | int | None, convert: bool = False) -> None:
+        """Liste des sorties audio, enregistrées par leur nom : les numéros changent à chaque branchement."""
+        try:
+            devices = list_output_devices()
+        except Exception as exc:
+            log.error("Impossible de lister les sorties audio : %s", exc)
+            devices = []
+        found = find_output(selected, devices)
+        if convert and found and selected != found[1]:  # ancien réglage : un numéro
+            log.info("Sortie audio %r enregistrée par son nom : %s", selected, found[1])
+            self.config["audio"]["output_device"] = found[1]
+            save_config(self.config)
+        self.s_device.clear()
+        self.s_device.addItem(tr("Périphérique par défaut du système"), None)
+        for _, name in devices:
+            if self.s_device.findData(name) < 0:
+                self.s_device.addItem(name, name)
+        if found is None and selected not in (None, ""):  # gardée : elle sera peut-être rebranchée
+            self.s_device.addItem(tr("{name} (introuvable)", name=selected), selected)
+        self.s_device.setCurrentIndex(max(0, self.s_device.findData(found[1] if found else selected)))
+
+    def refresh_outputs(self) -> None:
+        try:
+            done = self.queue.refresh_outputs()
+        except Exception as exc:
+            log.exception("Liste des sorties audio")
+            self.statusBar().showMessage("❌ " + explain(exc), 8000)
+            return
+        if not done:
+            self.statusBar().showMessage(tr("Un message est en cours de lecture : réessaie juste après."), 6000)
+            return
+        self._fill_outputs(self.s_device.currentData())
+        self.statusBar().showMessage(tr("Liste des sorties audio à jour."), 4000)
+
     def save_settings(self):
         t, a, m = self.config["tts"], self.config["audio"], self.config["model"]
         command = self.s_command.text().strip()

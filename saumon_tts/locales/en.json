@@ -333,5 +333,11 @@
  "Voix « {name} » créée": "Voice \"{name}\" created",
  "Son moteur n'est pas encore prêt : {error}": "Its engine is not ready yet: {error}",
  "La voix est bien enregistrée. Elle se préparera toute seule à sa première phrase, une fois le problème réglé.": "The voice is saved. It will get ready by itself at its first sentence, once the problem is solved.",
- "Audio trop court ({seconds} s). Il faut au moins {minimum} s de parole, idéalement 15 à 30 s.": "Audio too short ({seconds} s). At least {minimum} s of speech is needed, ideally 15 to 30 s."
+ "Audio trop court ({seconds} s). Il faut au moins {minimum} s de parole, idéalement 15 à 30 s.": "Audio too short ({seconds} s). At least {minimum} s of speech is needed, ideally 15 to 30 s.",
+ "Actualiser": "Refresh",
+ "Relit la liste après avoir branché ou débranché un appareil": "Reads the list again after plugging in or unplugging a device",
+ "{name} (introuvable)": "{name} (not found)",
+ "Un message est en cours de lecture : réessaie juste après.": "A message is being read: try again right after.",
+ "Liste des sorties audio à jour.": "Audio output list up to date.",
+ "Sortie audio « {name} » introuvable : lecture sur la sortie du système.": "Audio output \"{name}\" not found: playing on the system output."
 }

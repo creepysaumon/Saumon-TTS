@@ -333,5 +333,11 @@
  "Voix « {name} » créée": "Voz «{name}» creada",
  "Son moteur n'est pas encore prêt : {error}": "Su motor todavía no está listo: {error}",
  "La voix est bien enregistrée. Elle se préparera toute seule à sa première phrase, une fois le problème réglé.": "La voz está guardada. Se preparará sola en su primera frase, cuando se resuelva el problema.",
- "Audio trop court ({seconds} s). Il faut au moins {minimum} s de parole, idéalement 15 à 30 s.": "Audio demasiado corto ({seconds} s). Hacen falta al menos {minimum} s de voz, idealmente de 15 a 30 s."
+ "Audio trop court ({seconds} s). Il faut au moins {minimum} s de parole, idéalement 15 à 30 s.": "Audio demasiado corto ({seconds} s). Hacen falta al menos {minimum} s de voz, idealmente de 15 a 30 s.",
+ "Actualiser": "Actualizar",
+ "Relit la liste après avoir branché ou débranché un appareil": "Vuelve a leer la lista tras conectar o desconectar un aparato",
+ "{name} (introuvable)": "{name} (no encontrada)",
+ "Un message est en cours de lecture : réessaie juste après.": "Se está leyendo un mensaje: inténtalo justo después.",
+ "Liste des sorties audio à jour.": "Lista de salidas de audio actualizada.",
+ "Sortie audio « {name} » introuvable : lecture sur la sortie du système.": "Salida de audio «{name}» no encontrada: se reproduce en la salida del sistema."
 }

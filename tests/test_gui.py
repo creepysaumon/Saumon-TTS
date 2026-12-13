@@ -135,6 +135,23 @@ def test_output_devices_listed(window_factory):
     assert "Câble virtuel (FakeAPI)" in items and "Micro (FakeAPI)" not in items
 
 
+def test_old_output_number_becomes_a_name(window_factory):
+    w = window_factory(audio={"output_device": 2})
+    assert w.s_device.currentText() == "Câble virtuel (FakeAPI)"
+    saved = json.loads(config_mod.CONFIG_PATH.read_text(encoding="utf-8"))
+    assert saved["audio"]["output_device"] == "Câble virtuel (FakeAPI)"
+
+
+def test_unplugged_output_is_kept_then_found_again(window_factory, fake_sd):
+    w = window_factory(audio={"output_device": "Casque (FakeAPI)"})
+    assert w.s_device.currentText() == "Casque (FakeAPI) (introuvable)"
+    assert w.s_device.currentData() == "Casque (FakeAPI)"
+    fake_sd.plugged = ["Casque", "Haut-parleurs"]
+    w.refresh_outputs()
+    assert w.s_device.currentText() == "Casque (FakeAPI)"
+    assert w.s_device.findText("Câble virtuel (FakeAPI)") < 0
+
+
 def test_settings_saved(window_factory, audio_factory):
     w = window_factory()
     add_voice(w, audio_factory, "Saumon")
@@ -145,7 +162,7 @@ def test_settings_saved(window_factory, audio_factory):
     w.s_max_chars.setValue(120)
     w.s_ignored.setText("BotA, botb ,")
     w.s_banned.setText("zut, flûte")
-    w.s_device.setCurrentIndex(w.s_device.findData(2))
+    w.s_device.setCurrentIndex(w.s_device.findData("Câble virtuel (FakeAPI)"))
     w.s_volume.setValue(50)
     w.save_settings()
     saved = json.loads(config_mod.CONFIG_PATH.read_text(encoding="utf-8"))
@@ -155,7 +172,7 @@ def test_settings_saved(window_factory, audio_factory):
     assert saved["tts"]["max_chars"] == 120
     assert saved["tts"]["ignored_users"] == ["bota", "botb"]
     assert saved["tts"]["banned_words"] == ["zut", "flûte"]
-    assert saved["audio"]["output_device"] == 2
+    assert saved["audio"]["output_device"] == "Câble virtuel (FakeAPI)"
     assert saved["audio"]["volume"] == 0.5
     assert "!parle" in w.syntax_label.text()
 

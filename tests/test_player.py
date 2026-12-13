@@ -9,7 +9,8 @@ import pytest
 from saumon_tts.commands import TTSRequest
 from saumon_tts.config import DEFAULT_CONFIG
 from saumon_tts.engine import SAMPLE_RATE
-from saumon_tts.player import SpeechQueue, list_output_devices
+from saumon_tts import player as player_mod
+from saumon_tts.player import SpeechQueue, find_output, list_output_devices
 
 
 @pytest.fixture
@@ -148,6 +149,77 @@ def test_pause_and_resume(sq, fake_sd):
     assert fake_sd.played == []
     sq.set_paused(False)
     assert fake_sd.wait_played(1)
+
+
+CABLE = "Câble virtuel (FakeAPI)"
+
+
+def test_output_followed_by_name_when_numbers_change(sq, fake_sd, cfg):
+    """Un casque branché avant le câble décale tous les numéros."""
+    cfg["audio"]["output_device"] = CABLE
+    fake_sd.outputs = ["Casque", "Haut-parleurs", "Câble virtuel"]
+    sq.add(req("salut"))
+    assert fake_sd.wait_played(1) and fake_sd.played[0]["device"] == 3
+
+
+def test_output_plugged_back_is_found(sq, fake_sd, cfg, events):
+    cfg["audio"]["output_device"] = CABLE
+    fake_sd.outputs, fake_sd.plugged = ["Haut-parleurs"], ["Haut-parleurs", "Câble virtuel"]
+    sq.add(req("salut"))
+    assert fake_sd.wait_played(1) and fake_sd.played[0]["device"] == 2
+    assert not any(kind == "error" for kind, _ in events)
+
+
+def test_unplugged_output_uses_the_system_one_and_says_it_once(sq, fake_sd, cfg, events):
+    cfg["audio"]["output_device"] = CABLE
+    fake_sd.outputs = ["Haut-parleurs"]
+    sq.add(req("un"))
+    sq.add(req("deux"))
+    assert fake_sd.wait_played(2) and [p["device"] for p in fake_sd.played] == [None, None]
+    assert len([t for kind, t in events if kind == "error" and "introuvable" in t]) == 1
+
+
+def test_output_lost_at_the_last_moment_is_tried_again(sq, fake_sd, monkeypatch):
+    real, calls = fake_sd.play, []
+
+    def play(*a, **k):
+        calls.append(1)
+        if len(calls) == 1:
+            raise OSError("Invalid device")
+        real(*a, **k)
+
+    monkeypatch.setattr(fake_sd, "play", play)
+    sq.add(req("salut"))
+    assert fake_sd.wait_played(1) and fake_sd.restarts == 1
+
+
+def test_output_that_never_ends_does_not_block_the_queue(sq, fake_sd, events, monkeypatch):
+    monkeypatch.setattr(player_mod, "STUCK_SECONDS", 0.1)
+    fake_sd.play_seconds = 60
+    sq.add(req("un"))
+    sq.add(req("deux"))
+    assert fake_sd.wait_played(2)
+    assert any(kind == "error" and "ne répond pas" in t for kind, t in events)
+
+
+def test_list_is_not_refreshed_while_playing(sq, fake_sd):
+    fake_sd.play_seconds = 30
+    sq.add(req("un"))
+    assert fake_sd.wait_played(1)
+    assert not sq.refresh_outputs() and fake_sd.restarts == 0
+    sq.skip()
+    assert wait_until(sq.refresh_outputs) and fake_sd.restarts == 1
+
+
+@pytest.mark.parametrize("saved, index", [
+    (None, None), ("", None), (12, 12), (99, None),
+    ("Casque (MME)", 12), ("Casque (Windows WASAPI)", 40), ("casque", 12), ("Voicemeeter", 13),
+    ("Casque USB (MME)", None), ("rien", None),
+])
+def test_find_output(saved, index):
+    devices = [(12, "Casque (MME)"), (13, "Voicemeeter In 3 (VB-Audio) (MME)"), (40, "Casque (Windows WASAPI)")]
+    found = find_output(saved, devices)
+    assert (found[0] if found else None) == index
 
 
 def test_list_output_devices(fake_sd):

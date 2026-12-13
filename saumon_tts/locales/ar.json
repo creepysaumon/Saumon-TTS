@@ -333,5 +333,11 @@
  "Voix « {name} » créée": "تم إنشاء الصوت «{name}»",
  "Son moteur n'est pas encore prêt : {error}": "محركه غير جاهز بعد: {error}",
  "La voix est bien enregistrée. Elle se préparera toute seule à sa première phrase, une fois le problème réglé.": "تم حفظ الصوت. سيجهز تلقائيًا عند أول جملة بعد حل المشكلة.",
- "Audio trop court ({seconds} s). Il faut au moins {minimum} s de parole, idéalement 15 à 30 s.": "الصوت قصير جدًا ({seconds} ث). يلزم {minimum} ث على الأقل من الكلام، والأفضل من 15 إلى 30 ث."
+ "Audio trop court ({seconds} s). Il faut au moins {minimum} s de parole, idéalement 15 à 30 s.": "الصوت قصير جدًا ({seconds} ث). يلزم {minimum} ث على الأقل من الكلام، والأفضل من 15 إلى 30 ث.",
+ "Actualiser": "تحديث",
+ "Relit la liste après avoir branché ou débranché un appareil": "يعيد قراءة القائمة بعد توصيل جهاز أو فصله",
+ "{name} (introuvable)": "{name} (غير موجود)",
+ "Un message est en cours de lecture : réessaie juste après.": "تجري قراءة رسالة الآن: أعد المحاولة بعدها مباشرة.",
+ "Liste des sorties audio à jour.": "تم تحديث قائمة مخارج الصوت.",
+ "Sortie audio « {name} » introuvable : lecture sur la sortie du système.": "مخرج الصوت «{name}» غير موجود: التشغيل على مخرج النظام."
 }

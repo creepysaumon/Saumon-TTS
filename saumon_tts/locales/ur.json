@@ -333,5 +333,11 @@
  "Voix « {name} » créée": "آواز \"{name}\" بن گئی",
  "Son moteur n'est pas encore prêt : {error}": "اس کا انجن ابھی تیار نہیں: {error}",
  "La voix est bien enregistrée. Elle se préparera toute seule à sa première phrase, une fois le problème réglé.": "آواز محفوظ ہے۔ مسئلہ حل ہونے پر وہ اپنے پہلے جملے پر خود تیار ہو جائے گی۔",
- "Audio trop court ({seconds} s). Il faut au moins {minimum} s de parole, idéalement 15 à 30 s.": "آڈیو بہت مختصر ہے ({seconds} سیکنڈ)۔ کم از کم {minimum} سیکنڈ کی گفتگو درکار ہے، بہتر ہے 15 سے 30 سیکنڈ۔"
+ "Audio trop court ({seconds} s). Il faut au moins {minimum} s de parole, idéalement 15 à 30 s.": "آڈیو بہت مختصر ہے ({seconds} سیکنڈ)۔ کم از کم {minimum} سیکنڈ کی گفتگو درکار ہے، بہتر ہے 15 سے 30 سیکنڈ۔",
+ "Actualiser": "تازہ کریں",
+ "Relit la liste après avoir branché ou débranché un appareil": "ڈیوائس لگانے یا نکالنے کے بعد فہرست دوبارہ پڑھتا ہے",
+ "{name} (introuvable)": "{name} (نہیں ملا)",
+ "Un message est en cours de lecture : réessaie juste après.": "ایک پیغام پڑھا جا رہا ہے: اس کے فوراً بعد دوبارہ کوشش کریں۔",
+ "Liste des sorties audio à jour.": "آڈیو آؤٹ پٹ کی فہرست تازہ ہو گئی۔",
+ "Sortie audio « {name} » introuvable : lecture sur la sortie du système.": "آڈیو آؤٹ پٹ \"{name}\" نہیں ملا: سسٹم کے آؤٹ پٹ پر چلایا جا رہا ہے۔"
 }

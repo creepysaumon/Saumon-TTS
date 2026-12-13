@@ -333,5 +333,11 @@
  "Voix « {name} » créée": "কণ্ঠ \"{name}\" তৈরি হয়েছে",
  "Son moteur n'est pas encore prêt : {error}": "এর ইঞ্জিন এখনও প্রস্তুত নয়: {error}",
  "La voix est bien enregistrée. Elle se préparera toute seule à sa première phrase, une fois le problème réglé.": "কণ্ঠটি সংরক্ষিত হয়েছে। সমস্যা মিটলে প্রথম বাক্যেই এটি নিজে প্রস্তুত হবে।",
- "Audio trop court ({seconds} s). Il faut au moins {minimum} s de parole, idéalement 15 à 30 s.": "অডিও খুব ছোট ({seconds} সে.)। অন্তত {minimum} সে. কথা দরকার, আদর্শভাবে ১৫ থেকে ৩০ সে.।"
+ "Audio trop court ({seconds} s). Il faut au moins {minimum} s de parole, idéalement 15 à 30 s.": "অডিও খুব ছোট ({seconds} সে.)। অন্তত {minimum} সে. কথা দরকার, আদর্শভাবে ১৫ থেকে ৩০ সে.।",
+ "Actualiser": "রিফ্রেশ",
+ "Relit la liste après avoir branché ou débranché un appareil": "ডিভাইস লাগানো বা খোলার পর তালিকাটি আবার পড়ে",
+ "{name} (introuvable)": "{name} (পাওয়া যায়নি)",
+ "Un message est en cours de lecture : réessaie juste après.": "একটি বার্তা পড়া হচ্ছে: এরপরই আবার চেষ্টা করুন।",
+ "Liste des sorties audio à jour.": "অডিও আউটপুটের তালিকা হালনাগাদ হয়েছে।",
+ "Sortie audio « {name} » introuvable : lecture sur la sortie du système.": "অডিও আউটপুট \"{name}\" পাওয়া যায়নি: সিস্টেমের আউটপুটে চালানো হচ্ছে।"
 }
