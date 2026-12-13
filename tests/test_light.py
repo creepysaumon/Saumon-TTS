@@ -83,12 +83,30 @@ def test_server_restarts_if_stopped(server):
     assert model.speak("Bonjour", "fr", b"RIFF").size == 700 and not model.cpu
 
 
-def test_command(tmp_path, fake_light):
+@pytest.mark.parametrize("system, codec_on_gpu", [("win32", False), ("linux", False), ("darwin", True)])
+def test_command(tmp_path, fake_light, monkeypatch, system, codec_on_gpu):
+    """Codec sur le processeur (0,8 Go sur la carte), sauf sur Mac où la mémoire est partagée."""
+    monkeypatch.setattr(light.sys, "platform", system)
     model = fake_light.real.__new__(fake_light.real)
     model.server, model.model_dir, model.cpu = tmp_path / "llama-server", tmp_path, False
-    assert "--no-mmproj-offload" not in model.command(1) and "127.0.0.1" in model.command(1)
+    cmd = model.command(1)
+    assert "127.0.0.1" in cmd and cmd[cmd.index("-ngl") + 1] == "all"
+    assert ("--no-mmproj-offload" not in cmd) is codec_on_gpu
     model.cpu = True
-    assert "--no-mmproj-offload" in model.command(1)
+    cmd = model.command(1)
+    assert "--no-mmproj-offload" in cmd and cmd[cmd.index("-ngl") + 1] == "0"
+
+
+def test_context_holds_the_longest_take():
+    """Une phrase de 250 caractères qui ne s'arrête pas : son garde-fou tient dans le contexte."""
+    frames = light.FRAMES_PER_SECOND * (5 + 250 * 4 / 15)
+    assert frames + 4 * 250 < light.CONTEXT  # au pire, 4 jetons par caractère (émojis)
+
+
+@pytest.mark.parametrize("cpus, expected", [(None, 2), (2, 2), (8, 4), (12, 6), (32, 8)])
+def test_threads_leave_room_for_the_game(monkeypatch, cpus, expected):
+    monkeypatch.setattr(light.os, "cpu_count", lambda: cpus)
+    assert light.threads() == expected
 
 
 def test_text_and_languages():

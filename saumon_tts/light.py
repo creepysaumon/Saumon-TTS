@@ -42,7 +42,10 @@ SR = 24000          # extraits des voix et son produit
 REF_SECONDS = 15    # passage imité
 FRAMES_PER_SECOND = 12.5
 MUTE_LEVEL = 0.005  # -46 dB : aucune tranche plus forte = aucune parole
-CONTEXT = 4096      # largement assez pour une phrase (la valeur du modèle réserverait 3,5 Go)
+# Mémoire graphique, mesurée sur RTX 5080 (voir DEVELOPPEMENT.md) : 0,8 Go au lieu de 5.
+CONTEXT = 2048      # une phrase de 250 caractères et son garde-fou en demandent environ 1000
+UBATCH = 64         # tampon de calcul : 77 Mo au lieu de 617 avec la valeur du serveur (512)
+MAX_THREADS = 8     # au-delà, pas plus rapide : autant laisser le processeur au jeu
 START_TIMEOUT = 120
 SPEAK_TIMEOUT = 300
 # Tirage plus sage que celui du serveur (0.8 / 40 / 0.95) : la voix s'envole moins dans les aigus.
@@ -76,6 +79,18 @@ RUNTIMES = {
 }
 
 LANGUAGES = ("fr", "en", "es", "de", "it", "pt", "ru", "zh", "ja", "ko")
+
+
+# Cartes NVIDIA : avec cette accélération, le pilote réserve d'un coup 2 Go de plus après quelques
+# phrases, et ne les rend jamais. Sans elle, la vitesse mesurée est la même. Sans effet ailleurs.
+# Attention : sans elle, le codec ne doit PAS tourner sur la carte (Vulkan) : il sort du son cassé,
+# sans erreur (llama.cpp b13171).
+SERVER_ENV = {"GGML_VK_DISABLE_COOPMAT2": "1"}
+
+
+def threads() -> int:
+    """Fils de calcul du codec : la moitié des processeurs logiques, entre 2 et MAX_THREADS."""
+    return min(MAX_THREADS, max(2, (os.cpu_count() or 4) // 2))
 
 
 class LightError(RuntimeError):
@@ -297,9 +312,14 @@ class LightModel:
 
     def command(self, port: int) -> list[str]:
         cmd = [str(self.server), "-m", str(self.model_dir / MODEL_FILE), "-mm", str(self.model_dir / CODEC_FILE),
-               "--host", "127.0.0.1", "--port", str(port), "-c", str(CONTEXT), "-np", "1", "--fit", "off",
-               "--cache-ram", "0", "--no-ui"]
-        return cmd + (["--device", "none", "-ngl", "0", "--no-mmproj-offload"] if self.cpu else ["-ngl", "all"])
+               "--host", "127.0.0.1", "--port", str(port), "-c", str(CONTEXT), "-b", "512", "-ub", str(UBATCH),
+               "-t", str(threads()), "-np", "1", "--fit", "off", "--cache-ram", "0", "--no-ui"]
+        if self.cpu:
+            return cmd + ["--device", "none", "-ngl", "0", "--no-mmproj-offload"]
+        cmd += ["-ngl", "all"]
+        # Le codec (analyse de la voix, fabrication du son) prendrait 1,3 Go de plus sur la carte : il
+        # tourne sur le processeur. Pas sur Mac, où la carte et le processeur partagent leur mémoire.
+        return cmd if sys.platform == "darwin" else cmd + ["--no-mmproj-offload"]
 
     def _start(self) -> None:
         self.close()
@@ -312,7 +332,7 @@ class LightModel:
         with open(DATA_DIR / "moteur-leger.log", "wb") as out:
             self._process = subprocess.Popen(
                 self.command(port), stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
-                cwd=str(self.server.parent), env={**os.environ, "LLAMA_API_KEY": self._key}, **flags)
+                cwd=str(self.server.parent), env={**os.environ, **SERVER_ENV, "LLAMA_API_KEY": self._key}, **flags)
         self._job = _die_with_us(self._process)
         end = time.monotonic() + START_TIMEOUT
         while time.monotonic() < end:
