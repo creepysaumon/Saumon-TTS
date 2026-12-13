@@ -9,6 +9,7 @@ import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
 
 from PySide6.QtCore import QObject, Qt, QUrl, Signal
 from PySide6.QtGui import QAction, QDesktopServices, QFont, QIcon
@@ -21,6 +22,7 @@ from PySide6.QtWidgets import (
 
 from . import __version__, i18n, styles, updater
 from . import cleanup
+from . import config as config_mod
 from .audio_io import AUDIO_EXTENSIONS, VIDEO_EXTENSIONS
 from .commands import PERMISSION_LEVELS, CommandProcessor, TTSRequest
 from .config import load_config, save_config
@@ -38,7 +40,8 @@ from .tiktok_chat import TikTokChatClient
 from .twitch_chat import CONNECTED, CONNECTING, DISCONNECTED, WAITING, ChatMessage, TwitchChatClient
 from .youtube_chat import YouTubeChatClient
 from .voices import (
-    ENGINE_CLASSIC, ENGINE_EXPRESSIVE, ENGINE_LIGHT, ENGINES, LANGUAGES, VoiceLibrary, slugify,
+    ENGINE_CLASSIC, ENGINE_EXPRESSIVE, ENGINE_LIGHT, ENGINES, LANGUAGES, VoiceLibrary, remove_tree,
+    slugify,
 )
 
 log = logging.getLogger(__name__)
@@ -266,6 +269,8 @@ class NewVoiceDialog(QDialog):
 
 
 # ----------------------------------------------------------------------------- main window
+UNREADABLE_ROLE = Qt.UserRole + 1  # dossier d'une voix à la fiche illisible, dans la liste des voix
+
 COMPUTE_CHOICES = (
     ("Automatique (meilleur GPU disponible)", "auto"),
     ("GPU NVIDIA ou AMD (CUDA / ROCm)", "cuda"),
@@ -870,6 +875,14 @@ class MainWindow(QMainWindow):
             emo = ", ".join(f"({k})" for k in v.styles_with_samples()) or "—"
             self.voice_table.setItem(r, 4, QTableWidgetItem(emo))
             self.voice_table.item(r, 0).setData(Qt.UserRole, v.name)
+        for folder in self.library.unreadable():  # montrées quand même : leurs extraits existent encore
+            r = self.voice_table.rowCount()
+            self.voice_table.insertRow(r)
+            for col, text in enumerate((f"⚠ {folder.name}", "—", "—", tr("fiche illisible"), "—")):
+                item = QTableWidgetItem(text)
+                item.setToolTip(self._unreadable_help(folder))
+                self.voice_table.setItem(r, col, item)
+            self.voice_table.item(r, 0).setData(UNREADABLE_ROLE, str(folder))
         names = [v.name for v in voices]
         for combo, current in ((self.test_voice, self.test_voice.currentText()), (self.s_default_voice, default)):
             combo.blockSignals(True)
@@ -880,6 +893,30 @@ class MainWindow(QMainWindow):
             combo.blockSignals(False)
         self._refresh_clean_buttons()
         self._update_syntax_help()
+
+    @staticmethod
+    def _unreadable_help(folder: Path) -> str:
+        return tr("La fiche de la voix « {name} » est abîmée, mais ses extraits sont toujours là : {path}. "
+                  "Crée une nouvelle voix avec ces fichiers, puis supprime l'ancienne.",
+                  name=folder.name, path=folder)
+
+    def show_startup_notices(self):
+        """Ce qui a été réparé ou n'a pas pu être lu au lancement, en une seule fenêtre."""
+        texts = []
+        for kind, names, kept in config_mod.NOTICES:
+            if kind == "unreadable":
+                text = tr("Le fichier de réglages (config.json) était illisible : les réglages par défaut "
+                          "sont utilisés.")
+            else:
+                text = tr("Des réglages invalides ont été remis à leur valeur par défaut : {names}.",
+                          names=", ".join(names))
+            if kept:
+                text += " " + tr("L'ancien fichier est gardé dans le dossier config : {file}", file=kept)
+            texts.append(text)
+        config_mod.NOTICES.clear()
+        texts += [self._unreadable_help(folder) for folder in self.library.unreadable()]
+        if texts:
+            QMessageBox.warning(self, "Saumon-TTS", "\n\n".join(texts))
 
     def _voice_language(self, name: str) -> str:
         voice = self.library.get(name)
@@ -942,12 +979,26 @@ class MainWindow(QMainWindow):
     def delete_voice(self):
         name = self._selected_voice()
         if not name:
+            self._delete_unreadable()
             return
         if QMessageBox.question(
             self, tr("Supprimer"), tr("Supprimer la voix « {name} » ?", name=name)
         ) != QMessageBox.Yes:
             return
         self.remove_voice(name)
+
+    def _delete_unreadable(self):
+        item = self.voice_table.item(self.voice_table.currentRow(), 0)
+        folder = item.data(UNREADABLE_ROLE) if item else None
+        if not folder or QMessageBox.question(
+            self, tr("Supprimer"),
+            tr("Supprimer la voix « {name} » ?", name=Path(folder).name) + "\n\n"
+            + tr("Ses extraits seront effacés aussi : {path}", path=folder),
+        ) != QMessageBox.Yes:
+            return
+        if not remove_tree(Path(folder)):
+            log.warning("Dossier de voix non supprimé : %s", folder)
+        self._refresh_voices()
 
     def remove_voice(self, name: str) -> bool:
         """Supprime une voix sans rien laisser : fichiers, cache du modèle, réglages."""
@@ -1660,4 +1711,5 @@ def run() -> int:
     app.setWindowIcon(QIcon(str(ASSETS_DIR / "icon.png")))
     win = MainWindow()
     win.show()
+    win.show_startup_notices()
     return app.exec()

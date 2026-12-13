@@ -16,12 +16,12 @@ import stat
 import sys
 import time
 import unicodedata
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
 from .audio_io import prepare_sample
 from .i18n import tr
-from .paths import VOICES_DIR
+from .paths import VOICES_DIR, retry, write_text_atomic
 
 log = logging.getLogger(__name__)
 
@@ -159,9 +159,39 @@ class Voice:
     def save(self) -> None:
         data = asdict(self)
         data.pop("folder")
-        (self.folder / "meta.json").write_text(
-            json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8"
-        )
+        write_text_atomic(self.folder / "meta.json", json.dumps(data, indent=2, ensure_ascii=False))
+
+
+def _read_card(meta: Path) -> dict:
+    """Contenu de meta.json. Lève OSError, ValueError ou TypeError s'il est inutilisable."""
+    data = json.loads(retry(lambda: meta.read_text(encoding="utf-8-sig"), 3))
+    if not isinstance(data, dict):
+        raise TypeError("meta.json : objet attendu")
+    samples, duration = data.get("samples", []), data.get("duration", 0.0)
+    if not (isinstance(data.get("name"), str) and data["name"].strip()
+            and isinstance(data.get("language", "fr"), str)
+            and isinstance(samples, list) and all(isinstance(s, str) for s in samples)
+            and isinstance(duration, (int, float))):
+        raise TypeError("meta.json : valeurs invalides")
+    return data
+
+
+def _read_voice(meta: Path) -> Voice:
+    """Voix décrite par meta.json (mêmes erreurs que _read_card)."""
+    data = _read_card(meta)
+    # Sans moteur indiqué : voix créée quand le classique était le seul, ou le choix
+    # par défaut. On l'écrit, pour qu'elle le garde.
+    outdated = "engine" not in data or data.get("language") in LEGACY_LANGUAGES
+    data.setdefault("engine", ENGINE_CLASSIC)
+    known = {f.name for f in fields(Voice)} - {"folder"}  # champ d'une version plus récente : ignoré
+    voice = Voice(folder=meta.parent, **{k: v for k, v in data.items() if k in known})
+    if outdated:
+        voice.language = LEGACY_LANGUAGES.get(voice.language, voice.language)
+        try:
+            voice.save()
+        except OSError:
+            pass
+    return voice
 
 
 class VoiceLibrary:
@@ -173,27 +203,26 @@ class VoiceLibrary:
         if legacy_root is None and self.root.parent.name == "config":
             legacy_root = self.root.parent.parent / "data" / "voices"
         self.legacy_root = Path(legacy_root) if legacy_root else None
+        self._reported: set[Path] = set()  # voix illisibles déjà signalées dans le journal
 
     def list(self) -> list[Voice]:
-        voices = []
+        return self._scan()[0]
+
+    def unreadable(self) -> list[Path]:
+        """Dossiers des voix dont la fiche (meta.json) est abîmée ; leurs extraits sont toujours là."""
+        return self._scan()[1]
+
+    def _scan(self) -> tuple[list[Voice], list[Path]]:
+        voices, broken = [], []
         for meta in sorted(self.root.glob("*/meta.json")):
             try:
-                data = json.loads(meta.read_text(encoding="utf-8"))
-                # Sans moteur indiqué : voix créée quand le classique était le seul, ou le choix
-                # par défaut. On l'écrit, pour qu'elle le garde.
-                outdated = "engine" not in data or data.get("language") in LEGACY_LANGUAGES
-                data.setdefault("engine", ENGINE_CLASSIC)
-                voice = Voice(folder=meta.parent, **data)
-                if outdated:
-                    voice.language = LEGACY_LANGUAGES.get(voice.language, voice.language)
-                    try:
-                        voice.save()
-                    except OSError:
-                        pass
-                voices.append(voice)
-            except (OSError, json.JSONDecodeError, TypeError):
-                continue
-        return sorted(voices, key=lambda v: v.name.lower())
+                voices.append(_read_voice(meta))
+            except (OSError, ValueError, TypeError) as exc:
+                broken.append(meta.parent)
+                if meta.parent not in self._reported:
+                    self._reported.add(meta.parent)
+                    log.error("Voix illisible, extraits gardés dans %s (%s)", meta.parent, exc)
+        return sorted(voices, key=lambda v: v.name.lower()), broken
 
     def names(self) -> list[str]:
         return [v.name for v in self.list()]
@@ -360,9 +389,9 @@ class VoiceLibrary:
                 meta = d / "meta.json"
                 if meta.is_file():
                     try:
-                        same_name = slugify(json.loads(meta.read_text(encoding="utf-8")).get("name", "")) == key
-                    except (OSError, ValueError, AttributeError):
-                        pass
+                        same_name = slugify(_read_card(meta)["name"]) == key
+                    except (OSError, ValueError, TypeError):
+                        pass  # fiche abîmée : ses extraits ne s'effacent que si l'utilisateur le demande
                 elif base == key or re.fullmatch(re.escape(key) + r"_\d+", base):
                     same_name = True  # dossier sans meta.json : reste d'une suppression ratée
                 if same_folder or same_name:

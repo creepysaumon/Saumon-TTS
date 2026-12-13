@@ -49,6 +49,12 @@ saumon_tts/          code source
 - `VoiceLibrary.clean()` repart toujours des originaux, travaille dans `config/voices/<voix>.tmp`, puis remplace les fichiers et efface les caches des deux moteurs sous le verrou du moteur. En cas d'erreur, rien ne change.
 - Dans `meta.json`, `cleaned` vaut `true` (fait), `false` (refusé ou annulé par l'utilisateur) ou est absent (voix d'avant la 0.3.2 ou échec : l'appli essaie au lancement).
 
+## Réglages et fiches des voix
+
+- `config.json` et les `meta.json` s'écrivent avec `paths.write_text_atomic` : une coupure laisse l'ancien fichier intact.
+- `load_config()` vérifie chaque réglage d'après son type dans `DEFAULT_CONFIG` (et `_LIMITS`, `_CHOICES`). Un réglage invalide revient à sa valeur par défaut, un fichier illisible est remplacé. Dans les deux cas, l'ancien fichier est d'abord copié (`config.abime-<date>.json`), et `config.NOTICES` dit à l'interface quoi annoncer. Un nouveau réglage numérique doit avoir ses bornes dans `_LIMITS`.
+- `VoiceLibrary.unreadable()` donne les voix dont la fiche est abîmée. Elles restent visibles dans la liste et ne sont jamais effacées sans confirmation.
+
 ## Traductions
 
 Les traductions sont dans `saumon_tts/locales/<langue>.json` (texte français → traduction). `python scripts/i18n_strings.py` liste les textes manquants.
@@ -73,6 +79,7 @@ Ce qui est couvert :
 - **Moteur** : fin des phrases jouée en entier, découpage du texte, cache des voix, téléchargement du modèle sans jeton Hugging Face.
 - **File de lecture** : ordre, volume, sortie audio, passer, vider, pause, erreurs.
 - **Mise à jour** : choix de la bonne archive, vérification SHA-256, remplacement du code sans toucher à config/, data/ ni python/, détection des dépendances modifiées.
+- **Fichiers abîmés** : `config.json` et fiches de voix coupés, vides, mal encodés ou aux valeurs invalides ; coupure pendant l'enregistrement.
 - **Dossier config** : déplacement automatique des anciens réglages, voix et sons, sans rien écraser.
 - **Interface** : réglages enregistrés, création de voix, onglet Tester, et un scénario complet du chat Twitch jusqu'au son.
 

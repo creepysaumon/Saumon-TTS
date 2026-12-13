@@ -1,6 +1,7 @@
 """Création de voix depuis des mp3 et bibliothèque de voix."""
 
 import json
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -275,3 +276,59 @@ def test_delete_reports_what_could_not_be_removed(library, audio_factory, monkey
 def test_delete_unknown_voice_is_harmless(library):
     library.delete("Inconnue")
     assert library.names() == []
+
+
+# --------------------------------------------------------------------------- fiche abîmée
+@pytest.mark.parametrize("content", [b"", b'{"name": "Sau', b"\xff\xfe\x00", b"[]", b'{"language": "fr"}',
+                                     b'{"name": "Saumon", "samples": null}', b'{"name": 3}'])
+def test_damaged_voice_is_reported_and_others_still_work(library, audio_factory, voice, content):
+    other = library.create("Lea", [str(audio_factory("lea.mp3"))], "fr", consent=True)
+    (voice.folder / "meta.json").write_bytes(content)
+    assert library.names() == ["Lea"] and library.unreadable() == [voice.folder]
+    again = library.create("Saumon", voice.sample_paths, "fr", consent=True)  # depuis les anciens extraits
+    assert again.folder != voice.folder
+    library.delete("Saumon")
+    assert all(Path(p).exists() for p in voice.sample_paths)  # jamais effacés sans le demander
+    assert library.get("Lea").samples == other.samples
+
+
+def test_voice_card_survives_a_power_cut(library, voice, monkeypatch):
+    def cut(*args):
+        raise OSError("coupure")
+
+    with monkeypatch.context() as m:
+        m.setattr("saumon_tts.paths.os.fsync", cut)
+        with pytest.raises(OSError):
+            library.set_engine("Saumon", "leger")
+    assert library.get("Saumon").engine == "expressif"
+
+
+def test_voice_from_a_newer_version_is_read(library, voice):
+    meta = voice.folder / "meta.json"
+    data = json.loads(meta.read_text(encoding="utf-8"))
+    meta.write_text(json.dumps({**data, "champ_futur": 1}), encoding="utf-8-sig")
+    assert library.get("Saumon").samples == voice.samples
+
+
+def test_card_written_while_chats_read_it(library, voice):
+    """Sous Windows, remplacer un fichier en cours de lecture échoue : on réessaie."""
+    import threading
+
+    stop, missing = threading.Event(), []
+
+    def read():
+        while not stop.is_set():
+            if library.get("Saumon") is None:
+                missing.append(1)
+
+    threads = [threading.Thread(target=read) for _ in range(3)]
+    for t in threads:
+        t.start()
+    try:
+        for i in range(60):
+            library.set_engine("Saumon", ("leger", "expressif")[i % 2])
+    finally:
+        stop.set()
+        for t in threads:
+            t.join()
+    assert not missing

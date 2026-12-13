@@ -298,5 +298,11 @@
  "Léger (conseillé) : le moins gourmand en mémoire graphique, 10 langues (les autres sont lues en anglais). Il ne joue une émotion que si la voix a un extrait de cette émotion, sinon il garde la voix normale. Expressif : émotions plus marquées, 23 langues, demande une carte graphique avec 8 Go de mémoire ou plus. Classique : parfois plus fidèle à certaines voix, 17 langues (les autres sont lues en anglais), usage non commercial. Le moteur se change à tout moment dans la colonne « Moteur ».": "轻量（推荐）：占用显存最少，支持 10 种语言（其他语言用英语朗读）。只有当声音有某种情感的片段时才会表现该情感，否则保持正常声音。富有表现力：情感更鲜明，支持 23 种语言，需要 8 GB 或以上显存的显卡。经典：对某些声音有时更像原声，支持 17 种语言（其他语言用英语朗读），仅限非商业用途。可随时在“引擎”列中更改。",
  "Léger : le moins gourmand en mémoire graphique": "轻量：占用显存最少",
  "Classique : parfois plus fidèle à la voix": "经典：有时更像原声",
- "Léger": "轻量"
+ "Léger": "轻量",
+ "fiche illisible": "配置文件无法读取",
+ "La fiche de la voix « {name} » est abîmée, mais ses extraits sont toujours là : {path}. Crée une nouvelle voix avec ces fichiers, puis supprime l'ancienne.": "声音“{name}”的信息文件已损坏，但音频片段仍在：{path}。请用这些文件新建一个声音，然后删除旧的。",
+ "Le fichier de réglages (config.json) était illisible : les réglages par défaut sont utilisés.": "设置文件（config.json）无法读取：现在使用默认设置。",
+ "Des réglages invalides ont été remis à leur valeur par défaut : {names}.": "无效的设置已恢复为默认值：{names}。",
+ "L'ancien fichier est gardé dans le dossier config : {file}": "旧文件保留在 config 文件夹中：{file}",
+ "Ses extraits seront effacés aussi : {path}": "其音频片段也会被删除：{path}"
 }
