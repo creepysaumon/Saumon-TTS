@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from saumon_tts import i18n, paths, startup
+from saumon_tts import i18n, paths, startup, windows_install
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 @pytest.fixture
 def shown(monkeypatch, tmp_path):
     texts = []
-    monkeypatch.setattr(startup, "_show", texts.append)
+    monkeypatch.setattr(startup, "_show", lambda text, question=False: texts.append(text))
     monkeypatch.delenv("SAUMON_TTS_NO_DIALOG", raising=False)
     monkeypatch.setattr(paths, "LOG_PATH", tmp_path / "saumon-tts.log")
     yield texts
@@ -29,11 +29,28 @@ def failure(exc):
         return caught
 
 
-def test_missing_component_points_to_the_installer(shown, tmp_path):
+def test_missing_component_points_to_the_installer(shown, tmp_path, monkeypatch):
+    monkeypatch.setattr(startup.sys, "platform", "linux")
     startup.report_failure(failure(ImportError("No module named 'PySide6'")))
     (text,) = shown
-    assert "install." in text and "PySide6" in text and str(tmp_path / "saumon-tts.log") in text
+    assert "install.sh" in text and "PySide6" in text and str(tmp_path / "saumon-tts.log") in text
     assert "Traceback" in (tmp_path / "saumon-tts.log").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("exc, answer, repaired", [
+    (ImportError("No module named 'PySide6'"), True, True),
+    (ImportError("No module named 'PySide6'"), False, False),
+    (RuntimeError("boum"), False, False),
+])
+def test_windows_offers_the_repair(shown, monkeypatch, exc, answer, repaired):
+    asked, launched = [], []
+    monkeypatch.setattr(startup.sys, "platform", "win32")
+    monkeypatch.setattr(startup, "_show", lambda text, question=False: asked.append((text, question)) or answer)
+    monkeypatch.setattr(windows_install, "launch_repair", lambda: launched.append(True))
+    startup.report_failure(failure(exc))
+    ((text, question),) = asked
+    assert question is isinstance(exc, ImportError) and ("Réparer" in text) is question and ".bat" not in text
+    assert bool(launched) is repaired
 
 
 def test_other_errors_and_system_language(shown, monkeypatch):

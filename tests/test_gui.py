@@ -1135,9 +1135,34 @@ def test_unfinished_installation_is_offered_again(window_factory, dialogs, monke
     mark = tmp_path / gui_mod.pending.INSTALL_MARK
     mark.write_text("", encoding="utf-8")
     w.show_startup_notices()
-    assert "pas terminée" in dialogs[-1][2] and "install." in dialogs[-1][2]
+    assert "pas terminée" in dialogs[-1][2] and "install" in dialogs[-1][2] and ".bat" not in dialogs[-1][2]
     assert ran == (["install"] if gui_mod.sys.platform == "win32" else [])
     mark.unlink()
     dialogs.clear()
     w.show_startup_notices()
     assert not dialogs
+
+
+@pytest.mark.skipif(gui_mod.sys.platform != "win32", reason="Windows")
+def test_old_bat_files_give_way_to_the_shortcut(window_factory, dialogs, monkeypatch, tmp_path):
+    w = window_factory()
+    desktop = tmp_path / "Bureau"
+    desktop.mkdir()
+    root = tmp_path / "app"
+    (root / "python").mkdir(parents=True)
+    (root / "python" / "pythonw.exe").write_text("")
+    (root / "lancer.bat").write_text("@echo off")
+    monkeypatch.setattr(gui_mod.updater, "APP_ROOT", root)
+    monkeypatch.setattr(gui_mod.QStandardPaths, "writableLocation", lambda *a: str(desktop))
+    w.show_startup_notices()
+    assert "raccourci" in dialogs[-1][2] and not (root / "lancer.bat").exists()
+    assert (root / "Saumon-TTS.lnk").is_file() and (desktop / "Saumon-TTS.lnk").is_file()
+
+
+def test_repair_button(window_factory, dialogs, monkeypatch):
+    w = window_factory()
+    ran = []
+    monkeypatch.setattr(w, "_run_after_exit", ran.append)
+    w.repair()
+    assert "conservés" in dialogs[-1][2]
+    assert ran == (["install"] if gui_mod.sys.platform == "win32" else [])

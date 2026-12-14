@@ -5,12 +5,12 @@ Ne sont jamais touchés : config/ (réglages, voix, sons), data/ (modèle, journ
 l'ancien config.json des versions ≤ 0.2.0, le Python
 embarqué (python/) et les raccourcis créés par l'installation.
 
-Si les dépendances ont changé (requirements.txt ou script d'installation), il
-faut relancer install.bat / install.sh après la mise à jour : apply_update le
+Si les dépendances ont changé (requirements.txt ou install_recipe), il faut refaire
+l'installation après la mise à jour (windows_install.py ou install.sh) : apply_update le
 signale (UpdateResult.needs_install), et data/installation-a-finir le rappelle tant
 que ce n'est pas fait.
 
-En ligne de commande (utilisé par upgrade.bat / upgrade.sh) :
+En ligne de commande (utilisé par upgrade.sh) :
     python -m saumon_tts.updater          vérifie, télécharge et installe
     python -m saumon_tts.updater --check  vérifie seulement
 Codes de sortie : 0 rien à faire ou mise à jour faite, 10 mise à jour faite et
@@ -49,7 +49,7 @@ APP_ROOT = Path(__file__).resolve().parent.parent
 # Jamais écrits ni supprimés par la mise à jour (noms au premier niveau du dossier).
 PROTECTED = {
     "config", "data", "config.json", "python", pending.STAGE_DIR, ".git", ".venv", "venv",
-    "Saumon-TTS.lnk", "Saumon-TTS.app", "Saumon-TTS.desktop",
+    ".installation", "Saumon-TTS.lnk", "Saumon-TTS (diagnostic).lnk", "Saumon-TTS.app", "Saumon-TTS.desktop",
 }
 # Dossiers entièrement fournis par la release : les fichiers qui n'y sont plus sont supprimés.
 MANAGED_DIRS = ("saumon_tts", "scripts")
@@ -75,7 +75,7 @@ class ReleaseInfo:
 class UpdateResult:
     old_version: str
     new_version: str
-    needs_install: bool   # requirements.txt ou script d'installation modifié
+    needs_install: bool   # requirements.txt ou install_recipe modifié
 
 
 # --------------------------------------------------------------------------- versions
@@ -96,8 +96,9 @@ def asset_suffix(platform: str = sys.platform) -> str:
     return "-windows.zip" if platform == "win32" else "-macos-linux.tar.gz"
 
 
-def install_script_name(platform: str = sys.platform) -> str:
-    return "install.bat" if platform == "win32" else "install.sh"
+def install_recipe(platform: str = sys.platform) -> str:
+    """Fichier qui fixe Python et PyTorch : s'il change, l'installation est à refaire."""
+    return "saumon_tts/windows_recipe.py" if platform == "win32" else "install.sh"
 
 
 def is_dev_checkout(root: Path = APP_ROOT) -> bool:
@@ -233,7 +234,7 @@ def apply_update(archive: Path, root: Path = APP_ROOT, platform: str = sys.platf
     root = Path(root)
     pending.finish(root)  # reste d'une mise à jour coupée
     old_version = read_version(root) if (root / "saumon_tts" / "__init__.py").is_file() else "?"
-    deps = ("requirements.txt", "requirements-modele.txt", install_script_name(platform))
+    deps = ("requirements.txt", "requirements-modele.txt", install_recipe(platform))
 
     with tempfile.TemporaryDirectory(prefix="saumon-maj-") as tmp:
         tmp = Path(tmp)
