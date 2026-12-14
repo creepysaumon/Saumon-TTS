@@ -548,6 +548,29 @@ def test_classic_emotion_from_own_sample(engine, fake_classic, classic_voice, li
     assert (voice.style_dir("sad") / "latents.pt").exists()
 
 
+def _count_pitch(monkeypatch):
+    from saumon_tts import expressive
+
+    calls = []
+    real = expressive.median_pitch
+    monkeypatch.setattr(expressive, "median_pitch", lambda *a, **k: calls.append(1) or real(*a, **k))
+    return calls
+
+
+def test_classic_pitch_only_for_an_actor_emotion(engine, fake_classic, classic_voice, library, audio_factory,
+                                                 monkeypatch):
+    """La hauteur de la voix ne sert qu'à choisir l'acteur d'une émotion fournie par l'appli."""
+    calls = _count_pitch(monkeypatch)
+    engine.synthesize("Bonjour à toi", classic_voice)
+    library.set_style_samples("Gadget", "sad", [str(audio_factory("triste.wav"))])
+    engine.synthesize("(sad) snif", library.get("Gadget"))
+    assert calls == []  # phrase neutre, émotion avec son propre extrait : jamais analysée
+    engine.synthesize("(angry) Je suis furieux", classic_voice)
+    engine.synthesize("(angry) Encore", classic_voice)
+    assert calls == [1]  # une fois, puis gardée en mémoire
+    assert float(fake_classic.speak_calls[-1]["gpt"].mean()) == 4.0  # même acteur, même ton
+
+
 def test_classic_no_dsp_on_emotions(engine, fake_classic, classic_voice):
     plain = engine.synthesize("Bonjour à toi", classic_voice)
     angry = engine.synthesize("(sad) Bonjour à toi", classic_voice)

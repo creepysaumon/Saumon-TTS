@@ -436,12 +436,14 @@ class ClassicBackend(TorchBackend):
         log.info("Voix « %s » : moteur classique.", voice.name)
         return self.latent(_voice_key(voice), voice.sample_paths, voice.latents_path, voice.created)
 
-    def emotion(self, voice: Voice, keys, gpt, pitch_hint: float):
+    def emotion(self, voice: Voice, keys, gpt):
         """Latent de ton pour la première émotion demandée.
 
         Extrait fourni pour la voix : son latent remplace celui de la voix. Sinon, on ajoute
         au latent de la voix l'écart entre un acteur qui joue l'émotion et le même acteur
-        neutre : le ton change, le timbre reste celui de la voix."""
+        neutre : le ton change, le timbre reste celui de la voix. La hauteur de la voix (choix
+        de l'acteur, homme ou femme) n'est analysée que dans ce dernier cas : plus d'une seconde
+        au premier message d'une voix, pour rien sur une phrase neutre."""
         for style in styles_mod.get_styles(keys):
             if not style.emotion:
                 continue
@@ -449,7 +451,7 @@ class ClassicBackend(TorchBackend):
             if own:
                 return self.latent(_voice_key(voice, style.key), own,
                                    voice.style_dir(style.key) / "latents.pt", voice.created)[0]
-            gender = "m" if 0 < pitch_hint < 165 else "f"
+            gender = "m" if 0 < self.pitch(voice) < 165 else "f"
             prompt = style.prompt or style.key
             asset = bundled_emotion_file(prompt, gender)
             neutral = bundled_emotion_file(prompt, asset.stem[-1], "neutral") if asset else None
@@ -479,7 +481,7 @@ class ClassicBackend(TorchBackend):
 
     def speak(self, voice: Voice, chunks, lang, keys, temperature):
         gpt, spk = self.voice_latents(voice)  # en cache après la première fois
-        gpt = self.emotion(voice, keys, gpt, self.pitch(voice))
+        gpt = self.emotion(voice, keys, gpt)
         temp = styles_mod.classic_temperature(temperature)
         for chunk in chunks:
             yield upsample(np.asarray(self.model.speak(chunk, lang, gpt, spk, temperature=temp), dtype=np.float32))
