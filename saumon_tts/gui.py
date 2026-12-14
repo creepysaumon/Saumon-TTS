@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import contextlib
 import logging
 import os
 import shutil
@@ -37,6 +36,7 @@ from .manual import MAX_CHARS, build_manual
 from . import paths
 from .paths import ASSETS_DIR, CONFIG_DIR, LOG_PATH
 from .player import SpeechQueue, find_output, list_output_devices
+from .voice_service import VoiceService
 from .kick_chat import KickChatClient
 from .tiktok_chat import TikTokChatClient
 from .twitch_chat import CONNECTED, CONNECTING, DISCONNECTED, WAITING, ChatMessage, TwitchChatClient
@@ -399,9 +399,9 @@ class MainWindow(QMainWindow):
         self.queue = SpeechQueue(self.engine, self.library, lambda: self.config, self.bridge.event.emit)
         self.processor = CommandProcessor(lambda: self.config, self.library.names, self._voice_language)
         self.chats: dict = {}  # plateforme -> client de chat connecté (plusieurs à la fois)
-        self._model_loading = False
         self.cleaner = cleanup.Cleaner(self.config["model"].get("device", "auto"))
-        self._clean_lock = threading.Lock()  # un seul nettoyage à la fois
+        # Cycle de vie des voix (fichiers, caches, moteurs, nettoyage) : ici, seulement l'affichage.
+        self.voices = VoiceService(self.library, self.engine, self.cleaner)
 
         handler = QtLogHandler(self.bridge)
         logging.getLogger().addHandler(handler)
@@ -841,11 +841,11 @@ class MainWindow(QMainWindow):
 
     def _engines_in_use(self) -> list[str]:
         """Moteurs à charger au lancement : ceux des voix (léger s'il n'y a aucune voix)."""
-        used = {v.engine for v in self.library.list()} or {ENGINE_LIGHT}
-        if ENGINE_CLASSIC in used and not self.engine.classic_allowed:
-            used.discard(ENGINE_CLASSIC)
-            used.add(ENGINE_EXPRESSIVE)
-        return [e for e in (ENGINE_LIGHT, ENGINE_CLASSIC, ENGINE_EXPRESSIVE) if e in used]
+        return self.voices.engines_in_use()
+
+    @property
+    def _model_loading(self) -> bool:
+        return self.voices.loading
 
     def _on_model_status(self, text: str):
         self._model_status = text
@@ -859,16 +859,15 @@ class MainWindow(QMainWindow):
             self.model_label.setText(self._model_status)
 
     def load_model_async(self):
-        engines = [e for e in self._engines_in_use() if not self.engine.is_loaded(e)]
-        if not engines or self._model_loading:
+        engines = self.voices.engines_to_load()
+        if not engines or not self.voices.begin_loading():
             return
-        self._model_loading = True
         self.bridge.model_status.emit(tr("Modèle : chargement (premier lancement : téléchargement)..."))
 
         def work():
             try:
                 t0 = time.time()
-                self.engine.load(engines)
+                self.voices.load_engines(engines)
                 self.bridge.model_status.emit(
                     tr("Modèle : prêt sur {device} ({seconds} s)",
                        device=self.engine.device_label, seconds=f"{time.time() - t0:.0f}")
@@ -876,8 +875,6 @@ class MainWindow(QMainWindow):
             except Exception as exc:
                 log.exception("Chargement du modèle impossible")
                 self.bridge.model_status.emit(tr("Modèle : erreur ({error})", error=explain(exc)))
-            finally:
-                self._model_loading = False
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -999,40 +996,28 @@ class MainWindow(QMainWindow):
         name, files = dlg.name.text().strip(), list(dlg.files)
         language = dlg.language.currentData()
         engine = dlg.engine.currentData()
-        cleaner = self.cleaner if dlg.clean.isChecked() else None
+        clean = dlg.clean.isChecked()
         if not self.ensure_license(engine):
             engine = ENGINE_LIGHT
         self.voice_busy.setText(tr("Création de « {name} »...", name=name))
 
         def work():
-            voice = None
             try:
-                with self._cleaning_allowed(cleaner):
-                    voice = self.library.create(name, files, language, consent=True, engine=engine,
-                                                cleaner=cleaner)
-                self.engine.forget_voice(voice)  # jamais l'analyse d'une ancienne voix du même nom
-                log.info("Voix « %s » créée (%.0f s d'audio, moteur %s)", voice.name, voice.duration,
-                         voice.engine)
-                self.load_model_blocking(voice.engine)
-                self.engine.prepare_voice(voice)
-                self.bridge.voice_created.emit(voice.name, "", "")
+                done = self.voices.create(name, files, language, engine, clean, **self._loading_status())
             except Exception as exc:
-                if voice is None:
-                    log.exception("Création de voix impossible")
-                    self.bridge.voice_created.emit(name, explain(exc), "")
-                else:  # elle est bien là : seul son moteur manque
-                    log.exception("Préparation de la voix impossible")
-                    self.bridge.voice_created.emit(voice.name, "", explain(exc))
+                log.exception("Création de voix impossible")
+                self.bridge.voice_created.emit(name, explain(exc), "")
+                return
+            # Elle est bien là, même si son moteur n'a pas pu être préparé.
+            self.bridge.voice_created.emit(done.voice.name, "", explain(done.not_ready) if done.not_ready else "")
 
         threading.Thread(target=work, daemon=True).start()
 
-    def load_model_blocking(self, engine: str = ENGINE_EXPRESSIVE):
-        if engine == ENGINE_CLASSIC and not self.engine.classic_allowed:
-            engine = ENGINE_EXPRESSIVE
-        if not self.engine.is_loaded(engine):
-            self.bridge.model_status.emit(tr("Modèle : chargement..."))
-            self.engine.load([engine])
-            self.bridge.model_status.emit(tr("Modèle : prêt sur {device}", device=self.engine.device_label))
+    def _loading_status(self) -> dict:
+        """Annonces de chargement d'un moteur pendant la préparation d'une voix (fils de travail)."""
+        emit = self.bridge.model_status.emit
+        return {"on_loading": lambda engine: emit(tr("Modèle : chargement...")),
+                "on_loaded": lambda engine: emit(tr("Modèle : prêt sur {device}", device=self.engine.device_label))}
 
     def _show_not_ready(self, title: str, error: str) -> None:
         self._on_model_status(tr("Modèle : erreur ({error})", error=error.splitlines()[-1]))
@@ -1081,12 +1066,9 @@ class MainWindow(QMainWindow):
 
     def remove_voice(self, name: str) -> bool:
         """Supprime une voix sans rien laisser : fichiers, cache du modèle, réglages."""
-        voice = self.library.get(name)
-        if voice:
-            self.engine.forget_voice(voice)
         error = ""
         try:
-            self.library.delete(name)
+            self.voices.delete(name)
         except OSError as exc:
             log.warning("Suppression de la voix « %s » : %s", name, exc)
             error = str(exc)
@@ -1114,22 +1096,17 @@ class MainWindow(QMainWindow):
 
     def save_style_samples(self, name: str, style: str, files: list[str], clean: bool = False):
         """files vide = retire l'extrait. Le travail se fait dans un thread."""
-        cleaner = self.cleaner if clean else None
-        voice = self.library.get(name)
-        if voice is None:
+        if self.library.get(name) is None:
             return
         if not files:
-            self.library.remove_style_samples(name, style)
-            self.engine.forget_voice(voice)
+            self.voices.remove_emotion_samples(name, style)
             self.bridge.style_saved.emit(tr("Extrait ({style}) retiré de « {name} »", style=style, name=name), "")
             return
         self.voice_busy.setText(tr("Ajout de l'extrait ({style})...", style=style))
 
         def work():
             try:
-                with self._cleaning_allowed(cleaner):
-                    total = self.library.set_style_samples(name, style, files, cleaner=cleaner)
-                self.engine.forget_voice(voice)
+                total = self.voices.set_emotion_samples(name, style, files, clean)
                 self.bridge.style_saved.emit(tr(
                     "Extrait ({style}) ajouté à « {name} » ({seconds} s)",
                     style=style, name=name, seconds=f"{total:.0f}",
@@ -1150,18 +1127,6 @@ class MainWindow(QMainWindow):
         self._refresh_voices()
 
     # ---------------------------------------------------------------- nettoyage des extraits
-    @contextlib.contextmanager
-    def _cleaning_allowed(self, cleaner):
-        """Un seul nettoyage à la fois ; la mémoire du séparateur est rendue à la fin."""
-        if cleaner is None:
-            yield
-            return
-        with self._clean_lock:
-            try:
-                yield
-            finally:
-                cleaner.release()
-
     def _refresh_clean_buttons(self):
         name = self._selected_voice()
         voice = self.library.get(name) if name else None
@@ -1170,7 +1135,7 @@ class MainWindow(QMainWindow):
 
     def clean_old_voices_async(self):
         """Voix créées avant la 0.3.2 : leurs extraits sont nettoyés une seule fois, en arrière-plan."""
-        names = self.library.to_clean()
+        names = self.voices.to_clean()
         if names:
             log.info("Nettoyage automatique des extraits de %d voix : %s", len(names), ", ".join(names))
             self.clean_voices_async(names, manual=False)
@@ -1183,46 +1148,31 @@ class MainWindow(QMainWindow):
     def clean_voices_async(self, names: list[str], manual: bool):
         self.bridge.cleaning.emit(tr("Nettoyage des extraits en attente..."))
 
+        def on_voice(name, index, count):
+            self.bridge.cleaning.emit(tr("Nettoyage des extraits de « {name} » ({index}/{count})...",
+                                         name=name, index=index, count=count))
+
+        def on_result(name, voice, error):
+            if error is not None:
+                self.bridge.voice_cleaned.emit("", explain(error), manual)
+            elif voice is not None:  # sinon : supprimée pendant le nettoyage
+                message = (tr("Extraits de « {name} » nettoyés", name=name) if voice.has_originals() else
+                           tr("Extraits de « {name} » déjà propres : rien à retirer", name=name))
+                self.bridge.voice_cleaned.emit(message, "", manual)
+
         def work():
-            with self._cleaning_allowed(self.cleaner):
-                cleaned = [v for i, name in enumerate(names, 1)
-                           if (v := self._clean_one(name, i, len(names), manual)) is not None]
-            # Une fois la mémoire du séparateur rendue : réanalyse des voix nettoyées.
+            cleaned = self.voices.clean(names, on_voice, on_result)
+            # Le séparateur a rendu sa mémoire : réanalyse des voix nettoyées.
             for voice in cleaned:
                 self._prepare_cleaned(voice)
             self.bridge.cleaning.emit("")
 
         threading.Thread(target=work, name="voice-clean", daemon=True).start()
 
-    def _clean_one(self, name: str, index: int, count: int, manual: bool):
-        """Nettoie une voix. En cas d'échec, elle garde ses extraits d'origine et reste utilisable."""
-        self.bridge.cleaning.emit(tr("Nettoyage des extraits de « {name} » ({index}/{count})...",
-                                     name=name, index=index, count=count))
-        try:
-            voice = self.library.clean(name, self.cleaner, self.engine.lock)
-        except Exception as exc:
-            log.exception("Nettoyage de « %s » impossible : extraits d'origine gardés", name)
-            self.bridge.voice_cleaned.emit("", explain(exc), manual)
-            return None
-        if voice is None:  # supprimée pendant le nettoyage
-            return None
-        self.engine.forget_voice(voice)
-        if voice.has_originals():
-            message = tr("Extraits de « {name} » nettoyés", name=name)
-        else:
-            message = tr("Extraits de « {name} » déjà propres : rien à retirer", name=name)
-        self.bridge.voice_cleaned.emit(message, "", manual)
-        return voice
-
     def _prepare_cleaned(self, voice) -> None:
-        if not (self.engine.loaded or self._model_loading):
-            return  # la voix sera analysée à sa première phrase
-        self.bridge.cleaning.emit(tr("Préparation de « {name} »...", name=voice.name))
-        try:
-            self.load_model_blocking(voice.engine)
-            self.engine.prepare_voice(voice)
-        except Exception as exc:
-            log.warning("Analyse de « %s » reportée à sa première phrase : %s", voice.name, exc)
+        self.voices.prepare_if_engine_ready(
+            voice, on_start=lambda: self.bridge.cleaning.emit(tr("Préparation de « {name} »...", name=voice.name)),
+            **self._loading_status())
 
     def restore_selected_voice(self):
         name = self._selected_voice()
@@ -1232,9 +1182,7 @@ class MainWindow(QMainWindow):
 
         def work():
             try:
-                with self._clean_lock:
-                    voice = self.library.restore(name, self.engine.lock)
-                self.engine.forget_voice(voice)
+                voice = self.voices.restore(name)
                 self.bridge.voice_cleaned.emit(tr("Extraits d'origine de « {name} » remis", name=name), "", True)
                 self._prepare_cleaned(voice)
             except Exception as exc:
@@ -1271,8 +1219,7 @@ class MainWindow(QMainWindow):
     def set_voice_engine(self, name: str, engine: str) -> bool:
         if not self.ensure_license(engine):
             return False
-        voice = self.library.set_engine(name, engine)
-        self.engine.forget_voice(voice)
+        voice = self.voices.set_engine(name, engine)
         self._refresh_voices()
         message = tr("Moteur de « {name} » : {engine}", name=voice.name, engine=tr(ENGINE_SHORT[engine]))
         log.info(message)
@@ -1280,8 +1227,7 @@ class MainWindow(QMainWindow):
 
         def work():
             try:
-                self.load_model_blocking(engine)
-                self.engine.prepare_voice(voice)
+                self.voices.prepare(voice, **self._loading_status())
                 self.bridge.engine_changed.emit(message, "")
             except Exception as exc:
                 log.exception("Changement de moteur")
