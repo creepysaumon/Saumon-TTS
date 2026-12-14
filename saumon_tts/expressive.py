@@ -11,6 +11,7 @@ parenthèses tapées dans le chat sont donc retirées (voir clean_text), elles s
 
 from __future__ import annotations
 
+import gc
 import logging
 import re
 from dataclasses import dataclass
@@ -18,6 +19,7 @@ from pathlib import Path
 
 import numpy as np
 
+from . import accel
 from .download import File
 
 log = logging.getLogger(__name__)
@@ -25,11 +27,18 @@ log = logging.getLogger(__name__)
 SR = 24000          # extraits des voix
 OUTPUT_SR = 48000   # son produit par le modèle
 REF_SECONDS = 60    # passage de référence (essayé sur 5 voix : aussi fidèle et aussi bien dit que 25 s)
-ENCODE_SECONDS = 20  # encodé par morceaux : 60 s d'un coup demandent 11 Go de mémoire graphique
+ENCODE_SECONDS = 20  # encodé par morceaux : 60 s d'un coup demandent 11 Go de mémoire
 MIN_REF_SECONDS = 8  # extrait d'émotion plus court : complété par la voix normale
 CFG = 2.0           # réglages par défaut du modèle
 STEPS = 10
 STEP_SECONDS = 0.16  # son produit par pas de génération
+# Sur une carte graphique (voir _to_card) :
+LM_BITS = 4          # poids du modèle de langage
+SOUND_BITS = 8       # poids de la partie qui produit le son, plus sensible
+MEMORY_STEPS = 256   # la mémoire de travail du modèle grandit par paliers (pas de 0,16 s ou jetons)
+ENCODER_STEPS = 64   # pas de l'extrait de référence lus d'un coup
+SLOW_LINK = 8        # Go/s entre le PC et la carte : en dessous, le modèle de langage loge sur la carte
+ROOM_ON_CARD = 2.5   # Go libres qu'il faut pour cela
 TAIL_STEPS = 3       # pas générés après le signal de fin du modèle, qui arrive souvent trop tôt
 MIN_STEPS = 3        # le modèle ignore lui-même un signal de fin dans ses tout premiers pas
 
@@ -219,6 +228,79 @@ class VoiceCond:
 
 
 # --------------------------------------------------------------------------- modèle
+def _growing_memory(lm):
+    """Mémoire de travail d'un modèle de langage, à la taille de la phrase. Celle du modèle est
+    prévue pour 8192 pas (20 minutes de son) et occupe 0,3 Go en permanence."""
+    import torch
+
+    class Memory:
+        kv_cache, current_length = None, 0
+
+        def _grow(self, like=None):
+            old = self.kv_cache
+            size = (self.current_length // MEMORY_STEPS + 1) * MEMORY_STEPS
+            shape = (2, len(lm.layers), like.shape[0], like.shape[1], size, like.shape[3])
+            self.kv_cache = torch.zeros(shape, dtype=like.dtype, device=like.device)
+            return old
+
+        def fill_caches(self, kv_caches):
+            self.clear()
+            self.current_length = kv_caches[0][0].size(2)
+            self._grow(kv_caches[0][0])
+            for i, (keys, values) in enumerate(kv_caches):
+                self.kv_cache[0, i, :, :, : self.current_length] = keys
+                self.kv_cache[1, i, :, :, : self.current_length] = values
+
+        def step(self) -> int:
+            if self.current_length >= self.kv_cache.shape[4]:
+                old = self._grow(self.kv_cache[0, 0])
+                self.kv_cache[:, :, :, :, : old.shape[4]] = old
+            self.current_length += 1
+            return self.current_length - 1
+
+        def get_layer_cache(self, i):
+            return self.kv_cache[0, i], self.kv_cache[1, i]
+
+        def clear(self):
+            self.kv_cache, self.current_length = None, 0
+
+    return Memory()
+
+
+def _recorded(solve):
+    """La diffusion refait exactement la même suite de calculs à chaque pas. On l'enregistre la
+    première fois (CUDA Graph), puis la carte la rejoue seule : même résultat, trois fois plus vite."""
+    import torch
+
+    graph = inputs = output = None
+
+    def replay(x, t_span, mu, cond, **settings):
+        nonlocal graph, inputs, output
+        given = (x, t_span, mu, cond)
+        if graph is False:
+            return solve(*given, **settings)
+        if graph is None:
+            first = solve(*given, **settings)  # à blanc : la préparation du premier appel ne s'enregistre pas
+            inputs = tuple(tensor.clone() for tensor in given)
+            recording = torch.cuda.CUDAGraph()
+            try:
+                with torch.cuda.graph(recording):
+                    output = solve(*inputs, **settings)
+            except torch.OutOfMemoryError:
+                raise
+            except RuntimeError as exc:
+                log.warning("Enregistrement de la diffusion impossible (%s) : calcul pas à pas, plus lent.", exc)
+                graph = False
+                return first
+            graph = recording
+        for mine, new in zip(inputs, given):
+            mine.copy_(new)
+        graph.replay()
+        return output.clone()
+
+    return replay
+
+
 class ExpressiveModel:
     """VoxCPM2 chargé directement (sans débruiteur ni normaliseur de texte)."""
 
@@ -231,8 +313,13 @@ class ExpressiveModel:
 
         voxcpm2.tqdm = lambda it, *args, **kwargs: it  # pas de barre de progression à chaque phrase
         # optimize=False : torch.compile demande un compilateur C++ sous Windows.
-        self.tts = voxcpm2.VoxCPM2Model.from_local(str(self.model_dir), optimize=False, device=device)
+        # Sur Mac, la mémoire est partagée avec le processeur et le modèle y est capricieux : tel quel.
+        compact = device not in ("cpu", "mps")
+        self.tts = voxcpm2.VoxCPM2Model.from_local(str(self.model_dir), optimize=False,
+                                                   device="cpu" if compact else device)
         self.device = device
+        if compact:
+            self._to_card(device)
         self._late_stop = LateStop()
         self.tts.stop_head.register_forward_hook(self._late_stop)
         inference = self.tts._inference
@@ -243,10 +330,62 @@ class ExpressiveModel:
 
         self.tts._inference = restart
 
+    def _to_card(self, device: str) -> None:
+        """Sur la carte : ce qui sert à chaque phrase, compressé. L'analyse d'une voix et le
+        dictionnaire des mots restent sur le processeur."""
+        import torch
+
+        from .compact import compress, keep_in_ram, link_speed
+
+        tts = self.tts
+        dtype = tts._dtype()
+        speed, free = link_speed(device, SLOW_LINK), accel.free_memory(torch, device)
+        on_card = speed < SLOW_LINK and (free is None or free > ROOM_ON_CARD)
+        log.info("Envoi vers la carte : %.0f Go/s ou plus ; modèle de langage %s.", speed,
+                 "sur la carte" if on_card else "dans la mémoire du PC")
+        for lm in (tts.base_lm, tts.residual_lm):
+            lm.kv_cache = _growing_memory(lm)
+            compress(lm, LM_BITS, dtype)
+            if not on_card:
+                keep_in_ram(lm)
+        for part in (tts.feat_encoder, tts.feat_decoder):
+            compress(part, SOUND_BITS, dtype)
+        encode = tts.feat_encoder.forward
+        # L'extrait de référence, par morceaux (chaque pas se calcule seul) : moins de mémoire d'un coup.
+        tts.feat_encoder.forward = lambda x: torch.cat([encode(part) for part in x.split(ENCODER_STEPS, dim=1)], dim=1)
+        words, vae = tts.base_lm.embed_tokens, tts.audio_vae
+        tts.base_lm.embed_tokens = None
+
+        class Words(torch.nn.Module):
+            def forward(self, tokens):
+                return words(tokens.cpu()).to(device)
+
+        for name, part in tts.named_children():
+            if part is not vae:
+                part.to(device)
+        tts.base_lm.embed_tokens = Words()
+        if torch.version.cuda:  # NVIDIA ; pas essayé sur AMD
+            tts.feat_decoder.solve_euler = _recorded(tts.feat_decoder.solve_euler)
+        for module in vae.decoder.modules():
+            if hasattr(module, "weight_g"):
+                torch.nn.utils.remove_weight_norm(module)
+        plain = vae.decode
+
+        def decode(latents, *args, **kwargs):
+            for lm in (tts.base_lm, tts.residual_lm):
+                lm.kv_cache.clear()
+            accel.release_memory(torch, device)
+            with accel.few_threads(torch):
+                return plain(latents.cpu(), *args, **kwargs)
+
+        vae.decode = decode
+        tts.device = device
+
     def to(self, device: str) -> "ExpressiveModel":
         """Le modèle se règle (précision, mémoire) à la création : on le recharge."""
         if device != self.device:
             self.tts = None
+            gc.collect()  # rend la mémoire de la carte avant de relire
             self._load(device)
         return self
 
@@ -260,12 +399,12 @@ class ExpressiveModel:
         patch = tts.patch_size * tts.chunk_size
         if audio.size(1) % patch:
             audio = torch.nn.functional.pad(audio, (0, patch - audio.size(1) % patch))
+        place = next(tts.audio_vae.encoder.parameters()).device
         step = max(1, ENCODE_SECONDS * tts._encode_sample_rate // patch) * patch
-        with torch.inference_mode():
-            feat = torch.cat([tts.audio_vae.encode(part.to(tts.device), tts._encode_sample_rate).cpu()
+        with torch.inference_mode(), accel.few_threads(torch):
+            feat = torch.cat([tts.audio_vae.encode(part.to(place), tts._encode_sample_rate).cpu()
                               for part in audio.split(step, dim=1)], dim=-1)
-        if tts.device == "cuda":
-            torch.cuda.empty_cache()
+        accel.release_memory(torch, tts.device)
         return feat.view(tts.audio_vae.latent_dim, -1, tts.patch_size).permute(1, 2, 0).clone()
 
     def analyze_voice(self, samples24: list[np.ndarray]) -> VoiceCond:

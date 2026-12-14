@@ -81,8 +81,8 @@ ENGINE_SHORT = {ENGINE_LIGHT: "Léger", ENGINE_CLASSIC: "Classique", ENGINE_EXPR
 ENGINE_HELP = (
     "Léger (conseillé) : le moins gourmand en mémoire graphique, 10 langues (les autres sont lues en "
     "anglais). Il ne joue une émotion que si la voix a un extrait de cette émotion, sinon il garde la"
-    " voix normale. Expressif : émotions plus marquées, 23 langues, demande une carte graphique avec "
-    "8 Go de mémoire ou plus. Classique : parfois plus fidèle à certaines voix, 17 langues (les "
+    " voix normale. Expressif : émotions plus marquées, 23 langues, demande 1 à 2 Go libres sur la "
+    "carte graphique. Classique : parfois plus fidèle à certaines voix, 17 langues (les "
     "autres sont lues en anglais), usage non commercial. Le moteur se change à tout moment dans la "
     "colonne « Moteur »."
 )
