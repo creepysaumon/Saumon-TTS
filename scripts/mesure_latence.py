@@ -349,9 +349,29 @@ class Memory:
             except Exception:
                 pass
 
+    def detail(self) -> dict:
+        """RAM de chaque processus au moment présent : rss (ensemble de travail sous Windows) et
+        mémoire privée (ce que le processus a vraiment demandé)."""
+        out = {}
+        try:
+            procs = [self.proc, *self.proc.children(recursive=True)]
+        except Exception:
+            procs = [self.proc]
+        for p in procs:
+            try:
+                info = p.memory_info()
+                private = getattr(info, "private", None)
+                if private is None:
+                    private = p.memory_full_info().uss
+                name = "python" if p.pid == self.proc.pid else p.name()
+                out[name] = {"rss_mio": round(info.rss / 2**20), "privee_mio": round(private / 2**20)}
+            except Exception:
+                pass
+        return out
+
     def snapshot(self) -> dict:
         mib = lambda b: round(b / 2**20)  # noqa: E731
-        return {"ram_mio": mib(self.ram), "ram_pic_mio": mib(self.ram_peak),
+        return {"processus": self.detail(), "ram_mio": mib(self.ram), "ram_pic_mio": mib(self.ram_peak),
                 "carte_entiere_mio": mib(self.gpu_total), "carte_entiere_pic_mio": mib(self.gpu_total_peak),
                 "carte_appli_mio": mib(self.gpu_own), "carte_appli_pic_mio": mib(self.gpu_own_peak)}
 
@@ -529,19 +549,32 @@ def run(args) -> dict:
 
     try:
         # Premier message après le chargement, puis scénarios variés, puis messages courts à chaud.
+        phases = result["memoire"]["par_etape"] = []
+
+        def phase(name):
+            time.sleep(1.0)
+            phases.append({"apres": name, **memory.snapshot()})
+
         send("premier_message", SHORT[0])
+        phase("premier_message")
         for _ in range(args.series):
             for name, text in SCENARIOS.items():
                 send(name, text)
+                if args.memoire_detaillee:
+                    phase(name)
+        phase("scenarios")
         for i in range(args.relances):  # mémoire vide, fichiers d'analyse gardés : comme après une relance
             engine.forget_voice(library.get(voice_name))
             send("apres_relance", SHORT[(i + 1) % len(SHORT)])
+        phase("relances")
         for i in range(args.courts):
             send("court", SHORT[i % len(SHORT)])
+        phase("courts")
         for _ in range(args.rafales):  # trois messages d'un coup
             rows = [send("rafale", SHORT[k], wait=False) for k in range(3)]
             for row in rows:
                 finish(row)
+        phase("rafales")
         result["memoire"]["messages"] = memory.snapshot()
         queue.shutdown()
         for code_name in list(engine.backends):
@@ -576,6 +609,9 @@ def summary(rows) -> dict:
 
 
 def _commit(code: Path) -> str:
+    """Commit du code mesuré, s'il est dans son propre dépôt (une copie par git archive n'en a pas)."""
+    if not (code / ".git").exists():
+        return "copie sans dépôt"
     try:
         return subprocess.run(["git", "-C", str(code), "rev-parse", "--short", "HEAD"],
                               capture_output=True, text=True, timeout=5).stdout.strip() or "?"
@@ -627,6 +663,8 @@ def main() -> None:
     parser.add_argument("--relances", type=int, default=3,
                         help="messages après avoir vidé la mémoire des analyses, comme après une relance (défaut 3)")
     parser.add_argument("--pause", type=float, default=1.0, help="pause entre deux messages, en s (défaut 1)")
+    parser.add_argument("--memoire-detaillee", action="store_true",
+                        help="mémoire relevée après chaque scénario varié (1 s de pause en plus chacun)")
     parser.add_argument("--sortie", action="store_true", help="mesure seulement la vraie sortie audio (silence)")
     parser.add_argument("--json", type=Path, help="fichier où écrire les résultats")
     parser.add_argument("--simule", type=float, metavar="RTF",
