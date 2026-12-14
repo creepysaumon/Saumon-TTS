@@ -20,6 +20,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from typing import Protocol
 
 import numpy as np
 
@@ -35,8 +36,6 @@ log = logging.getLogger(__name__)
 
 SAMPLE_RATE = OUTPUT_SR  # son produit par l'appli (le classique, à 24 kHz, est converti)
 CACHE_VERSION = 3  # 1 = XTTS (latents.pt), 2 = Chatterbox, 3 = VoxCPM2 (voix.pt)
-# Mémoire graphique à avoir de libre avant de charger un moteur (Go).
-VRAM_NEEDED = {ENGINE_EXPRESSIVE: 1.3, ENGINE_CLASSIC: 1.2, ENGINE_LIGHT: 1.0}
 IDLE_SECONDS = 300  # un moteur qui n'a pas servi depuis peut laisser sa place au moteur léger
 PAUSE_SECONDS = 0.15  # silence après chaque morceau de phrase
 END_SECONDS = 0.25    # silence ajouté à la toute fin : la sortie audio peut couper les dernières ms
@@ -123,20 +122,475 @@ class Cancelled(Exception):
     """Synthèse abandonnée : le message a été passé (!ttsskip) ou la file vidée."""
 
 
+# ---------------------------------------------------------------------------- choix du moteur
+def resolve_engine(code: str, classic_allowed: bool = True) -> str:
+    """Moteur qui fait vraiment parler une voix réglée sur `code`.
+
+    Seule règle de choix de l'application : un moteur dont la licence n'a pas été acceptée
+    laisse sa place à l'expressif, comme un moteur inconnu (fiche écrite par une version plus
+    récente, par exemple)."""
+    kind = BACKENDS.get(code)
+    if kind is None or (kind.needs_license and not classic_allowed):
+        return ENGINE_EXPRESSIVE
+    return code
+
+
+# Ordre de chargement au lancement (le léger d'abord : c'est le plus rapide à être prêt).
+LOAD_ORDER = (ENGINE_LIGHT, ENGINE_CLASSIC, ENGINE_EXPRESSIVE)
+
+
+def engines_for(voice_engines, classic_allowed: bool = True) -> list[str]:
+    """Moteurs à garder chargés pour ces voix (le léger s'il n'y en a aucune)."""
+    used = {resolve_engine(e, classic_allowed) for e in voice_engines} or {ENGINE_LIGHT}
+    order = [e for e in LOAD_ORDER if e in BACKENDS] + [e for e in BACKENDS if e not in LOAD_ORDER]
+    return [e for e in order if e in used]
+
+
+# ---------------------------------------------------------------------------- analyses en mémoire
+def files_signature(paths, created: float | None = None) -> tuple:
+    """Ce qui identifie des extraits : leurs noms de fichiers."""
+    return tuple(Path(p).name for p in paths)
+
+
+class MemoryCache:
+    """Analyses de voix gardées en mémoire, chacune avec la signature des extraits d'où elle vient.
+
+    Clés : dossier de la voix, suivi de « #émotion » pour ses extraits d'émotion. Le verrou est
+    court et propre au cache : l'interface peut oublier une voix pendant qu'une synthèse, sous le
+    verrou du moteur, range d'autres analyses."""
+
+    def __init__(self):
+        self._items: dict[str, tuple[object, tuple]] = {}
+        self._lock = threading.Lock()
+
+    def get(self, key: str, signature: tuple):
+        with self._lock:
+            item = self._items.get(key)
+        return item[0] if item is not None and item[1] == signature else None
+
+    def put(self, key: str, value, signature: tuple) -> None:
+        with self._lock:
+            self._items[key] = (value, signature)
+
+    def forget(self, folder: str) -> None:
+        with self._lock:
+            for key in [k for k in self._items if k == folder or k.startswith(folder + "#")]:
+                del self._items[key]
+
+    def clear(self) -> None:
+        with self._lock:
+            self._items.clear()
+
+    def keys(self) -> list[str]:
+        with self._lock:
+            return list(self._items)
+
+    def __len__(self) -> int:
+        with self._lock:
+            return len(self._items)
+
+
+def _voice_key(voice: Voice, style: str | None = None) -> str:
+    return f"{voice.folder}#{style}" if style else str(voice.folder)
+
+
+def _own_emotion(voice: Voice, keys) -> tuple[str, list[str]] | None:
+    """Première émotion demandée pour laquelle la voix a ses propres extraits."""
+    for style in styles_mod.get_styles(keys):
+        if style.emotion:
+            own = voice.style_samples(style.key)
+            if own:
+                return style.key, own
+    return None
+
+
+def _load_samples(paths: list[str]) -> list[np.ndarray]:
+    from .audio_io import load_mono
+
+    return [load_mono(p, SR) for p in paths]
+
+
+# ---------------------------------------------------------------------------- moteurs
+class Backend(Protocol):
+    """Ce qu'un moteur de voix fournit à TTSEngine (voir ARCHITECTURE.md, « Ajouter un moteur »).
+
+    Toutes les méthodes sont appelées sous le verrou du moteur, sauf forget()."""
+
+    code: str
+    vram_needed: float        # Go à avoir de libre sur la carte avant de le charger
+    needs_license: bool       # licence à accepter (sinon : voix lues par l'expressif)
+    follows_card: bool        # modèle PyTorch : suit le repli commun sur le processeur
+    patient: bool             # ne retire de la carte qu'un moteur inutilisé depuis IDLE_SECONDS
+    max_chars: int            # longueur des morceaux de texte demandés au modèle
+    own_errors: tuple         # pannes qu'il gère lui-même : pas de repli commun sur le processeur
+    model: object | None
+
+    def load(self): ...
+    def unload(self) -> None: ...
+    def on_card(self) -> bool: ...
+    def to_cpu(self) -> None: ...
+    def prepare(self, voice: Voice) -> None: ...
+    def speak(self, voice: Voice, chunks, lang: str | None, keys, temperature: float): ...
+    def forget(self, folder: str) -> None: ...
+    def close(self) -> None: ...
+
+
+class TorchBackend:
+    """Socle des moteurs PyTorch chargés dans l'appli (expressif, classique)."""
+
+    vram_needed = 1.0
+    needs_license = False
+    follows_card = True
+    patient = False
+    max_chars = 250
+    own_errors: tuple = ()
+
+    def __init__(self, host: "TTSEngine"):
+        self.host = host
+        self.model = None
+
+    def unload(self) -> None:
+        self.model = None
+
+    def on_card(self) -> bool:
+        return self.model is not None
+
+    def to_cpu(self) -> None:
+        if self.model is None:
+            return
+        try:
+            self.model = self.model.to("cpu")
+        except Exception as exc:  # pilote redémarré : ce qui était sur la carte est perdu
+            log.warning("Modèle perdu avec la carte (%s) : il sera relu sur le disque.", exc)
+            self.model = None
+
+    def close(self) -> None:
+        pass
+
+
+class ExpressiveBackend(TorchBackend):
+    """VoxCPM2 (expressive.py). Référence de la voix gardée dans voix.pt."""
+
+    code = ENGINE_EXPRESSIVE
+    vram_needed = 1.3
+
+    def __init__(self, host: "TTSEngine"):
+        super().__init__(host)
+        self.conds = MemoryCache()   # voix -> VoiceCond
+        self.guides = MemoryCache()  # voix#émotion -> VoiceCond de son extrait d'émotion
+
+    def load(self):
+        if self.model is not None:
+            return self.model
+        host = self.host
+        host._prepare_device()
+        host._make_room(self.code)
+        import torch
+
+        from .expressive import ExpressiveModel
+
+        model_dir = ensure_model_downloaded()
+        device = host.device
+        if device not in EXPRESSIVE_DEVICES:  # le moteur classique, lui, reste sur le GPU
+            log.warning("Le moteur expressif ne sait pas utiliser %s : il tourne sur le processeur.",
+                        host.device_label)
+            device = "cpu"
+        log.info("Chargement du moteur expressif sur %s...", accel.describe(torch, device))
+        self.model = ExpressiveModel(model_dir, device)  # si la carte refuse : voir _with_cpu_fallback
+        log.info("Moteur expressif chargé.")
+        host._last_used[self.code] = time.monotonic()
+        remove_old_model()
+        return self.model
+
+    def cond(self, voice: Voice):
+        import torch
+
+        from .expressive import VoiceCond
+
+        key, signature = _voice_key(voice), files_signature(voice.sample_paths, voice.created)
+        cond = self.conds.get(key, signature)
+        if cond is not None:
+            return cond
+        path = voice.cond_path
+        if path.exists():
+            try:
+                # weights_only : un dossier de voix reçu d'ailleurs ne peut pas exécuter de code.
+                data = torch.load(path, map_location="cpu", weights_only=True)
+                if data.get("version") == CACHE_VERSION and data.get("samples") == voice.samples:
+                    cond = VoiceCond.from_state(data["state"])
+                    self.conds.put(key, cond, signature)
+                    return cond
+            except Exception as exc:  # cache corrompu : on recalcule
+                log.warning("Cache de voix ignoré (%s)", exc)
+        log.info("Analyse de la voix « %s » (timbre et intonations)...", voice.name)
+        cond = self.model.analyze_voice(_load_samples(voice.sample_paths))
+        torch.save({"version": CACHE_VERSION, "samples": list(voice.samples), "state": cond.state()}, path)
+        self.conds.put(key, cond, signature)
+        return cond
+
+    def emotion_cond(self, voice: Voice, cond, keys):
+        """Référence de la voix pour cette émotion : l'extrait fourni par le streamer où la
+        voix la joue elle-même, sinon la référence habituelle."""
+        found = _own_emotion(voice, keys)
+        if found is None:
+            return cond
+        style, own = found
+        key, signature = _voice_key(voice, style), files_signature(own, voice.created)
+        guide = self.guides.get(key, signature)
+        if guide is None:
+            emotion = np.concatenate(_load_samples(own))
+            guide = self.model.emotion_voice(emotion, _load_samples(voice.sample_paths))
+            self.guides.put(key, guide, signature)
+        return guide
+
+    def prepare(self, voice: Voice) -> None:
+        self.load()
+        self.cond(voice)
+
+    def speak(self, voice: Voice, chunks, lang, keys, temperature):
+        self.load()
+        cond = self.emotion_cond(voice, self.cond(voice), keys)  # en cache après la première fois
+        instruction = styles_mod.instruction(keys, model_language(lang))
+        for chunk in chunks:
+            yield np.asarray(self.model.generate(chunk, cond, instruction), dtype=np.float32)
+
+    def forget(self, folder: str) -> None:
+        self.conds.forget(folder)
+        self.guides.forget(folder)
+
+
+class ClassicBackend(TorchBackend):
+    """XTTS-v2 (classic.py), licence non commerciale. Analyses gardées dans latents.pt."""
+
+    code = ENGINE_CLASSIC
+    vram_needed = 1.2
+    needs_license = True
+    max_chars = 220
+
+    def __init__(self, host: "TTSEngine"):
+        super().__init__(host)
+        self.latents = MemoryCache()  # voix, voix#émotion, asset#... -> (latent de ton, timbre)
+        self.pitches = MemoryCache()  # voix -> hauteur moyenne
+
+    def load(self):
+        """Charge XTTS-v2 (télécharge ~1,8 Go la première fois) pour les voix « classique »."""
+        if self.model is not None:
+            return self.model
+        host = self.host
+        host._prepare_device()
+        host._make_room(self.code)
+        from . import classic
+
+        model_dir = classic.ensure_model_downloaded()
+        log.info("Chargement du moteur classique sur %s...", host.device_label)
+        self.model = classic.ClassicModel(model_dir, host.device)  # voir _with_cpu_fallback
+        log.info("Moteur classique chargé.")
+        host._last_used[self.code] = time.monotonic()
+        return self.model
+
+    def unload(self) -> None:
+        self.model = None
+        self.latents.clear()
+
+    def to_cpu(self) -> None:
+        super().to_cpu()
+        self.latents.clear()  # sur la carte : relus sur le disque, à côté des extraits
+
+    def latent(self, key: str, paths: list[str], cache: Path | None, created: float | None = None):
+        """(latent de ton, empreinte de timbre) d'extraits, en mémoire et sur disque."""
+        import torch
+
+        names = [Path(p).name for p in paths]
+        signature = files_signature(paths, created)
+        lat = self.latents.get(key, signature)
+        if lat is not None:
+            return lat
+        if cache is not None and cache.exists():
+            try:
+                # weights_only : voir ExpressiveBackend.cond
+                data = torch.load(cache, map_location="cpu", weights_only=True)
+                if (data.get("samples") == names and "spk" in data
+                        and data.get("seconds") == COND_SECONDS):  # sinon : calculé sur 30 s avant la 0.3.1
+                    lat = (data["gpt"].to(self.host.device), data["spk"].to(self.host.device))
+            except Exception as exc:
+                log.warning("Cache de voix ignoré (%s)", exc)
+        if lat is None:
+            gpt, spk = self.model.latents(paths)
+            lat = (gpt, spk)
+            if cache is not None:
+                torch.save({"samples": names, "seconds": COND_SECONDS, "gpt": gpt.cpu(), "spk": spk.cpu()}, cache)
+        self.latents.put(key, lat, signature)
+        return lat
+
+    def voice_latents(self, voice: Voice):
+        self.load()
+        log.info("Voix « %s » : moteur classique.", voice.name)
+        return self.latent(_voice_key(voice), voice.sample_paths, voice.latents_path, voice.created)
+
+    def emotion(self, voice: Voice, keys, gpt, pitch_hint: float):
+        """Latent de ton pour la première émotion demandée.
+
+        Extrait fourni pour la voix : son latent remplace celui de la voix. Sinon, on ajoute
+        au latent de la voix l'écart entre un acteur qui joue l'émotion et le même acteur
+        neutre : le ton change, le timbre reste celui de la voix."""
+        for style in styles_mod.get_styles(keys):
+            if not style.emotion:
+                continue
+            own = voice.style_samples(style.key)
+            if own:
+                return self.latent(_voice_key(voice, style.key), own,
+                                   voice.style_dir(style.key) / "latents.pt", voice.created)[0]
+            gender = "m" if 0 < pitch_hint < 165 else "f"
+            prompt = style.prompt or style.key
+            asset = bundled_emotion_file(prompt, gender)
+            neutral = bundled_emotion_file(prompt, asset.stem[-1], "neutral") if asset else None
+            if asset is None or neutral is None:
+                return gpt
+            emo = self.latent(f"asset#{asset.name}", [str(asset)], None)[0]
+            neu = self.latent(f"asset#neutral/{neutral.name}", [str(neutral)], None)[0]
+            return gpt + style.classic_strength * (emo - neu)
+        return gpt
+
+    def pitch(self, voice: Voice) -> float:
+        """Hauteur moyenne de la voix (choisit un acteur homme ou femme pour les émotions)."""
+        key, signature = _voice_key(voice), files_signature(voice.sample_paths, voice.created)
+        pitch = self.pitches.get(key, signature)
+        if pitch is None:
+            from .expressive import median_pitch
+
+            try:
+                pitch = float(median_pitch(np.concatenate(_load_samples(voice.sample_paths[:3]))[: SR * 30], SR))
+            except Exception:
+                pitch = 0.0
+            self.pitches.put(key, pitch, signature)
+        return pitch
+
+    def prepare(self, voice: Voice) -> None:
+        self.voice_latents(voice)
+
+    def speak(self, voice: Voice, chunks, lang, keys, temperature):
+        gpt, spk = self.voice_latents(voice)  # en cache après la première fois
+        gpt = self.emotion(voice, keys, gpt, self.pitch(voice))
+        temp = styles_mod.classic_temperature(temperature)
+        for chunk in chunks:
+            yield upsample(np.asarray(self.model.speak(chunk, lang, gpt, spk, temperature=temp), dtype=np.float32))
+
+    def forget(self, folder: str) -> None:
+        self.latents.forget(folder)
+        self.pitches.forget(folder)
+
+
+class LightBackend:
+    """Qwen3-TTS dans llama-server (light.py) : un programme à part, qui gère lui-même ses pannes
+    de carte (il redémarre sur le processeur sans toucher aux autres moteurs)."""
+
+    code = ENGINE_LIGHT
+    vram_needed = 1.0
+    needs_license = False
+    follows_card = False
+    patient = True
+    max_chars = 250
+    own_errors = (light.LightError,)
+
+    def __init__(self, host: "TTSEngine"):
+        self.host = host
+        self.model = None
+        self.refs = MemoryCache()  # voix, voix#émotion -> extrait de référence (wav en octets)
+
+    def load(self):
+        """Démarre Qwen3-TTS (télécharge ~870 Mo la première fois) pour les voix « léger »."""
+        host = self.host
+        if self.model is not None and self.model.cpu and host.requested_device != "cpu":
+            if self.model.retry.ready():  # carte pleine ou en panne tout à l'heure
+                if host._make_room(self.code):
+                    self.model.try_card()
+                else:
+                    self.model.retry.postpone()
+        if self.model is None:
+            host._prepare_device()
+            server, model_dir = light.ensure_runtime_downloaded(), light.ensure_model_downloaded()
+            log.info("Chargement du moteur léger...")
+            cpu = host.requested_device == "cpu"
+            if not cpu and not host._make_room(self.code):
+                log.warning("Carte graphique pleine : le moteur léger démarre sur le processeur.")
+                cpu = True
+            self.model = light.LightModel(server, model_dir, cpu=cpu)
+            if cpu:
+                self.model.retry.postpone()
+            log.info("Moteur léger chargé (%s).", "processeur" if self.model.cpu else "carte graphique")
+        return self.model
+
+    def unload(self) -> None:
+        model, self.model = self.model, None
+        if model is not None:
+            model.close()
+
+    def close(self) -> None:
+        if self.model is not None:
+            self.model.close()
+
+    def on_card(self) -> bool:
+        return self.model is not None and not self.model.cpu
+
+    def to_cpu(self) -> None:
+        pass  # jamais appelé : follows_card est faux
+
+    def ref(self, voice: Voice, keys=()) -> bytes:
+        """Extrait que le modèle imite : celui de l'émotion demandée si la voix en a un, sinon la voix."""
+        found = _own_emotion(voice, keys)
+        key, paths = (_voice_key(voice, found[0]), found[1]) if found else (_voice_key(voice), voice.sample_paths)
+        signature = files_signature(paths, voice.created)
+        ref = self.refs.get(key, signature)
+        if ref is None:
+            ref = light.reference(_load_samples(paths), calm=found is None)
+            self.refs.put(key, ref, signature)
+        return ref
+
+    def say(self, text: str, lang: str | None, ref: bytes) -> np.ndarray:
+        try:
+            return self.load().speak(text, lang, ref)
+        except light.LightError:
+            if light.installed():
+                raise
+            log.warning("Moteur léger incomplet (fichiers effacés, antivirus...) : réinstallation.")
+            if self.model is not None:
+                self.host._unload(self.code)
+            return self.load().speak(text, lang, ref)
+
+    def prepare(self, voice: Voice) -> None:
+        self.load()
+        self.ref(voice)
+
+    def speak(self, voice: Voice, chunks, lang, keys, temperature):
+        ref = self.ref(voice, keys)
+        for chunk in chunks:
+            yield upsample(self.say(chunk, lang, ref))
+
+    def forget(self, folder: str) -> None:
+        self.refs.forget(folder)
+
+
+# Moteurs connus, dans l'ordre où ils laissent leur place sur la carte graphique (le léger en
+# dernier). Un nouveau moteur s'ajoute ici (et dans voices.ENGINES pour être proposé).
+BACKENDS: dict[str, type] = {
+    ENGINE_EXPRESSIVE: ExpressiveBackend,
+    ENGINE_CLASSIC: ClassicBackend,
+    ENGINE_LIGHT: LightBackend,
+}
+VRAM_NEEDED = {code: kind.vram_needed for code, kind in BACKENDS.items()}  # compatibilité
+
+
 class TTSEngine:
+    """Coordonne les moteurs : choix du moteur de chaque voix, verrou, place sur la carte
+    graphique, repli sur le processeur et retour sur la carte. Le travail propre à chaque moteur
+    (chargement, analyse des voix, synthèse, caches) est dans son Backend."""
+
     def __init__(self, device: str = "auto"):
         self.requested_device = device
         self.device = "cpu"
         self.device_label = accel.describe(None, "cpu")
-        self._model = None
         self._lock = threading.RLock()
-        self._voices: dict[str, tuple[object, list[str]]] = {}
-        self._guides: dict[str, tuple[object, list[str]]] = {}
-        self._classic = None  # moteur classique (XTTS), chargé à la demande
-        self._classic_latents: dict[str, tuple[object, list[str]]] = {}
-        self._pitches: dict[str, tuple[float, list[str]]] = {}
-        self._light = None  # moteur léger (Qwen3-TTS), chargé à la demande
-        self._light_refs: dict[str, tuple[bytes, list[str]]] = {}
+        self.backends: dict[str, Backend] = {code: kind(self) for code, kind in BACKENDS.items()}
         self._last_used: dict[str, float] = {}  # moteur -> dernière phrase, ou chargement
         self._device_ready = False
         self._card: str | None = None  # carte graphique mise de côté après une panne
@@ -147,6 +601,14 @@ class TTSEngine:
         # Appelé (avec le nouveau libellé) si le GPU échoue, et quand on y revient.
         self.on_device_change = None
 
+    # Modèles de chaque moteur, sous leur ancien nom (tests, compatibilité).
+    _model = property(lambda self: self.backends[ENGINE_EXPRESSIVE].model,
+                      lambda self, m: setattr(self.backends[ENGINE_EXPRESSIVE], "model", m))
+    _classic = property(lambda self: self.backends[ENGINE_CLASSIC].model,
+                        lambda self, m: setattr(self.backends[ENGINE_CLASSIC], "model", m))
+    _light = property(lambda self: self.backends[ENGINE_LIGHT].model,
+                      lambda self, m: setattr(self.backends[ENGINE_LIGHT], "model", m))
+
     @property
     def lock(self):
         """À prendre pour changer les extraits d'une voix : aucune synthèse ne les lit alors."""
@@ -155,14 +617,28 @@ class TTSEngine:
     @property
     def loaded(self) -> bool:
         """Au moins un moteur est chargé."""
-        return any(m is not None for m in (self._model, self._classic, self._light))
+        return any(b.model is not None for b in self.backends.values())
 
     def is_loaded(self, engine: str = ENGINE_EXPRESSIVE) -> bool:
-        return {ENGINE_CLASSIC: self._classic, ENGINE_LIGHT: self._light}.get(engine, self._model) is not None
+        backend = self.backends.get(engine) or self.backends[ENGINE_EXPRESSIVE]
+        return backend.model is not None
+
+    def engine_for(self, voice: Voice) -> str:
+        """Moteur qui fait parler cette voix (voir resolve_engine)."""
+        return resolve_engine(voice.engine, self.classic_allowed)
+
+    _engine_of = engine_for  # ancien nom
+
+    def engines_for(self, voices) -> list[str]:
+        """Moteurs à garder chargés pour ces voix."""
+        return engines_for([v.engine for v in voices], self.classic_allowed)
 
     def uses_classic(self, voice: Voice) -> bool:
         """Moteur classique pour cette voix (si sa licence a été acceptée)."""
-        return voice.is_classic and self.classic_allowed
+        return self.engine_for(voice) == ENGINE_CLASSIC
+
+    def _backend(self, voice: Voice) -> Backend:
+        return self.backends[self.engine_for(voice)]
 
     def _prepare_device(self) -> None:
         if self._device_ready:
@@ -179,30 +655,35 @@ class TTSEngine:
 
     def close(self) -> None:
         """À la fermeture de l'appli : arrête le programme du moteur léger."""
-        if self._light is not None:
-            self._light.close()
+        for backend in self.backends.values():
+            backend.close()
 
     def load(self, engines=(ENGINE_EXPRESSIVE,)) -> str:
         """Charge les moteurs demandés (téléchargés la première fois). Retourne le périphérique."""
         with self._lock:
             for engine in engines:
-                if engine == ENGINE_LIGHT:
-                    self.load_light()
+                backend = self.backends[engine]
+                if backend.follows_card:
+                    self._with_cpu_fallback(backend.load)
                 else:
-                    self._with_cpu_fallback(
-                        self.load_classic if engine == ENGINE_CLASSIC else self._load_expressive)
+                    backend.load()
             return self.device
+
+    # Anciens points d'entrée, gardés pour les appels existants.
+    def load_light(self):
+        with self._lock:
+            return self.backends[ENGINE_LIGHT].load()
+
+    def load_classic(self):
+        with self._lock:
+            return self.backends[ENGINE_CLASSIC].load()
+
+    def _load_expressive(self):
+        return self.backends[ENGINE_EXPRESSIVE].load()
 
     def _unload(self, engine: str) -> None:
         """Retire un moteur de la mémoire ; il sera rechargé si une voix en a besoin."""
-        if engine == ENGINE_LIGHT:
-            self._light.close()
-            self._light = None
-        elif engine == ENGINE_CLASSIC:
-            self._classic = None
-            self._classic_latents.clear()
-        else:
-            self._model = None
+        self.backends[engine].unload()
         gc.collect()
         if "torch" in sys.modules:
             accel.release_memory(sys.modules["torch"], self.device)
@@ -215,18 +696,21 @@ class TTSEngine:
     def _make_room(self, engine: str) -> bool:
         """Libère la carte graphique avant d'y charger `engine`. Retourne False s'il n'y tient pas.
 
-        Les gros moteurs se remplacent l'un l'autre, et n'arrêtent le léger (0,8 Go) que si ça ne
-        suffit pas. Le léger, lui, ne retire qu'un moteur inutilisé depuis IDLE_SECONDS : un chat qui
-        alterne les voix rechargerait sinon plusieurs Go à chaque message."""
-        for other in (ENGINE_EXPRESSIVE, ENGINE_CLASSIC, ENGINE_LIGHT, None):
+        Les moteurs laissent leur place dans l'ordre de BACKENDS : les gros se remplacent l'un
+        l'autre, et n'arrêtent le léger (0,8 Go) que si ça ne suffit pas. Un moteur « patient »
+        (le léger) ne retire qu'un moteur inutilisé depuis IDLE_SECONDS : un chat qui alterne les
+        voix rechargerait sinon plusieurs Go à chaque message."""
+        needed = self.backends[engine].vram_needed
+        for other in (*self.backends, None):
             free = self._free_memory()
-            if free is None or free >= VRAM_NEEDED[engine]:
+            if free is None or free >= needed:
                 return True
             if other in (None, engine) or not self.is_loaded(other):
                 continue
-            if other == ENGINE_LIGHT and self._light.cpu:
+            if not self.backends[other].on_card():
                 continue  # il n'occupe pas la carte
-            if engine == ENGINE_LIGHT and time.monotonic() - self._last_used.get(other, float("-inf")) < IDLE_SECONDS:
+            if (self.backends[engine].patient
+                    and time.monotonic() - self._last_used.get(other, float("-inf")) < IDLE_SECONDS):
                 continue
             log.info("Mémoire graphique juste (%.1f Go libres) : moteur %s déchargé.", free, other)
             self._unload(other)
@@ -237,220 +721,12 @@ class TTSEngine:
         servent : appelé une fois le moteur libre, au cas où une voix aurait changé entre-temps."""
         with self._lock:
             used = engines_in_use()
-            for engine in (ENGINE_EXPRESSIVE, ENGINE_CLASSIC, ENGINE_LIGHT):
+            for engine in self.backends:
                 if engine not in used and self.is_loaded(engine):
                     log.info("Plus aucune voix n'utilise le moteur %s : il est déchargé.", engine)
                     self._unload(engine)
 
-    def _load_expressive(self):
-        if self._model is not None:
-            return self._model
-        self._prepare_device()
-        self._make_room(ENGINE_EXPRESSIVE)
-        import torch
-
-        from .expressive import ExpressiveModel
-
-        model_dir = ensure_model_downloaded()
-        device = self.device
-        if device not in EXPRESSIVE_DEVICES:  # le moteur classique, lui, reste sur le GPU
-            log.warning("Le moteur expressif ne sait pas utiliser %s : il tourne sur le processeur.",
-                        self.device_label)
-            device = "cpu"
-        log.info("Chargement du moteur expressif sur %s...", accel.describe(torch, device))
-        self._model = ExpressiveModel(model_dir, device)  # si la carte refuse : voir _with_cpu_fallback
-        log.info("Moteur expressif chargé.")
-        self._last_used[ENGINE_EXPRESSIVE] = time.monotonic()
-        remove_old_model()
-        return self._model
-
-    # ------------------------------------------------------------------ voix
-    @staticmethod
-    def _load_samples(paths: list[str]) -> list[np.ndarray]:
-        from .audio_io import load_mono
-
-        return [load_mono(p, SR) for p in paths]
-
-    def _get_cond(self, voice: Voice):
-        import torch
-
-        from .expressive import VoiceCond
-
-        key = str(voice.folder)
-        cached = self._voices.get(key)
-        if cached is not None and cached[1] == voice.samples:
-            return cached[0]
-        path = voice.cond_path
-        if path.exists():
-            try:
-                # weights_only : un dossier de voix reçu d'ailleurs ne peut pas exécuter de code.
-                data = torch.load(path, map_location="cpu", weights_only=True)
-                if data.get("version") == CACHE_VERSION and data.get("samples") == voice.samples:
-                    cond = VoiceCond.from_state(data["state"])
-                    self._voices[key] = (cond, list(voice.samples))
-                    return cond
-            except Exception as exc:  # cache corrompu : on recalcule
-                log.warning("Cache de voix ignoré (%s)", exc)
-        log.info("Analyse de la voix « %s » (timbre et intonations)...", voice.name)
-        cond = self._model.analyze_voice(self._load_samples(voice.sample_paths))
-        torch.save({"version": CACHE_VERSION, "samples": list(voice.samples), "state": cond.state()}, path)
-        self._voices[key] = (cond, list(voice.samples))
-        return cond
-
-    def _emotion_cond(self, voice: Voice, cond, keys):
-        """Référence de la voix pour cette émotion : l'extrait fourni par le streamer où la
-        voix la joue elle-même, sinon la référence habituelle."""
-        for style in styles_mod.get_styles(keys):
-            if not style.emotion:
-                continue
-            own = voice.style_samples(style.key)
-            if not own:
-                continue
-            key = f"{voice.folder}#{style.key}"
-            cached = self._guides.get(key)
-            if cached is None or cached[1] != own:
-                emotion = np.concatenate(self._load_samples(own))
-                cached = (self._model.emotion_voice(emotion, self._load_samples(voice.sample_paths)), own)
-                self._guides[key] = cached
-            return cached[0]
-        return cond
-
-    # ------------------------------------------------------------------ moteur léger
-    def load_light(self):
-        """Démarre Qwen3-TTS (télécharge ~870 Mo la première fois) pour les voix « léger »."""
-        with self._lock:
-            if self._light is not None and self._light.cpu and self.requested_device != "cpu":
-                if self._light.retry.ready():  # carte pleine ou en panne tout à l'heure
-                    if self._make_room(ENGINE_LIGHT):
-                        self._light.try_card()
-                    else:
-                        self._light.retry.postpone()
-            if self._light is None:
-                self._prepare_device()
-                server, model_dir = light.ensure_runtime_downloaded(), light.ensure_model_downloaded()
-                log.info("Chargement du moteur léger...")
-                cpu = self.requested_device == "cpu"
-                if not cpu and not self._make_room(ENGINE_LIGHT):
-                    log.warning("Carte graphique pleine : le moteur léger démarre sur le processeur.")
-                    cpu = True
-                self._light = light.LightModel(server, model_dir, cpu=cpu)
-                if cpu:
-                    self._light.retry.postpone()
-                log.info("Moteur léger chargé (%s).", "processeur" if self._light.cpu else "carte graphique")
-            return self._light
-
-    def _speak_light(self, text: str, lang: str | None, ref: bytes) -> np.ndarray:
-        try:
-            return self.load_light().speak(text, lang, ref)
-        except light.LightError:
-            if light.installed():
-                raise
-            log.warning("Moteur léger incomplet (fichiers effacés, antivirus...) : réinstallation.")
-            if self._light is not None:
-                self._unload(ENGINE_LIGHT)
-            return self.load_light().speak(text, lang, ref)
-
-    def _light_ref(self, voice: Voice, keys=()) -> bytes:
-        """Extrait que le modèle imite : celui de l'émotion demandée si la voix en a un, sinon la voix."""
-        key, paths = str(voice.folder), voice.sample_paths
-        for style in styles_mod.get_styles(keys):
-            own = voice.style_samples(style.key) if style.emotion else []
-            if own:
-                key, paths = f"{voice.folder}#{style.key}", own
-                break
-        cached = self._light_refs.get(key)
-        if cached is None or cached[1] != paths:
-            cached = (light.reference(self._load_samples(paths), calm=key == str(voice.folder)), list(paths))
-            self._light_refs[key] = cached
-        return cached[0]
-
-    # ------------------------------------------------------------------ moteur classique
-    def load_classic(self):
-        """Charge XTTS-v2 (télécharge ~1,8 Go la première fois) pour les voix « classique »."""
-        with self._lock:
-            if self._classic is not None:
-                return self._classic
-            self._prepare_device()
-            self._make_room(ENGINE_CLASSIC)
-            from . import classic
-
-            model_dir = classic.ensure_model_downloaded()
-            log.info("Chargement du moteur classique sur %s...", self.device_label)
-            self._classic = classic.ClassicModel(model_dir, self.device)  # voir _with_cpu_fallback
-            log.info("Moteur classique chargé.")
-            self._last_used[ENGINE_CLASSIC] = time.monotonic()
-            return self._classic
-
-    def _classic_latent(self, key: str, paths: list[str], cache: Path | None):
-        """(latent de ton, empreinte de timbre) d'extraits, en mémoire et sur disque."""
-        import torch
-
-        names = [Path(p).name for p in paths]
-        cached = self._classic_latents.get(key)
-        if cached is not None and cached[1] == names:
-            return cached[0]
-        lat = None
-        if cache is not None and cache.exists():
-            try:
-                # weights_only : voir _get_cond
-                data = torch.load(cache, map_location="cpu", weights_only=True)
-                if (data.get("samples") == names and "spk" in data
-                        and data.get("seconds") == COND_SECONDS):  # sinon : calculé sur 30 s avant la 0.3.1
-                    lat = (data["gpt"].to(self.device), data["spk"].to(self.device))
-            except Exception as exc:
-                log.warning("Cache de voix ignoré (%s)", exc)
-        if lat is None:
-            gpt, spk = self._classic.latents(paths)
-            lat = (gpt, spk)
-            if cache is not None:
-                torch.save({"samples": names, "seconds": COND_SECONDS, "gpt": gpt.cpu(), "spk": spk.cpu()}, cache)
-        self._classic_latents[key] = (lat, names)
-        return lat
-
-    def _classic_voice(self, voice: Voice):
-        self.load_classic()
-        log.info("Voix « %s » : moteur classique.", voice.name)
-        return self._classic_latent(str(voice.folder), voice.sample_paths, voice.latents_path)
-
-    def _classic_emotion(self, voice: Voice, keys, gpt, pitch_hint: float):
-        """Latent de ton pour la première émotion demandée.
-
-        Extrait fourni pour la voix : son latent remplace celui de la voix. Sinon, on ajoute
-        au latent de la voix l'écart entre un acteur qui joue l'émotion et le même acteur
-        neutre : le ton change, le timbre reste celui de la voix."""
-        for style in styles_mod.get_styles(keys):
-            if not style.emotion:
-                continue
-            own = voice.style_samples(style.key)
-            if own:
-                return self._classic_latent(f"{voice.folder}#{style.key}", own,
-                                            voice.style_dir(style.key) / "latents.pt")[0]
-            gender = "m" if 0 < pitch_hint < 165 else "f"
-            prompt = style.prompt or style.key
-            asset = bundled_emotion_file(prompt, gender)
-            neutral = bundled_emotion_file(prompt, asset.stem[-1], "neutral") if asset else None
-            if asset is None or neutral is None:
-                return gpt
-            emo = self._classic_latent(f"asset#{asset.name}", [str(asset)], None)[0]
-            neu = self._classic_latent(f"asset#neutral/{neutral.name}", [str(neutral)], None)[0]
-            return gpt + style.classic_strength * (emo - neu)
-        return gpt
-
-    def _classic_pitch(self, voice: Voice) -> float:
-        """Hauteur moyenne de la voix (choisit un acteur homme ou femme pour les émotions)."""
-        key = str(voice.folder)
-        cached = self._pitches.get(key)
-        if cached is None or cached[1] != voice.samples:
-            from .expressive import median_pitch
-
-            try:
-                pitch = float(median_pitch(np.concatenate(self._load_samples(voice.sample_paths[:3]))[: SR * 30], SR))
-            except Exception:
-                pitch = 0.0
-            cached = (pitch, list(voice.samples))
-            self._pitches[key] = cached
-        return cached[0]
-
+    # ------------------------------------------------------------------ carte graphique
     def _set_device(self, device: str) -> None:
         self.device = device
         self.device_label = accel.describe(sys.modules.get("torch"), device)
@@ -458,35 +734,26 @@ class TTSEngine:
             self.on_device_change(self.device_label)
 
     def _fall_back_to_cpu(self) -> None:
-        def move(thing):
-            try:
-                return thing.to("cpu")
-            except Exception as exc:  # pilote redémarré : ce qui était sur la carte est perdu
-                log.warning("Modèle perdu avec la carte (%s) : il sera relu sur le disque.", exc)
-                return None
-
         self._card = self.device
-        if self._model is not None:
-            self._model = move(self._model)
-        if self._classic is not None:
-            self._classic = move(self._classic)
-        self._classic_latents.clear()  # relus sur le disque, à côté des extraits
+        for backend in self.backends.values():
+            if backend.follows_card:
+                backend.to_cpu()
         self._set_device("cpu")
 
     def _back_to_card(self, voice: Voice) -> None:
         """Après une panne, réessaie la carte de temps en temps : un jeu fermé ou un pilote
         remis d'aplomb ne doivent pas laisser la synthèse lente jusqu'à la relance de l'appli."""
-        engine = self._engine_of(voice)
-        if self._card is None or engine == ENGINE_LIGHT or not self._card_retry.ready():
+        backend = self._backend(voice)
+        if self._card is None or not backend.follows_card or not self._card_retry.ready():
             return
         free = accel.free_memory(sys.modules.get("torch"), self._card)
-        if free is not None and free < VRAM_NEEDED[engine]:
+        if free is not None and free < backend.vram_needed:
             self._card_retry.postpone()
             return
         log.info("Nouvel essai de la carte graphique.")
-        for loaded in (ENGINE_EXPRESSIVE, ENGINE_CLASSIC):
-            if self.is_loaded(loaded):
-                self._unload(loaded)  # rechargé sur la carte quand une voix en a besoin
+        for code, other in self.backends.items():
+            if other.follows_card and other.model is not None:
+                self._unload(code)  # rechargé sur la carte quand une voix en a besoin
         card, self._card = self._card, None
         self._set_device(card)
 
@@ -504,13 +771,14 @@ class TTSEngine:
         return True
 
     def _with_cpu_fallback(self, fn):
+        own_errors = tuple(e for b in self.backends.values() for e in b.own_errors)
         try:
             result = fn()
             self._odd_errors = 0
             if self.device != "cpu":
                 self._card_retry.worked()
             return result
-        except (Cancelled, light.LightError):
+        except (Cancelled, *own_errors):
             raise  # le léger a déjà essayé le processeur ; les autres moteurs restent sur la carte
         except Exception as exc:
             if self.device == "cpu" or not self._is_card_failure(exc):
@@ -521,39 +789,24 @@ class TTSEngine:
         self._fall_back_to_cpu()
         return fn()
 
-    def _engine_of(self, voice: Voice) -> str:
-        return (ENGINE_LIGHT if voice.is_light else
-                ENGINE_CLASSIC if self.uses_classic(voice) else ENGINE_EXPRESSIVE)
-
+    # ------------------------------------------------------------------ voix
     def prepare_voice(self, voice: Voice) -> None:
+        """Charge le moteur de la voix et l'analyse (gardée en cache pour ses phrases)."""
         with self._lock:
-            if voice.is_light:
-                self.load_light()
-                self._light_ref(voice)
+            backend = self._backend(voice)
+            if not backend.follows_card:
+                backend.prepare(voice)
                 return
             self._back_to_card(voice)
-            if self.uses_classic(voice):
-                self._with_cpu_fallback(lambda: self._classic_voice(voice))
-                return
-
-            def prepare():
-                self._load_expressive()
-                self._get_cond(voice)
-
-            self._with_cpu_fallback(prepare)
+            self._with_cpu_fallback(lambda: backend.prepare(voice))
 
     def forget_voice(self, voice: Voice) -> None:
-        """Oublie les analyses d'une voix. Appelé sans le verrou (depuis l'interface) : la synthèse
-        peut ranger d'autres analyses en même temps, d'où les copies des clés (list(cache) est
-        atomique pour un dict)."""
-        prefix = str(voice.folder)
-        self._voices.pop(prefix, None)
-        self._classic_latents.pop(prefix, None)
-        self._pitches.pop(prefix, None)
-        self._light_refs.pop(prefix, None)
-        for cache in (self._guides, self._classic_latents, self._light_refs):
-            for key in [k for k in list(cache) if k.startswith(prefix + "#")]:
-                cache.pop(key, None)
+        """Oublie les analyses d'une voix en mémoire. Sans le verrou : appelable depuis l'interface
+        pendant une synthèse. Les analyses sont de toute façon liées aux fichiers (files_signature) :
+        ceci ne fait que rendre la mémoire plus tôt."""
+        folder = str(voice.folder)
+        for backend in self.backends.values():
+            backend.forget(folder)
 
     # ------------------------------------------------------------------ synthèse
     def synthesize(
@@ -596,8 +849,8 @@ class TTSEngine:
                 voices[name] = found or voice
             return voices[name]
 
-        def sentences(text, *limit):
-            for chunk in split_text(text, *limit):
+        def sentences(text, limit):
+            for chunk in split_text(text, limit):
                 if cancelled and cancelled():
                     raise Cancelled
                 yield chunk
@@ -620,24 +873,8 @@ class TTSEngine:
             v = voice_for(seg.voice)
             text = styles_mod.apply_text(seg.value, keys)
             lang = seg.lang or v.language
-            self._last_used[self._engine_of(v)] = time.monotonic()
-            if v.is_light:
-                ref = self._light_ref(v, keys)
-                for chunk in sentences(text):
-                    parts.extend([upsample(self._speak_light(chunk, lang, ref)), silence])
-                continue
-            if self.uses_classic(v):
-                gpt, spk = self._classic_voice(v)  # en cache après la première fois
-                gpt = self._classic_emotion(v, keys, gpt, self._classic_pitch(v))
-                temp = styles_mod.classic_temperature(temperature)
-                for chunk in sentences(text, 220):
-                    wav = self._classic.speak(chunk, lang, gpt, spk, temperature=temp)
-                    parts.extend([upsample(np.asarray(wav, dtype=np.float32)), silence])
-                continue
-            self._load_expressive()
-            cond = self._emotion_cond(v, self._get_cond(v), keys)  # en cache après la première fois
-            instruction = styles_mod.instruction(keys, model_language(lang))
-            for chunk in sentences(text):
-                wav = self._model.generate(chunk, cond, instruction)
-                parts.extend([np.asarray(wav, dtype=np.float32), silence])
+            backend = self._backend(v)
+            self._last_used[backend.code] = time.monotonic()
+            for wav in backend.speak(v, sentences(text, backend.max_chars), lang, keys, temperature):
+                parts.extend([wav, silence])
         return [(p, k) for p, k in groups if p]

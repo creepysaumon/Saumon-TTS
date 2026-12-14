@@ -32,10 +32,10 @@ def test_forget_voice_while_synthesis_fills_caches(engine, busy_switching):
     def synthesis():
         i = 0
         while not stop.is_set():
-            engine._guides[f"voix/autre#{i}"] = (None, [])
+            engine.backends["expressif"].guides.put(f"voix/autre#{i}", None, ())
             i += 1
             if i % 50 == 0:
-                engine._guides.clear()
+                engine.backends["expressif"].guides.clear()
 
     worker = threading.Thread(target=synthesis)
     worker.start()
