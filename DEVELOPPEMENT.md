@@ -8,21 +8,23 @@ Ce guide s'adresse à ceux qui modifient le code. Pour installer et utiliser l'a
 git clone https://github.com/creepysaumon/Saumon-TTS.git
 ```
 
-L'installation est la même que pour les utilisateurs (`install.bat` ou `bash install.sh`). Un dossier cloné se met à jour avec `git pull` : la mise à jour intégrée le refuse, pour ne pas écraser ton travail.
+- **macOS / Linux** : `bash install.sh`.
+- **Windows** : avec n'importe quel Python 3.11, `python -m saumon_tts.windows_install` crée `python/` et installe tout. Ensuite, `python\python.exe main.py` lance l'application.
+
+Un dossier cloné se met à jour avec `git pull` : la mise à jour intégrée le refuse, pour ne pas écraser ton travail.
 
 ## Structure du projet
 
 ```
 main.py              point d'entrée
-install.bat          installation Windows (Python portable + dépendances)
-scripts/             détection de la carte graphique pour install.bat
-lancer.bat           lancement Windows (lancer-debug.bat : avec console)
+installateur/        Saumon-TTS-Setup.exe (Inno Setup), contenu des paquets, essai complet
+scripts/             textes à traduire ; detect-gpu.ps1 ne sert qu'aux mises à jour depuis la 0.4.0
 install.sh           installation macOS / Linux
 lancer.sh            lancement macOS / Linux
-upgrade.bat / .sh    mise à jour vers la dernière version (garde réglages, voix et modèle)
-tests.bat / tests.sh tests automatiques
+upgrade.sh           mise à jour (macOS / Linux) vers la dernière version (garde réglages, voix et modèle)
+tests.sh             tests automatiques (macOS / Linux)
 tests/               code des tests
-python/              Python portable embarqué (créé par install.bat)
+python/              Python portable embarqué (créé par l'installation)
 config/              personnalisation de l'utilisateur (jamais dans git) :
   config.json        réglages (créé au premier lancement, modifiable à la main)
   voices/            voix (un dossier par voix : extraits wav, cache, styles/ = extraits d'émotion,
@@ -70,9 +72,17 @@ saumon_tts/          code source
 
 ## Mise à jour
 
-`updater.py` télécharge et vérifie l'archive (une version sans empreinte SHA-256 est refusée), puis `pending.py` l'installe en deux temps : tout est copié dans `.maj-en-cours/`, puis chaque fichier est déplacé à sa place, `saumon_tts/__init__.py` (la version) en dernier. `main.py` appelle `pending.finish()` avant tout autre import, pour terminer une mise à jour coupée. `pending.py` n'importe donc rien de l'application : garde-le ainsi. Si les dépendances ont changé, `data/installation-a-finir` fait reproposer `install.bat` à chaque lancement, jusqu'à ce que l'installation aille au bout.
+`updater.py` télécharge et vérifie l'archive (une version sans empreinte SHA-256 est refusée), puis `pending.py` l'installe en deux temps : tout est copié dans `.maj-en-cours/`, puis chaque fichier est déplacé à sa place, `saumon_tts/__init__.py` (la version) en dernier. `main.py` appelle `pending.finish()` avant tout autre import, pour terminer une mise à jour coupée. `pending.py` n'importe donc rien de l'application : garde-le ainsi. Si les dépendances ont changé, `data/installation-a-finir` fait reproposer l'installation à chaque lancement, jusqu'à ce que l'installation aille au bout.
 
 Une erreur au lancement passe par `startup.py` : une fenêtre (celle de Windows, sans Qt) et le détail dans `data/saumon-tts.log`.
+
+## Installation Windows
+
+- `installateur/Saumon-TTS.iss` copie l'application et un Python officiel dans `.installation/`, puis lance `saumon_tts/windows_install.py --fenetre`, qui crée `python/` et installe les dépendances. L'avancement passe par des lignes `@etape`, `@avance`, `@detail` et `@erreur`.
+- **Réparer l'installation** lance le même module, depuis une copie du Python de l'application dans `.installation/` : on ne peut pas remplacer un programme ouvert. Les paquets auxquels il manque des fichiers sont réinstallés, les autres ne sont pas retéléchargés. Journal : `data/installation.log`.
+- L'installateur n'est pas signé, par choix.
+- `.github/workflows/installateur.yml` le fabrique à chaque pull request et lance `installateur/essai.py` : installation neuve, réparation, mise à jour d'une vraie 0.4.0, désinstallation. Le fichier est à télécharger dans l'onglet *Actions*.
+- **Mise à jour depuis la 0.4.0** : elle cherche `-windows.zip` dans la release et peut lancer son ancien `install.bat`, qui appelle `scripts/detect-gpu.ps1`. Garde les deux. Les `.bat` sont retirés au premier lancement (`remove_old_scripts`), une fois les raccourcis créés.
 
 ## Réglages et fiches des voix
 
@@ -97,10 +107,10 @@ Les traductions sont dans `saumon_tts/locales/<langue>.json` (texte français �
 
 Les tests vérifient l'appli sans jouer de son ni télécharger le modèle : la carte son et le modèle de voix sont simulés, et de faux serveurs remplacent Twitch, Kick, YouTube et TikTok.
 
-- **Windows** : double-clique sur `tests.bat`.
+- **Windows** : `python\python.exe -m pip install -r requirements-dev.txt` (une fois), puis `python\python.exe -m pytest`.
 - **macOS / Linux** : `./tests.sh`.
 
-Au premier lancement, le script installe `pytest` dans le Python embarqué. Tu peux passer des options à pytest, par exemple `tests.bat -k twitch` pour ne lancer que les tests du chat.
+`tests.sh` installe `pytest` au premier lancement. Tu peux passer des options à pytest, par exemple `-k twitch` pour ne lancer que les tests du chat.
 
 Ce qui est couvert :
 - **Commandes du chat** : syntaxe, choix de la voix, permissions par rôle, délai par viewer, emotes, liens, mots interdits (contournements, faux positifs, pseudos), utilisateurs ignorés, commande pour passer.
@@ -116,6 +126,7 @@ Ce qui est couvert :
 - **Bruitages** : pas de répétition rapprochée, timbre qui change d'un pet à l'autre, doubles et triples, volume, absence de clic, silences autour de la voix. Graines fixes : le résultat est toujours le même.
 - **File de lecture** : ordre, volume, sortie audio, passer (pendant la lecture, la synthèse ou la pause), vider, pause, erreurs qui n'arrêtent pas la file.
 - **Mise à jour** : choix de la bonne archive, vérification SHA-256, remplacement du code sans toucher à config/, data/ ni python/, détection des dépendances modifiées, coupure à chaque étape puis reprise, disque plein.
+- **Installation Windows** (pip simulé) : étapes, réparation, changement de carte, annulation, place sur le disque, retrait des anciens `.bat`.
 - **Lancement** : message et journal quand un composant manque.
 - **Fichiers abîmés** : `config.json` et fiches de voix coupés, vides, mal encodés ou aux valeurs invalides ; coupure pendant l'enregistrement.
 - **Dossier config** : déplacement automatique des anciens réglages, voix et sons, sans rien écraser.
@@ -125,7 +136,7 @@ Sur GitHub, les tests tournent aussi automatiquement sur Windows et Linux à cha
 
 ## Versions des dépendances
 
-Toutes les versions sont figées dans `requirements*.txt`, y compris celles des dépendances indirectes, et les modèles le sont dans le code (`expressive.py`, `classic.py`, `light.py`, `separator.py`). Pour les mettre à jour, installe les nouvelles versions dans un dossier à part, lance les tests, écoute chaque moteur, puis recopie les numéros. Vérifie que chaque paquet existe pour Python 3.11 et 3.12 (cartes AMD sous Windows), Windows, Linux et macOS. Un changement de `requirements.txt` relance `install.bat` chez les utilisateurs à la mise à jour suivante.
+Toutes les versions sont figées dans `requirements*.txt`, y compris celles des dépendances indirectes, et les modèles le sont dans le code (`expressive.py`, `classic.py`, `light.py`, `separator.py`). Pour les mettre à jour, installe les nouvelles versions dans un dossier à part, lance les tests, écoute chaque moteur, puis recopie les numéros. Vérifie que chaque paquet existe pour Python 3.11 et 3.12 (cartes AMD sous Windows), Windows, Linux et macOS. Un changement de `requirements.txt` relance l'installation chez les utilisateurs à la mise à jour suivante (un commentaire modifié suffit). Sous Windows, les versions de Python et de PyTorch sont dans `saumon_tts/windows_recipe.py` : si tu les changes, augmente `RECIPE`.
 
 ## Publier une version
 
@@ -135,5 +146,5 @@ Toutes les versions sont figées dans `requirements*.txt`, y compris celles des 
    git tag v0.2.0
    git push origin v0.2.0
    ```
-3. GitHub relance les tests, construit les paquets Windows et macOS/Linux, puis crée la Release avec les fichiers à télécharger. Si le tag ne correspond pas à `__version__`, rien n'est publié.
+3. GitHub relance les tests, fabrique et essaie l'installateur Windows, construit les paquets, puis crée la Release avec les fichiers à télécharger. Si le tag ne correspond pas à `__version__`, rien n'est publié.
 4. GitHub met une liste de changements automatique. Pour de vraies notes : `gh release edit v0.2.0 --notes-file notes.md`.

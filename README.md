@@ -22,15 +22,23 @@ Avec les moteurs Expressif et Classique, les émotions (`(angry)`, `(sad)`...) s
 ## Téléchargement
 
 Prends la dernière version sur la page [Releases](https://github.com/creepysaumon/Saumon-TTS/releases/latest) :
-`Saumon-TTS-vX.Y.Z-windows.zip` pour Windows, `Saumon-TTS-vX.Y.Z-macos-linux.tar.gz` pour macOS et Linux. Décompresse-le où tu veux, puis suis l'installation ci-dessous.
+
+- **Windows** : `Saumon-TTS-Setup.exe`. Le fichier `-windows.zip` sert seulement à la mise à jour intégrée, tu n'en as pas besoin.
+- **macOS et Linux** : `Saumon-TTS-vX.Y.Z-macos-linux.tar.gz`, à décompresser où tu veux.
 
 ## Installation (Windows)
 
-**Rien à installer avant** : Python est embarqué dans l'application. `install.bat` télécharge un Python portable officiel (python.org, 3.11, ou 3.12 pour les cartes AMD) dans le sous-dossier `python\` du logiciel. Rien n'est installé sur le système et le Python éventuellement déjà présent sur ton PC n'est pas touché. Supprimer le dossier Saumon-TTS suffit à tout désinstaller.
+1. Lance **`Saumon-TTS-Setup.exe`** et suis les étapes. Pas besoin des droits administrateur. L'installateur télécharge PyTorch (version adaptée à ta carte graphique) et les autres composants : 2 à 4 Go, une seule fois.
+2. Ouvre l'application avec le raccourci **Saumon-TTS** (Bureau, menu Démarrer ou dossier de l'application).
+3. Au premier lancement, le modèle du moteur utilisé est téléchargé dans `data/models/` (~1,1 Go pour le léger, ~1,8 Go pour le classique, ~5 Go pour l'expressif).
+
+Windows peut afficher « Windows a protégé votre ordinateur » : le programme n'est pas signé. Vérifie que tu l'as bien pris sur la page Releases, puis clique sur **Informations complémentaires**, **Exécuter quand même**. Le code de l'installateur est [ici](installateur/Saumon-TTS.iss).
+
+**Rien à installer avant** : Python est fourni, dans le sous-dossier `python\` du logiciel. Celui de ton PC, s'il y en a un, n'est pas touché. Pour désinstaller : *Paramètres Windows > Applications*. Tes réglages et tes voix sont gardés, sauf si tu demandes de les supprimer.
 
 Recommandé : une **carte graphique** et un pilote récent : 4 Go de VRAM pour le moteur classique, 8 Go ou plus pour l'expressif, environ 1 Go libre pour le léger (il utilise aussi le processeur pendant qu'il prépare une phrase). Pour streamer en jouant, prends le léger, et garde le même moteur pour toutes tes voix : chaque moteur utilisé occupe sa propre mémoire. Les GPU Intel servent aux moteurs léger et classique : l'expressif y tourne sur le processeur. Sans GPU, ça marche sur le processeur, mais un message prend plusieurs secondes, voire dizaines de secondes, à générer. Prévois environ 8 Go d'espace disque pour Python, PyTorch et le modèle léger ou classique, et 5 Go de plus pour l'expressif.
 
-`install.bat` détecte ta carte et installe la bonne version de PyTorch :
+L'installateur détecte ta carte et installe la bonne version de PyTorch :
 
 | Carte | Accélération | Remarques |
 |---|---|---|
@@ -39,11 +47,7 @@ Recommandé : une **carte graphique** et un pilote récent : 4 Go de VRAM pour l
 | Intel Arc (A, B) et puces Core Ultra | XPU | Pilote Intel Graphics récent (32.0.101.6739 ou plus). |
 | Autre / aucune | processeur | lent |
 
-Pour forcer un choix, lance dans une invite de commandes `set SAUMON_TORCH=cpu` (ou `cuda`, `rocm`, `xpu`) puis `install.bat`.
-
-1. Double-clique sur **`install.bat`** (une seule fois). Il télécharge Python portable, puis PyTorch (version adaptée à ta carte graphique), puis les dépendances.
-2. Double-clique sur **`lancer.bat`** pour ouvrir l'application (sans fenêtre de console). `lancer-debug.bat` fait la même chose avec une console visible, pratique pour voir une erreur.
-3. Au premier lancement, le modèle du moteur utilisé est téléchargé dans `data/models/` (~1,1 Go pour le léger, ~1,8 Go pour le classique, ~5 Go pour l'expressif).
+Pour forcer un choix, ouvre une invite de commandes dans le dossier du téléchargement et tape `set SAUMON_TORCH=cpu` (ou `cuda`, `rocm`, `xpu`), puis `Saumon-TTS-Setup.exe`.
 
 ## Installation (macOS et Linux)
 
@@ -80,8 +84,9 @@ Si tu viens de la version 0.2.0 ou d'avant, tes réglages (`config.json`), tes v
 
 Ta personnalisation (dossier `config/`) et le modèle (dossier `data/`) sont conservés, ainsi que le Python embarqué.
 
-- **Depuis l'application** : au démarrage, Saumon-TTS regarde sur GitHub s'il existe une nouvelle version et l'indique en bas à droite de la fenêtre (« ⬆ Version X disponible »). Clique dessus, ou sur **Rechercher une mise à jour** (onglet *Paramètres* ou menu *Fichier*). La nouvelle version est téléchargée, vérifiée (empreinte SHA-256) puis installée ; l'application propose ensuite de redémarrer. Si la mise à jour est coupée en route (panne de courant, PC éteint), elle se termine toute seule au lancement suivant. Si les dépendances ont changé, elle se ferme et relance `install.bat` (sous macOS/Linux : lance `bash install.sh`). La vérification au démarrage se désactive dans *Paramètres*.
-- **Sans ouvrir l'application** : ferme Saumon-TTS puis double-clique sur `upgrade.bat` (Windows) ou lance `./upgrade.sh` (macOS/Linux).
+- **Depuis l'application** : au démarrage, Saumon-TTS regarde sur GitHub s'il existe une nouvelle version et l'indique en bas à droite de la fenêtre (« ⬆ Version X disponible »). Clique dessus, ou sur **Rechercher une mise à jour** (onglet *Paramètres* ou menu *Fichier*). La nouvelle version est téléchargée, vérifiée (empreinte SHA-256) puis installée ; l'application propose ensuite de redémarrer. Si la mise à jour est coupée en route (panne de courant, PC éteint), elle se termine toute seule au lancement suivant. Si les dépendances ont changé, l'application se ferme, les installe et se relance (sous macOS/Linux : lance `bash install.sh`). La vérification au démarrage se désactive dans *Paramètres*.
+- **Sans ouvrir l'application** : ferme Saumon-TTS, puis lance le nouveau `Saumon-TTS-Setup.exe` en choisissant ton dossier Saumon-TTS actuel (Windows), ou `./upgrade.sh` (macOS/Linux).
+- **Depuis la version 0.4.0 ou plus ancienne, sous Windows** : les fichiers `.bat` disparaissent au premier lancement. Ouvre l'application avec le raccourci **Saumon-TTS** du dossier.
 - **Depuis la version 0.1.1** (qui n'a pas encore la mise à jour intégrée) : télécharge la nouvelle version sur la page [Releases](https://github.com/creepysaumon/Saumon-TTS/releases/latest), décompresse-la, puis copie le **contenu** du dossier obtenu dans ton dossier Saumon-TTS en acceptant de remplacer les fichiers. Ta personnalisation n'est pas dans l'archive, elle reste en place.
 
 ## Utilisation
@@ -182,16 +187,16 @@ Dans l'onglet *Chat*, le bouton **📋 Manuel des commandes pour ton bot...** af
 
 ## Antivirus
 
-L'archive de Saumon-TTS ne contient aucun programme compilé : seulement du code Python lisible et des scripts `.bat` / `.sh` que tu peux ouvrir dans un éditeur de texte. Les téléchargements se font uniquement depuis des sites officiels (python.org, pypi.org, pytorch.org, repo.radeon.com pour AMD, GitHub et Hugging Face pour les modèles). Le moteur léger télécharge aussi `llama-server`, un programme compilé publié par llama.cpp sur GitHub : son empreinte SHA-256 est vérifiée avant de l'utiliser.
+L'installateur est fabriqué publiquement par GitHub à partir du code de ce dépôt. Il contient du code Python lisible et le Python officiel de python.org. Les téléchargements se font uniquement depuis des sites officiels (python.org, pypi.org, pytorch.org, repo.radeon.com pour AMD, GitHub et Hugging Face pour les modèles). Le moteur léger télécharge aussi `llama-server`, un programme compilé publié par llama.cpp sur GitHub : son empreinte SHA-256 est vérifiée avant de l'utiliser.
 
-Certains antivirus se méfient quand même des scripts qui téléchargent des fichiers. Si le tien bloque un fichier :
+Certains antivirus se méfient quand même des installateurs peu connus. Si le tien bloque un fichier :
 
-1. **Vérifie que ton archive est bien l'originale** : chaque release publie `SHA256SUMS.txt`. Sous Windows, `certutil -hashfile Saumon-TTS-vX.Y.Z-windows.zip SHA256` doit donner la même empreinte. La mise à jour intégrée fait cette vérification toute seule.
+1. **Vérifie que ton fichier est bien l'original** : chaque release publie `SHA256SUMS.txt`. Sous Windows, `certutil -hashfile Saumon-TTS-Setup.exe SHA256` doit donner la même empreinte. La mise à jour intégrée fait cette vérification toute seule.
 2. **Signale le faux positif** à l'éditeur de l'antivirus, avec le lien de la release : [Microsoft Defender](https://www.microsoft.com/wdsi/filesubmission), [Bitdefender](https://www.bitdefender.com/submit), [Avast / AVG](https://www.avast.com/false-positive-file-form.php), [Kaspersky](https://opentip.kaspersky.com/). Une fois l'analyse faite, le fichier est débloqué pour tout le monde.
 3. En attendant, ajoute le dossier Saumon-TTS aux exclusions de ton antivirus si tu fais confiance au fichier vérifié à l'étape 1.
 
 ## Dépannage
-- **« Modèle : prêt sur Processeur » alors que j'ai une carte graphique** : mets à jour le pilote de ta carte (NVIDIA, AMD Adrenalin ou Intel), puis relance `install.bat` (il remplace PyTorch si la carte détectée a changé). Vérifie aussi dans la table plus haut que ta carte est prise en charge.
+- **« Modèle : prêt sur Processeur » alors que j'ai une carte graphique** : mets à jour le pilote de ta carte (NVIDIA, AMD Adrenalin ou Intel), puis clique sur **Réparer l'installation** (onglet *Paramètres* ou menu *Fichier*) : PyTorch est remplacé si la carte détectée a changé. Vérifie aussi dans la table plus haut que ta carte est prise en charge.
 - **Carte AMD sous Windows, erreur de DLL manquante** : installe le [Visual C++ Redistributable x64](https://aka.ms/vs/17/release/vc_redist.x64.exe). Désactive aussi Smart App Control s'il bloque ROCm.
 - **Téléchargement d'un moteur coupé** : l'application reprend où elle en était, même après avoir été fermée. Le pourcentage s'affiche dans la barre d'état. S'il n'y a pas assez de place sur le disque, elle le dit avant de commencer.
 - **« ton antivirus le bloque sans doute »** : l'antivirus a effacé un morceau du moteur léger. L'application le réinstalle une fois toute seule ; s'il disparaît de nouveau, ajoute le dossier indiqué aux exclusions de l'antivirus, puis attends 10 minutes ou relance l'application.
@@ -199,7 +204,9 @@ Certains antivirus se méfient quand même des scripts qui téléchargent des fi
 - **Message « réglages illisibles » ou « réglages invalides » au lancement** : le fichier `config/config.json` était abîmé. L'application repart avec des réglages sains et garde l'ancien fichier à côté, sous le nom `config.abime-<date>.json`.
 - **Une voix apparaît avec ⚠ et « fiche illisible »** : ses extraits sont intacts dans `config/voices/`. Crée une nouvelle voix avec ces fichiers, puis supprime celle qui est abîmée.
 - **Rien ne se passe dans le chat** : vérifie l'orthographe de la chaîne, le statut affiché à côté du champ (YouTube et TikTok ne se connectent que pendant un live), la case *TTS activé*, la permission choisie et l'onglet *Journal*.
-- **« Saumon-TTS n'a pas pu démarrer »** : suis l'indication de la fenêtre. Le plus souvent, relancer `install.bat` (ou `bash install.sh`) suffit. Si aucune fenêtre n'apparaît, lance `lancer-debug.bat`.
+- **« Saumon-TTS n'a pas pu démarrer »** : accepte la réparation proposée (sous macOS/Linux : relance `bash install.sh`). Si aucune fenêtre n'apparaît, ouvre le raccourci **Saumon-TTS (diagnostic)** du dossier de l'application : il montre l'erreur. En dernier recours, relance `Saumon-TTS-Setup.exe` dans le même dossier.
+- **Dossier déplacé, les raccourcis ne marchent plus** : relance `Saumon-TTS-Setup.exe` en choisissant le nouvel emplacement. Tes réglages et tes voix sont conservés.
+- **L'installation ou la réparation échoue** : le détail est dans `data/installation.log`.
 - Les détails des erreurs sont dans `data/saumon-tts.log` (et `data/moteur-leger.log` pour le moteur léger).
 
 ## Licence

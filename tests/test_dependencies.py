@@ -17,7 +17,7 @@ def test_every_dependency_has_a_fixed_version():
 
 def test_same_torch_everywhere():
     """La version de PyTorch est écrite à plusieurs endroits : ils doivent changer ensemble."""
-    names = ("install.bat", "install.sh", ".github/workflows/ci.yml", "requirements.txt")
+    names = ("saumon_tts/windows_recipe.py", "install.sh", ".github/workflows/ci.yml", "requirements.txt")
     found = {name: set(re.findall(r"torch==([\d.]+)", (ROOT / name).read_text(encoding="utf-8", errors="replace")))
              for name in names}
     assert all("2.8.0" in versions and versions <= {"2.8.0", "2.9.1"} for versions in found.values()), found
