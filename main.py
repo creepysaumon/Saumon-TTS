@@ -23,6 +23,15 @@ def finish_update() -> None:
             del sys.modules[name]
 
 
+def diagnostic() -> int:
+    """Raccourci « diagnostic » : console ouverte, même si l'application s'arrête net."""
+    import subprocess
+
+    code = subprocess.call([sys.executable, "-X", "faulthandler", os.path.abspath(__file__)])
+    input(f"\nSaumon-TTS : code {code}. [Entrée / Enter]")
+    return code
+
+
 def main() -> int:
     try:
         finish_update()
@@ -37,4 +46,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(diagnostic() if "--diagnostic" in sys.argv[1:] else main())

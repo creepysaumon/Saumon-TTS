@@ -1,0 +1,46 @@
+name: Installateur Windows
+
+# Fabrique Saumon-TTS-Setup.exe et l'essaie pour de vrai (installation, réparation, mise à jour
+# depuis la 0.4.0, désinstallation). Appelé aussi par release.yml.
+on:
+  pull_request:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  installateur:
+    name: Saumon-TTS-Setup.exe
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+
+      - name: Prépare les fichiers
+        shell: bash
+        run: |
+          bash installateur/paquet.sh windows dist/Saumon-TTS
+          python installateur/preparer.py
+
+      - name: Fabrique l'installateur
+        shell: bash
+        run: |
+          VERSION="$(sed -n 's/^__version__ = "\([^"]*\)".*/\1/p' saumon_tts/__init__.py)"
+          MSYS_NO_PATHCONV=1 "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" "/DVersion=$VERSION" installateur/Saumon-TTS.iss
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installateur
+          path: dist/Saumon-TTS-Setup.exe
+          if-no-files-found: error
+
+      - name: Essai complet
+        env:
+          PYTHONUTF8: "1"
+        run: python installateur/essai.py

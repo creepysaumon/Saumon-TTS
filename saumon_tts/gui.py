@@ -5,13 +5,14 @@ from __future__ import annotations
 import contextlib
 import logging
 import os
+import shutil
 import subprocess
 import sys
 import threading
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QObject, Qt, QUrl, Signal
+from PySide6.QtCore import QObject, QStandardPaths, Qt, QUrl, Signal
 from PySide6.QtGui import QAction, QDesktopServices, QFont, QIcon
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox,
@@ -20,7 +21,7 @@ from PySide6.QtWidgets import (
     QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget,
 )
 
-from . import __version__, download, i18n, pending, styles, updater
+from . import __version__, download, i18n, pending, styles, updater, windows_install
 from . import cleanup
 from . import config as config_mod
 from .audio_io import AUDIO_EXTENSIONS, VIDEO_EXTENSIONS
@@ -429,6 +430,9 @@ class MainWindow(QMainWindow):
         update_action = QAction(tr("Rechercher une mise à jour..."), self)
         update_action.triggered.connect(lambda: self.check_update_async(manual=True))
         file_menu.addAction(update_action)
+        repair_action = QAction(tr("Réparer l'installation") + "...", self)
+        repair_action.triggered.connect(self.repair)
+        file_menu.addAction(repair_action)
         file_menu.addSeparator()
         quit_action = QAction(tr("Quitter"), self)
         quit_action.triggered.connect(self.close)
@@ -771,6 +775,9 @@ class MainWindow(QMainWindow):
         v3.addWidget(self.version_label)
         v3.addWidget(self.s_check_updates)
         v3.addWidget(self.check_update_btn)
+        repair_btn = QPushButton("🔧 " + tr("Réparer l'installation") + "...")
+        repair_btn.clicked.connect(self.repair)
+        v3.addWidget(repair_btn)
         v3.addWidget(QLabel(tr("Tes réglages, tes voix et le modèle sont conservés.")))
 
         g4 = QGroupBox(tr("Sauvegarde"))
@@ -947,8 +954,33 @@ class MainWindow(QMainWindow):
         texts += [self._unreadable_help(folder) for folder in self.library.unreadable()]
         if texts:
             QMessageBox.warning(self, "Saumon-TTS", "\n\n".join(texts))
-        if pending.install_pending(updater.APP_ROOT):
+        if sys.platform == "win32" and not updater.is_dev_checkout(updater.APP_ROOT):
+            windows_install.remove_runtime(updater.APP_ROOT)
+            self._replace_old_scripts()
+        if pending.install_pending(updater.APP_ROOT) or (
+                sys.platform == "win32" and windows_install.outdated(updater.APP_ROOT)):
             self._ask_install(tr("L'installation de la version {version} n'est pas terminée.", version=__version__))
+
+    def _replace_old_scripts(self):
+        """Première ouverture après une version ≤ 0.4.0 : les .bat laissent la place au raccourci."""
+        try:
+            if not windows_install.remove_old_scripts(updater.APP_ROOT):
+                return
+            log.info("Anciens fichiers .bat retirés")
+            ask = QMessageBox.question(
+                self, "Saumon-TTS",
+                tr("Les fichiers .bat ont disparu : ouvre maintenant Saumon-TTS avec le raccourci « Saumon-TTS », "
+                   "dans le dossier de l'application. En mettre un aussi sur le Bureau ?"),
+            )
+            if ask == QMessageBox.Yes:
+                desktop = QStandardPaths.writableLocation(QStandardPaths.DesktopLocation)
+                shutil.copy(updater.APP_ROOT / windows_install.SHORTCUT, desktop)
+        except OSError:
+            log.exception("Raccourcis impossibles à créer")
+
+    def repair(self):
+        self._ask_install(tr("La réparation réinstalle les composants manquants ou abîmés. Tes réglages et tes voix "
+                             "sont conservés."), tr("Réparer l'installation"))
 
     def _voice_language(self, name: str) -> str:
         voice = self.library.get(name)
@@ -1712,34 +1744,30 @@ class MainWindow(QMainWindow):
         if ask == QMessageBox.Yes:
             self._run_after_exit("restart")
 
-    def _ask_install(self, reason: str):
-        """Les dépendances doivent être installées : propose de lancer install.bat."""
+    def _ask_install(self, reason: str, title: str = ""):
+        """Les dépendances doivent être installées : propose de le faire."""
+        title = title or tr("Mise à jour installée")
         if sys.platform == "win32":
             ask = QMessageBox.question(
-                self, tr("Mise à jour installée"),
+                self, title,
                 reason + "\n\n"
-                + tr("Saumon-TTS va se fermer et lancer install.bat. Relance ensuite l'application. "
-                     "Continuer ?"),
+                + tr("Saumon-TTS va se fermer pour faire l'installation, puis se relancer tout seul. Continuer ?"),
             )
             if ask == QMessageBox.Yes:
                 self._run_after_exit("install")
         else:
             QMessageBox.information(
-                self, tr("Mise à jour installée"),
+                self, title,
                 reason + "\n\n"
                 + tr("Ferme Saumon-TTS, puis lance « bash install.sh » dans le dossier de l'application."),
             )
 
     def _run_after_exit(self, what: str):
-        """Relance l'application, ou install.bat, puis ferme la fenêtre."""
+        """Relance l'application, ou l'installation (Windows), puis ferme la fenêtre."""
         root = str(updater.APP_ROOT)
         try:
             if what == "install":
-                # Petite attente : l'application doit être fermée avant que pip ne remplace ses fichiers.
-                subprocess.Popen(
-                    'cmd /c "timeout /t 3 /nobreak >nul & call install.bat"',
-                    cwd=root, creationflags=subprocess.CREATE_NEW_CONSOLE,
-                )
+                windows_install.launch_repair(updater.APP_ROOT)  # attend que l'application soit fermée
             else:
                 kwargs = {"cwd": root}
                 if sys.platform == "win32":
