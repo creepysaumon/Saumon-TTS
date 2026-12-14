@@ -225,6 +225,7 @@ class SpeechQueue:
         with self._lock:
             if job in self._jobs:
                 self._jobs.remove(job)
+        job.audio = None  # le son est rendu dès la fin du message
 
     def _tell(self, kind: str, text: str) -> None:
         try:
@@ -234,24 +235,27 @@ class SpeechQueue:
 
     def _synth_loop(self) -> None:
         while True:
-            job = self._requests.get()
-            self._ahead.acquire()
-            queued = False
-            try:
-                queued = not job.skipped.is_set() and self._prepare(job)
-            except Cancelled:
-                pass
-            except Exception as exc:
-                log.exception("Synthèse impossible")
-                self._tell("error", tr("Synthèse impossible : {error}", error=explain(exc)))
-            finally:
-                if job.parts is not None:
-                    job.parts.put(None)  # fin du message, même coupé par une erreur
-            if job.parts is None and queued and not job.skipped.is_set():
-                self._audio.put(job)
-            elif job.parts is None:
-                self._ahead.release()
-                self._finish(job)
+            self._synthesize(self._requests.get())  # dans une méthode : rien ne reste en mémoire entre deux messages
+
+    def _synthesize(self, job: _Job) -> None:
+        self._ahead.acquire()
+        queued = False
+        try:
+            queued = not job.skipped.is_set() and self._prepare(job)
+        except Cancelled:
+            pass
+        except Exception as exc:
+            log.exception("Synthèse impossible")
+            self._tell("error", tr("Synthèse impossible : {error}", error=explain(exc)))
+        finally:
+            parts = job.parts
+            if parts is not None:
+                parts.put(None)  # fin du message, même coupé par une erreur
+        if parts is None and queued and not job.skipped.is_set():
+            self._audio.put(job)
+        elif parts is None:
+            self._ahead.release()
+            self._finish(job)
 
     def _prepare(self, job: _Job) -> bool:
         """Fabrique le message. Un message de plusieurs morceaux passe en lecture progressive
@@ -298,19 +302,21 @@ class SpeechQueue:
         except Exception:  # nouvel essai, avec un message d'erreur, à la première lecture
             log.exception("Système audio indisponible")
         while True:
-            job = self._audio.get()
-            self._ahead.release()
-            while self._paused.is_set() and not job.skipped.is_set():
-                time.sleep(0.2)
-            if not job.skipped.is_set():
-                self._tell("speaking", f"{job.req.display_name} ({_label(job.req)}) : {job.req.text}")
-                try:
-                    self._play(job)
-                except Exception as exc:
-                    log.exception("Lecture impossible")
-                    self._tell("error", tr("Lecture audio impossible : {error}", error=explain(exc)))
-                self._tell("idle", "")
-            self._finish(job)
+            self._play_one(self._audio.get())  # dans une méthode : rien ne reste en mémoire entre deux messages
+
+    def _play_one(self, job: _Job) -> None:
+        self._ahead.release()
+        while self._paused.is_set() and not job.skipped.is_set():
+            time.sleep(0.2)
+        if not job.skipped.is_set():
+            self._tell("speaking", f"{job.req.display_name} ({_label(job.req)}) : {job.req.text}")
+            try:
+                self._play(job)
+            except Exception as exc:
+                log.exception("Lecture impossible")
+                self._tell("error", tr("Lecture audio impossible : {error}", error=explain(exc)))
+            self._tell("idle", "")
+        self._finish(job)
 
     def _sound(self):
         if self._sd is None:

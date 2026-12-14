@@ -433,3 +433,37 @@ def test_queue_full_under_many_chats(sq, fake_sd, slow_model, cfg, events):
     assert any("File pleine" in text for _, text in events)
     slow_model.gate.set()
     assert fake_sd.wait_played(sum(accepted))
+
+
+# --------------------------------------------------------------------------- mémoire rendue
+def _watch_audio(sq, monkeypatch):
+    import weakref
+
+    refs = []
+    real = sq._play
+
+    def play(job):
+        refs.append(weakref.ref(job.audio))
+        return real(job)
+
+    monkeypatch.setattr(sq, "_play", play)
+    return refs
+
+
+@pytest.mark.parametrize("ending", ["fin", "skip", "erreur", "fermeture"])
+def test_message_sound_is_freed_once_played(sq, fake_sd, events, monkeypatch, ending):
+    """Le son d'un message est rendu dès la fin de sa lecture, sans attendre le message suivant."""
+    refs = _watch_audio(sq, monkeypatch)
+    if ending == "erreur":
+        def broken(*a, **k):
+            raise RuntimeError("sortie en panne")
+        fake_sd.play = broken
+    if ending in ("skip", "fermeture"):
+        fake_sd.play_seconds = 30
+    sq.add(req("bonjour"))
+    assert wait_until(lambda: refs)
+    if ending == "skip":
+        sq.skip()
+    if ending == "fermeture":
+        sq.shutdown()
+    assert wait_until(lambda: refs[0]() is None, timeout=5)
