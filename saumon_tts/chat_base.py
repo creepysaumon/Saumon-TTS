@@ -165,6 +165,25 @@ def make_message(platform: str, user: str, display_name: str, text: str, channel
     return ChatMessage(user.lower(), display_name or user, text, channel, {"badges": badges}, platform, roles)
 
 
+STOP_SECONDS = 3  # attente au plus de la fin du fil d'un chat
+
+
+def stop_all(clients) -> None:
+    """Arrête plusieurs chats ensemble : tous sont prévenus, puis attendus jusqu'à une même
+    échéance. La fermeture de l'appli ne dure pas STOP_SECONDS par chat bloqué."""
+    clients = list(clients)
+    for client in clients:
+        request = getattr(client, "request_stop", None)
+        if request:
+            request()
+    deadline = time.monotonic() + STOP_SECONDS
+    for client in clients:
+        if isinstance(client, ChatClientBase):
+            client.stop(timeout=max(0.0, deadline - time.monotonic()))
+        else:
+            client.stop()
+
+
 class ChatClientBase:
     platform = "?"
     label = "?"
@@ -198,14 +217,18 @@ class ChatClientBase:
         self._thread = threading.Thread(target=self._run, name=f"{self.platform}-chat", daemon=True)
         self._thread.start()
 
-    def stop(self) -> None:
+    def request_stop(self) -> None:
+        """Demande l'arrêt sans l'attendre (débloque une attente réseau en cours)."""
         self._stop.set()
         try:
             self._interrupt()
         except Exception:
             log.debug("interruption du chat %s", self.label, exc_info=True)
+
+    def stop(self, timeout: float | None = None) -> None:
+        self.request_stop()
         if self._thread:
-            self._thread.join(timeout=3)
+            self._thread.join(timeout=STOP_SECONDS if timeout is None else timeout)
         self._status(tr("Déconnecté"), DISCONNECTED)
 
     @property

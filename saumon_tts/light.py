@@ -453,6 +453,10 @@ class LightModel:
                 process.wait(5)
             except subprocess.TimeoutExpired:
                 process.kill()
+                try:
+                    process.wait(5)  # sinon il reste un processus zombie (macOS, Linux)
+                except subprocess.TimeoutExpired:
+                    log.warning("llama-server ne s'arrête pas (pid %s)", process.pid)
 
     def _request(self, body: dict) -> np.ndarray:
         request = urllib.request.Request(

@@ -179,3 +179,26 @@ def test_twitch_survives_an_unexpected_error():
     c._stop.wait = lambda seconds: None
     c._run()
     assert len(calls) == 2
+
+
+def test_stop_all_does_not_wait_for_each_chat_in_turn(monkeypatch):
+    """Fermeture avec quatre chats dont le fil ne répond pas : une seule attente, pas quatre."""
+    import time
+
+    monkeypatch.setattr(chat_base, "STOP_SECONDS", 0.5)
+    release = threading.Event()
+
+    class Stuck(ChatClientBase):
+        label = "bloqué"
+
+        def _connect_and_listen(self):
+            release.wait(10)  # n'écoute pas _interrupt()
+
+    clients = [Stuck(f"c{i}", lambda m: None) for i in range(4)]
+    for c in clients:
+        c.start()
+    t0 = time.monotonic()
+    chat_base.stop_all(clients)
+    elapsed = time.monotonic() - t0
+    release.set()
+    assert elapsed < 4 * 0.5 and all(c.state == chat_base.DISCONNECTED for c in clients)

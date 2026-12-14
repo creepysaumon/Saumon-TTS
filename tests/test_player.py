@@ -387,3 +387,49 @@ def test_skip_while_paused(sq, fake_sd, fake_model):
     assert fake_sd.wait_played(1)
     time.sleep(0.3)
     assert len(fake_sd.played) == 1
+
+
+# --------------------------------------------------------------------------- fermeture de l'appli
+def test_shutdown_during_playback_and_synthesis(sq, fake_sd, slow_model, events):
+    """Fermeture pendant une lecture et une synthèse : la lecture est coupée, la synthèse
+    s'arrête au morceau suivant, rien n'est plus accepté ni annoncé."""
+    fake_sd.play_seconds = 30
+    slow_model.gate.set()
+    sq.add(req("premier"))
+    assert fake_sd.wait_played(1)
+    slow_model.gate.clear()
+    slow_model.started.clear()
+    sq.add(req("Une phrase longue. " * 40))
+    assert slow_model.started.wait(5)
+    before = len(events)
+    sq.shutdown()
+    assert wait_until(lambda: fake_sd.stops >= 1, timeout=2)  # lecture coupée
+    slow_model.gate.set()
+    assert wait_until(lambda: sq._jobs == [], timeout=5)
+    assert len(slow_model.generate_calls) == 2  # « premier », puis un seul morceau du second
+    assert not sq.add(req("trop tard")) and len(fake_sd.played) == 1
+    assert not any(kind == "info" for kind, _ in events[before:])
+
+
+def test_queue_full_under_many_chats(sq, fake_sd, slow_model, cfg, events):
+    """Plusieurs chats ajoutent en même temps sur une file pleine : jamais plus que max_queue."""
+    import threading
+
+    cfg["tts"]["max_queue"] = 3
+    accepted = []
+    barrier = threading.Barrier(8)
+
+    def chat(i):
+        barrier.wait()
+        accepted.append(sq.add(req(f"message {i}")))
+
+    threads = [threading.Thread(target=chat, args=(i,)) for i in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert slow_model.started.wait(5)
+    assert sum(accepted) <= 4  # 3 en attente + celui que le fil de synthèse a déjà pris
+    assert any("File pleine" in text for _, text in events)
+    slow_model.gate.set()
+    assert fake_sd.wait_played(sum(accepted))

@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import __version__, download, i18n, pending, styles, updater, windows_install
-from . import cleanup
+from . import chat_base, cleanup
 from . import config as config_mod
 from .audio_io import AUDIO_EXTENSIONS, VIDEO_EXTENSIONS
 from .commands import PERMISSION_LEVELS, CommandProcessor, TTSRequest
@@ -1292,8 +1292,7 @@ class MainWindow(QMainWindow):
         return self.chats.get("twitch")
 
     def _stop_chats(self):
-        for client in self.chats.values():
-            client.stop()
+        chat_base.stop_all(self.chats.values())
         self.chats = {}
         self.chat_states = {}
 
@@ -1733,6 +1732,7 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event):
         self._stop_chats()
+        self.queue.shutdown()  # avant le moteur : la synthèse en cours s'arrête au morceau suivant
         self.engine.close()
         super().closeEvent(event)
 
