@@ -543,13 +543,16 @@ class TTSEngine:
             self._with_cpu_fallback(prepare)
 
     def forget_voice(self, voice: Voice) -> None:
+        """Oublie les analyses d'une voix. Appelé sans le verrou (depuis l'interface) : la synthèse
+        peut ranger d'autres analyses en même temps, d'où les copies des clés (list(cache) est
+        atomique pour un dict)."""
         prefix = str(voice.folder)
         self._voices.pop(prefix, None)
         self._classic_latents.pop(prefix, None)
         self._pitches.pop(prefix, None)
         self._light_refs.pop(prefix, None)
         for cache in (self._guides, self._classic_latents, self._light_refs):
-            for key in [k for k in cache if k.startswith(prefix + "#")]:
+            for key in [k for k in list(cache) if k.startswith(prefix + "#")]:
                 cache.pop(key, None)
 
     # ------------------------------------------------------------------ synthèse
