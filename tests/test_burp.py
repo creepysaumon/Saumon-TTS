@@ -1,6 +1,7 @@
 """Rots : « (burp) ». Tirages reproductibles, vrais enregistrements fournis, aucun modèle chargé."""
 
 import collections
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -145,8 +146,8 @@ def test_no_mains_hum_or_rumble():
 def draw(n, monkeypatch, double=None, triple=None, seed=2026, sr=24000, **options):
     """n rots à la suite, avec les enregistrements et la hauteur choisis pour chacun."""
     if double is not None:
-        monkeypatch.setattr(sounds, "BURP_DOUBLE", double)
-        monkeypatch.setattr(sounds, "BURP_TRIPLE", triple or 0.0)
+        monkeypatch.setitem(sounds.KINDS, "burp",
+                            replace(sounds.KINDS["burp"], double=double, triple=triple or 0.0))
     memory, rng, picked, factors = sounds.Memory(), np.random.default_rng(seed), [], []
     pick, variant = memory.pick, sounds._variant
     memory.pick = lambda *a, **k: picked.append(pick(*a, **k)) or picked[-1]
@@ -183,6 +184,33 @@ def test_statistics_over_1000_burps(monkeypatch):
         if len(s) == 1:
             assert s[0].path not in picked[max(0, position - 5):position]
         position += len(s)
+
+
+def test_series_do_not_bring_back_recent_burps(monkeypatch):
+    """Même avec les séries, limitées à quelques personnes, un rot ne revient pas tout de suite."""
+    _, series, _ = draw(1000, monkeypatch)
+    names = [x.path.name for s in series for x in s]
+    last, gaps = {}, []
+    for i, name in enumerate(names):
+        if name in last:
+            gaps.append(i - last[name])
+        last[name] = i
+    assert min(gaps) >= 5 and np.mean(np.array(gaps) < 22) < 0.02
+
+
+def test_series_prefers_people_with_fresh_burps():
+    def sample(person, i):
+        return sounds.Sample(sounds.Path(f"voix{person}-{i}_x.ogg"), np.ones(10, np.float32), 0.5, 8.0)
+
+    library = [sample(p, i) for p in ("01", "02") for i in (1, 2, 3)]
+    memory = sounds.Memory()
+    for s in library[:3]:
+        memory.pick(library, np.random.default_rng(0), among=[s])
+    found, size = memory.leaders(library, 2, 1.5)
+    assert {s.source for s in found} == {"voix02"} and size == 2
+    memory.pick(library, np.random.default_rng(0), among=[library[3]])
+    assert memory.leaders(library, 3, 1.5)[1] == 2  # un double tout frais plutôt qu'un triple réchauffé
+    assert memory.leaders(library, 2, 0.1) == ([], 1)
 
 
 def test_series_gap(monkeypatch):

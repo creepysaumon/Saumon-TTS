@@ -1,13 +1,13 @@
 """Bruitages insérés dans le message : « !tts salut (fart) ça va (burp) ».
 
-Les pets sont de vrais enregistrements : ceux fournis avec le logiciel
-(saumon_tts/assets/sounds/fart/, domaine public CC0, voir CREDITS.md) et ceux que le
-streamer dépose dans config/sounds/fart/. À chaque lecture, un enregistrement qui n'a pas
+Les pets et les rots sont de vrais enregistrements : ceux fournis avec le logiciel
+(saumon_tts/assets/sounds/<bruitage>/, domaine public CC0, voir CREDITS.md) et ceux que le
+streamer dépose dans config/sounds/<bruitage>/. À chaque lecture, un enregistrement qui n'a pas
 servi récemment est tiré au hasard et à peine retouché (hauteur et vitesse ensemble, volume,
 parfois la longueur), pour rester naturel. De temps en temps, deux ou trois s'enchaînent.
 
-Les rots suivent le même principe (assets/sounds/burp/ et config/sounds/burp/) ; les doubles et
-triples réunissent toujours des rots de la même personne.
+Tous les bruitages passent par le même code, play(). Ce qui les distingue (balises, fréquence et
+rythme des séries...) tient dans KINDS : une amélioration de play() profite à tous.
 
 Le placement dans la phrase (silences, volume par rapport à la voix) est dans mix.py.
 """
@@ -18,8 +18,10 @@ import logging
 import math
 import re
 import threading
-from collections import deque
+from collections import Counter, deque
+from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -32,14 +34,9 @@ log = logging.getLogger(__name__)
 MAX_SOUNDS_PER_MESSAGE = 5
 BUILTIN_SOUNDS_DIR = ASSETS_DIR / "sounds"
 USER_SOUNDS_DIR = _USER_SOUNDS_DIR
-for _name in ("fart", "burp"):
-    (USER_SOUNDS_DIR / _name).mkdir(parents=True, exist_ok=True)
-
-SOUND_ALIASES = {"fart": "fart", "pet": "fart", "prout": "fart", "proute": "fart",
-                 "burp": "burp", "belch": "burp", "rot": "burp", "roter": "burp"}
 
 
-# --------------------------------------------------------------------------- pet
+# --------------------------------------------------------------------------- pet de synthèse (secours)
 def _lowpass(x: np.ndarray, sr: int, cutoff: float, order: int = 2) -> np.ndarray:
     from scipy.signal import butter, sosfilt
 
@@ -138,7 +135,7 @@ class Sample:
     path: Path
     audio: np.ndarray
     seconds: float
-    brightness: float  # centre du spectre, en octaves : deux pets proches se ressemblent
+    brightness: float  # centre du spectre, en octaves : deux sons proches se ressemblent
 
     @property
     def source(self) -> str:
@@ -216,7 +213,7 @@ def trim(audio: np.ndarray, sr: int, db: float = 50.0, start: bool = True, end: 
 
 def loudness(audio: np.ndarray, sr: int) -> float:
     """Volume perçu en LUFS (pondération K de l'UIT-R BS.1770), sur des blocs de 0,1 s au lieu
-    de 0,4 s : beaucoup de pets sont plus courts que ça. Les blancs ne comptent pas."""
+    de 0,4 s : beaucoup de bruitages sont plus courts que ça. Les blancs ne comptent pas."""
     from scipy.signal import lfilter
 
     k = math.tan(math.pi * 1681.974450955533 / sr)
@@ -277,7 +274,7 @@ def _varispeed(audio: np.ndarray, factor: float, drift: float = 0.0) -> np.ndarr
 
 def _dip(audio: np.ndarray, sr: int, lo: float, hi: float) -> int | None:
     """Creux naturel entre deux fractions de la durée (None s'il n'y en a pas) : couper là
-    s'entend comme un pet plus court, pas comme une coupure."""
+    s'entend comme un son plus court, pas comme une coupure."""
     env = envelope(audio, sr, 0.01)
     a, b = int(env.size * lo), int(env.size * hi)
     if b - a < 3:
@@ -292,7 +289,6 @@ MAX_SAMPLE_SECONDS = 8  # un enregistrement plus long est coupé
 MAX_BURST_SECONDS = 6.0  # rafale complète
 MAX_PEAK = 0.9
 DEFAULT_LOUDNESS = -16.0  # LUFS : volume habituel des voix de l'appli
-DOUBLE_CHANCE, TRIPLE_CHANCE = 0.10, 0.01
 
 
 class Memory:
@@ -303,12 +299,40 @@ class Memory:
         self._last_source: str | None = None
         self._lock = threading.Lock()
 
-    def pick(self, samples: list[Sample], rng, like: Sample | None = None) -> Sample:
+    def _keep_out(self, samples: list[Sample], ease: int = 1) -> set[str]:
+        """Les 60 % joués le plus récemment, ou moins : ease divise ce nombre."""
+        count = len(samples) * 3 // 5 // ease
+        return set(list(self._recent)[-count:]) if count else set()
+
+    def leaders(self, samples: list[Sample], count: int, longest: float) -> tuple[list[Sample], int]:
+        """Pour une série de la même personne : enregistrements possibles, d'au plus longest
+        secondes, et longueur de la série. Plutôt un double tout frais qu'un triple qui
+        reprendrait un son joué récemment ; ([], 1) si personne n'a assez d'enregistrements."""
+        short = [s for s in samples if s.seconds <= longest]
+        for ease in (1, 2, 4, 8, len(samples) + 1):  # de moins en moins exigeant, puis plus du tout
+            with self._lock:
+                recent = self._keep_out(samples, ease)
+            usable = [s for s in short if str(s.path) not in recent]
+            people = Counter(s.source for s in usable)
+            for size in range(count, 1, -1):
+                found = [s for s in usable if people[s.source] >= size]
+                if found:
+                    return found, size
+        return [], 1
+
+    def pick(self, samples: list[Sample], rng, like: Sample | None = None,
+             among: list[Sample] | None = None) -> Sample:
         """Tire un enregistrement au hasard, sauf les 60 % joués le plus récemment.
-        like : de préférence la même prise ou un timbre proche (suite d'une rafale)."""
+        like : de préférence la même prise ou un timbre proche (suite d'une série).
+        among : seuls choix permis (tous par défaut) ; s'ils ont tous servi récemment, les
+        plus anciens."""
         with self._lock:
-            keep_out = set(list(self._recent)[-(len(samples) * 3 // 5):]) if len(samples) > 1 else set()
-            pool = [s for s in samples if str(s.path) not in keep_out]
+            keep_out = self._keep_out(samples)
+            allowed = samples if among is None else among
+            pool = [s for s in allowed if str(s.path) not in keep_out]
+            if not pool:
+                played = {path: i for i, path in enumerate(self._recent)}
+                pool = sorted(allowed, key=lambda s: played.get(str(s.path), -1))[:3]
             if like is not None:
                 others = [s for s in pool if s.path != like.path] or pool
                 short = [s for s in others if s.seconds <= 1.2] or others
@@ -341,96 +365,87 @@ def _variant(sample: Sample, sr: int, rng, factor: float) -> np.ndarray:
     return fade(out, sr, float(rng.uniform(0.002, 0.008)), float(rng.uniform(0.015, 0.04)))
 
 
-def recorded(
-    name: str, sr: int, rng: np.random.Generator | None, synth, *,
-    target: float = DEFAULT_LOUDNESS, extra: int = 2, memory: Memory | None = None, pitch: float = 0.06,
-) -> np.ndarray:
-    """Un enregistrement de ce bruitage tiré au hasard, à peine transformé.
-
-    synth(sr, rng) : son de secours s'il n'y a aucun enregistrement. target : volume voulu, en
-    LUFS. extra : sons supplémentaires permis à la suite (doubles, triples). pitch : écart de
-    hauteur et de vitesse permis.
-    """
-    rng = rng or np.random.default_rng()
-    memory = memory or _memories.setdefault(name, Memory())
-    samples = [s for s in (_load(p, sr) for p in sample_files(name)) if s is not None]
-    if not samples:
-        return to_loudness(synth(sr, rng), sr, target)
-    target += float(rng.uniform(-1.5, 1.5))
-    first = memory.pick(samples, rng)
-    factor = float(rng.uniform(1 - pitch, 1 + pitch))  # à peine plus grave ou aigu
-    parts = [to_loudness(_variant(first, sr, rng, factor), sr, target)]
-    draw = rng.random()
-    more = 2 if draw < TRIPLE_CHANCE else 1 if draw < TRIPLE_CHANCE + DOUBLE_CHANCE else 0
-    if len(samples) < 2 or first.seconds > 1.8:  # après un long, une suite casserait la chute
-        more = 0
-    gap = 0.0
-    for _ in range(min(more, extra)):
-        previous, gap = gap, 0.0
-        while not gap or abs(gap - previous) < 0.2 * previous:  # jamais un rythme régulier
-            gap = float(np.clip(rng.lognormal(math.log(0.17), 0.5), 0.07, 0.55))
-        target -= float(rng.uniform(0.5, 3.0))  # la suite est un peu moins forte
-        sample = memory.pick(samples, rng, like=first)
-        audio = _variant(sample, sr, rng, factor * float(rng.uniform(0.98, 1.02)))
-        if sum(p.size for p in parts) + audio.size > (MAX_BURST_SECONDS - gap) * sr:
-            break
-        parts += [np.zeros(int(gap * sr), np.float32), to_loudness(audio, sr, target)]
-    return np.concatenate(parts)
-
-
-def fart(sr: int = 24000, rng: np.random.Generator | None = None, **options) -> np.ndarray:
-    """Un vrai pet : jamais deux pareils, toujours naturel."""
-    return recorded("fart", sr, rng, synth_fart, **options)
-
-
-BURP_DOUBLE, BURP_TRIPLE = 0.10, 0.02
-BURP_GAP = (0.15, 0.6)  # secondes entre deux rots d'une série
-BURP_PITCH = 0.054  # avec la dérive de _varispeed (1,5 % de chaque côté) : ±7 % au plus
-BURP_SERIES_SECONDS = 1.5  # un rot plus long reste seul
-
-
 def _no_burp(sr: int, rng) -> np.ndarray:
     """Aucun rot de synthèse n'est convaincant : sans enregistrement, un court silence."""
     log.warning("Aucun enregistrement de rot utilisable.")
     return np.zeros(int(0.1 * sr), np.float32)
 
 
-def burp(
-    sr: int = 24000, rng: np.random.Generator | None = None, *,
+@dataclass(frozen=True)
+class Kind:
+    """Ce qui distingue un bruitage des autres."""
+
+    aliases: tuple[str, ...]  # balises reconnues dans le chat
+    fallback: Callable  # (sr, rng) : son de secours s'il n'y a aucun enregistrement
+    double: float  # fréquence des doubles
+    triple: float
+    gap: tuple[float, float, float]  # silence dans une série, en secondes : médiane, minimum, maximum
+    longest_first: float  # après un son plus long (secondes), une suite casserait la chute
+    pitch: float = 0.06  # écart de hauteur et de vitesse permis
+    pitch_limit: float = 0.082  # le même, pour la suite d'une série
+    same_person: bool = False  # une série réunit toujours des sons de la même personne
+
+
+KINDS = {
+    "fart": Kind(("fart", "pet", "prout", "proute"), synth_fart, double=0.10, triple=0.01,
+                 gap=(0.17, 0.07, 0.55), longest_first=1.8),
+    # pitch : avec la dérive de _varispeed (1,5 % de chaque côté), une voix bouge de ±7 % au plus.
+    "burp": Kind(("burp", "belch", "rot", "roter"), _no_burp, double=0.10, triple=0.02,
+                 gap=(0.30, 0.15, 0.60), longest_first=1.5, pitch=0.054, pitch_limit=0.054,
+                 same_person=True),
+}
+SOUND_ALIASES = {alias: name for name, kind in KINDS.items() for alias in kind.aliases}
+for _name in KINDS:
+    (USER_SOUNDS_DIR / _name).mkdir(parents=True, exist_ok=True)
+
+
+def play(
+    name: str, sr: int = 24000, rng: np.random.Generator | None = None, *,
     target: float = DEFAULT_LOUDNESS, extra: int = 2, memory: Memory | None = None,
 ) -> np.ndarray:
-    """Un vrai rot, ou parfois deux ou trois de la même personne."""
+    """Un enregistrement de ce bruitage tiré au hasard, à peine transformé, parfois suivi d'un
+    ou deux autres.
+
+    target : volume voulu, en LUFS. extra : sons supplémentaires permis à la suite.
+    """
+    kind = KINDS[name]
     rng = rng or np.random.default_rng()
-    memory = memory or _memories.setdefault("burp", Memory())
+    memory = memory or _memories.setdefault(name, Memory())
+    samples = [s for s in (_load(p, sr) for p in sample_files(name)) if s is not None]
+    if not samples:
+        return to_loudness(kind.fallback(sr, rng), sr, target)
     draw = rng.random()
-    count = min(1 + extra, 3 if draw < BURP_TRIPLE else 2 if draw < BURP_TRIPLE + BURP_DOUBLE else 1)
-    if count > 1:
-        people: dict[str, list[Sample]] = {}
-        for sample in (_load(p, sr) for p in sample_files("burp")):
-            if sample is not None and sample.seconds <= BURP_SERIES_SECONDS:
-                people.setdefault(sample.source, []).append(sample)
-        pool = [s for group in people.values() if len(group) >= count for s in group]
-        if pool:
-            return _burp_series(sr, rng, target, memory, pool, count)
-    return recorded("burp", sr, rng, _no_burp, target=target, extra=0, memory=memory, pitch=BURP_PITCH)
-
-
-def _burp_series(sr: int, rng, target: float, memory: Memory, pool: list[Sample], count: int) -> np.ndarray:
+    count = min(1 + extra, 3 if draw < kind.triple else 2 if draw < kind.triple + kind.double else 1)
+    among = None
+    if count > 1 and kind.same_person:
+        among, count = memory.leaders(samples, count, kind.longest_first)
     target += float(rng.uniform(-1.5, 1.5))
-    factor = float(rng.uniform(1 - BURP_PITCH, 1 + BURP_PITCH))
-    parts: list[np.ndarray] = []
-    for _ in range(count):
-        sample = memory.pick(pool, rng)
-        pool = [s for s in pool if s.source == sample.source and s.path != sample.path]
-        near = float(np.clip(factor * rng.uniform(0.98, 1.02), 1 - BURP_PITCH, 1 + BURP_PITCH))
-        if parts:
-            parts.append(np.zeros(int(rng.uniform(*BURP_GAP) * sr), np.float32))
-        parts.append(to_loudness(_variant(sample, sr, rng, near), sr, target))
+    first = memory.pick(samples, rng, among=among or None)
+    factor = float(rng.uniform(1 - kind.pitch, 1 + kind.pitch))  # à peine plus grave ou aigu
+    parts = [to_loudness(_variant(first, sr, rng, factor), sr, target)]
+    if len(samples) < 2 or first.seconds > kind.longest_first:
+        count = 1
+    median, shortest, longest = kind.gap
+    gap, sample = 0.0, first
+    for _ in range(count - 1):
+        previous, gap = gap, 0.0
+        while not gap or abs(gap - previous) < 0.2 * previous:  # jamais un rythme régulier
+            gap = float(np.clip(rng.lognormal(math.log(median), 0.5), shortest, longest))
         target -= float(rng.uniform(0.5, 3.0))  # la suite est un peu moins forte
+        if among is not None:
+            among = [s for s in among if s.source == first.source and s.path != sample.path]
+        sample = memory.pick(samples, rng, like=first, among=among)
+        near = float(np.clip(factor * rng.uniform(0.98, 1.02), 1 - kind.pitch_limit, 1 + kind.pitch_limit))
+        audio = _variant(sample, sr, rng, near)
+        if sum(p.size for p in parts) + audio.size > (MAX_BURST_SECONDS - gap) * sr:
+            break
+        parts += [np.zeros(int(gap * sr), np.float32), to_loudness(audio, sr, target)]
     return np.concatenate(parts)
 
 
-GENERATORS = {"fart": fart, "burp": burp}
+fart = partial(play, "fart")
+burp = partial(play, "burp")
+GENERATORS = {name: partial(play, name) for name in KINDS}
 
 
 def make_sound(name: str, sr: int = 24000, rng: np.random.Generator | None = None, **options) -> np.ndarray:
