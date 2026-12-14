@@ -21,9 +21,14 @@ config.json
 !saumon_tts/assets/emotions/**/*.ogg
 
 # Raccourcis générés par l'installeur
-Saumon-TTS.lnk
+/*.lnk
+/.installation/
+/.maj-en-cours/
 Saumon-TTS.app/
 Saumon-TTS.desktop
+
+# Paquets et installateur fabriqués
+/dist/
 
 # Divers
 .DS_Store
