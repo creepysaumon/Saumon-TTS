@@ -124,7 +124,6 @@
  "Recherche d'une mise à jour...": "Memeriksa pembaruan...",
  "Version installée : {version} (la plus récente)": "Versi terpasang: {version} (terbaru)",
  "Version {new} disponible": "Versi {new} tersedia",
- "Mettre à jour maintenant ?": "Perbarui sekarang?",
  "Mise à jour impossible": "Pembaruan gagal",
  "Audio et vidéo": "Audio dan video",
  "Vidéo": "Video",
@@ -354,5 +353,11 @@
  "Recommence : les étapes déjà faites seront plus rapides. Journal : {path}": "Coba lagi: langkah yang sudah selesai akan lebih cepat. Log: {path}",
  "Appuie sur Entrée pour fermer.": "Tekan Enter untuk menutup.",
  "L'installation a échoué : {error}": "Instalasi gagal: {error}",
- "Saumon-TTS est encore ouvert : ferme-le, puis recommence.": "Saumon-TTS masih terbuka: tutup dulu, lalu coba lagi."
+ "Saumon-TTS est encore ouvert : ferme-le, puis recommence.": "Saumon-TTS masih terbuka: tutup dulu, lalu coba lagi.",
+ "Nouvelle version disponible": "Versi baru tersedia",
+ "Nouveautés": "Yang baru",
+ "Voir la page de la version sur GitHub": "Lihat halaman versi di GitHub",
+ "Ignorer cette version": "Lewati versi ini",
+ "Plus tard": "Nanti",
+ "Mettre à jour maintenant": "Perbarui sekarang"
 }

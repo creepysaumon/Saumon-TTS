@@ -124,7 +124,6 @@
  "Recherche d'une mise à jour...": "جارٍ البحث عن تحديث...",
  "Version installée : {version} (la plus récente)": "الإصدار المثبّت: {version} (الأحدث)",
  "Version {new} disponible": "الإصدار {new} متوفر",
- "Mettre à jour maintenant ?": "التحديث الآن؟",
  "Mise à jour impossible": "تعذّر التحديث",
  "Audio et vidéo": "صوت وفيديو",
  "Vidéo": "فيديو",
@@ -354,5 +353,11 @@
  "Recommence : les étapes déjà faites seront plus rapides. Journal : {path}": "حاول مجددًا: ستكون الخطوات المنجزة أسرع. السجل: {path}",
  "Appuie sur Entrée pour fermer.": "اضغط Enter للإغلاق.",
  "L'installation a échoué : {error}": "فشل التثبيت: {error}",
- "Saumon-TTS est encore ouvert : ferme-le, puis recommence.": "لا يزال Saumon-TTS مفتوحًا: أغلقه ثم حاول مجددًا."
+ "Saumon-TTS est encore ouvert : ferme-le, puis recommence.": "لا يزال Saumon-TTS مفتوحًا: أغلقه ثم حاول مجددًا.",
+ "Nouvelle version disponible": "إصدار جديد متوفر",
+ "Nouveautés": "الجديد",
+ "Voir la page de la version sur GitHub": "عرض صفحة الإصدار على GitHub",
+ "Ignorer cette version": "تخطي هذا الإصدار",
+ "Plus tard": "لاحقًا",
+ "Mettre à jour maintenant": "التحديث الآن"
 }

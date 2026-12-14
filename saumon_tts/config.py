@@ -60,6 +60,7 @@ DEFAULT_CONFIG: dict = {
     },
     "updates": {
         "check_on_start": True,   # cherche une nouvelle version sur GitHub au démarrage
+        "skipped_version": "",    # version pour laquelle « Ignorer cette version » a été choisi
     },
 }
 

@@ -676,6 +676,7 @@ def test_update_found_then_installed(window_factory, qapp, dialogs, monkeypatch,
     monkeypatch.setattr(gui_mod.updater, "download_and_apply", fake_apply)
     restarted = []
     monkeypatch.setattr(gui_mod.MainWindow, "_run_after_exit", lambda self, what: restarted.append(what))
+    monkeypatch.setattr(gui_mod.MainWindow, "_ask_update", lambda self, i: gui_mod.update_dialog.LATER)
     w = window_factory()
     w.show()
     w.check_update_async(manual=False)
@@ -687,6 +688,92 @@ def test_update_found_then_installed(window_factory, qapp, dialogs, monkeypatch,
     assert applied == [info] and restarted == ["restart"]
     assert not w.update_btn.isVisible()
     assert any("Redémarrer" in d[2] for d in dialogs)
+
+
+def _startup_check(w, qapp):
+    w.check_update_async(manual=False)
+    assert pump(qapp, lambda: not w._update_busy)
+
+
+def test_popup_at_launch_when_new_version(window_factory, qapp, monkeypatch, no_git):
+    """Comme OBS : au lancement, une fenêtre annonce la nouvelle version."""
+    info = gui_mod.updater.ReleaseInfo("9.0.0", "v9.0.0", "p", "a.zip", "u", None, notes="- mieux")
+    monkeypatch.setattr(gui_mod.updater, "check_for_update", lambda: info)
+    asked, started = [], []
+    monkeypatch.setattr(gui_mod.MainWindow, "_ask_update", lambda self, i: asked.append(i) or gui_mod.update_dialog.UPDATE)
+    monkeypatch.setattr(gui_mod.MainWindow, "start_update", lambda self, i: started.append(i))
+    w = window_factory()
+    _startup_check(w, qapp)
+    assert asked == [info] and started == [info]
+
+
+def test_popup_later_asks_again_next_launch(window_factory, qapp, monkeypatch, no_git):
+    info = gui_mod.updater.ReleaseInfo("9.0.0", "v9.0.0", "p", "a.zip", "u", None)
+    monkeypatch.setattr(gui_mod.updater, "check_for_update", lambda: info)
+    asked = []
+    monkeypatch.setattr(gui_mod.MainWindow, "_ask_update", lambda self, i: asked.append(i) or gui_mod.update_dialog.LATER)
+    monkeypatch.setattr(gui_mod.MainWindow, "start_update", lambda self, i: pytest.fail("pas de mise à jour"))
+    w = window_factory()
+    _startup_check(w, qapp)
+    assert w.update_btn.isVisibleTo(w)  # le bouton discret reste là
+    _startup_check(window_factory(), qapp)
+    assert len(asked) == 2
+    assert json.loads(config_mod.CONFIG_PATH.read_text(encoding="utf-8"))["updates"]["skipped_version"] == ""
+
+
+def test_skipped_version_no_popup_until_next_one(window_factory, qapp, monkeypatch, no_git):
+    infos = [gui_mod.updater.ReleaseInfo("9.0.0", "v9.0.0", "p", "a.zip", "u", None)]
+    monkeypatch.setattr(gui_mod.updater, "check_for_update", lambda: infos[0])
+    asked = []
+    monkeypatch.setattr(gui_mod.MainWindow, "_ask_update", lambda self, i: asked.append(i.version) or gui_mod.update_dialog.SKIP)
+    w = window_factory()
+    _startup_check(w, qapp)
+    assert asked == ["9.0.0"]
+    saved = json.loads(config_mod.CONFIG_PATH.read_text(encoding="utf-8"))
+    assert saved["updates"]["skipped_version"] == "9.0.0"
+
+    w = window_factory(updates={"skipped_version": "9.0.0"})
+    _startup_check(w, qapp)
+    assert asked == ["9.0.0"]  # pas de fenêtre au lancement...
+    assert w.update_btn.isVisibleTo(w) and "9.0.0" in w.update_btn.text()  # ...mais le bouton discret reste
+    w.check_update_async(manual=True)  # une recherche demandée l'affiche quand même
+    assert pump(qapp, lambda: len(asked) == 2)
+
+    infos[0] = gui_mod.updater.ReleaseInfo("9.1.0", "v9.1.0", "p", "a.zip", "u", None)
+    _startup_check(window_factory(updates={"skipped_version": "9.0.0"}), qapp)
+    assert asked[-1] == "9.1.0"  # la version suivante est annoncée
+
+
+def test_popup_waits_for_other_question(window_factory, qapp, monkeypatch, no_git):
+    info = gui_mod.updater.ReleaseInfo("9.0.0", "v9.0.0", "p", "a.zip", "u", None)
+    asked = []
+    monkeypatch.setattr(gui_mod.MainWindow, "_ask_update", lambda self, i: asked.append(i) or gui_mod.update_dialog.LATER)
+    w = window_factory()
+    w._update_info = info
+    other = QDialog(w)
+    other.setModal(True)
+    other.show()
+    w._offer_update()
+    assert not asked
+    other.close()
+    assert pump(qapp, lambda: asked == [info])
+
+
+def test_update_dialog_shows_notes_and_choices(qapp):
+    from saumon_tts.update_dialog import LATER, SKIP, UPDATE, UpdateDialog, should_pop_up
+
+    info = gui_mod.updater.ReleaseInfo("9.0.0", "v9.0.0", "https://exemple/page", "a.zip", "u", None,
+                                       notes="## Nouveautés\n- **voix** plus belles")
+    d = UpdateDialog(info, current="0.4.1")
+    assert "voix plus belles" in d.notes.toPlainText() and "##" not in d.notes.toPlainText()
+    assert d.update_btn.isDefault() and d.choice == LATER
+    for btn, choice in ((d.skip_btn, SKIP), (d.later_btn, LATER), (d.update_btn, UPDATE)):
+        btn.click()
+        assert d.choice == choice
+    empty = UpdateDialog(gui_mod.updater.ReleaseInfo("9.0.0", "v9.0.0", "https://exemple/page", "a", "u", None))
+    assert "https://exemple/page" in empty.notes.toHtml()
+    assert should_pop_up("9.0.0", "") and should_pop_up("9.1.0", "9.0.0")
+    assert not should_pop_up("9.0.0", "9.0.0") and not should_pop_up("9.0.0", "v9.0.0")
 
 
 def test_update_needing_install(window_factory, qapp, dialogs, monkeypatch):

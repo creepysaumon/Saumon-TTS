@@ -124,7 +124,6 @@
  "Recherche d'une mise à jour...": "Checking for updates...",
  "Version installée : {version} (la plus récente)": "Installed version: {version} (latest)",
  "Version {new} disponible": "Version {new} available",
- "Mettre à jour maintenant ?": "Update now?",
  "Mise à jour impossible": "Update failed",
  "Audio et vidéo": "Audio and video",
  "Vidéo": "Video",
@@ -354,5 +353,11 @@
  "Recommence : les étapes déjà faites seront plus rapides. Journal : {path}": "Try again: the steps already done will be faster. Log: {path}",
  "Appuie sur Entrée pour fermer.": "Press Enter to close.",
  "L'installation a échoué : {error}": "The installation failed: {error}",
- "Saumon-TTS est encore ouvert : ferme-le, puis recommence.": "Saumon-TTS is still open: close it, then try again."
+ "Saumon-TTS est encore ouvert : ferme-le, puis recommence.": "Saumon-TTS is still open: close it, then try again.",
+ "Nouvelle version disponible": "New version available",
+ "Nouveautés": "What's new",
+ "Voir la page de la version sur GitHub": "See the release page on GitHub",
+ "Ignorer cette version": "Skip this version",
+ "Plus tard": "Later",
+ "Mettre à jour maintenant": "Update now"
 }

@@ -28,7 +28,7 @@ Ce document explique où se trouve chaque responsabilité, comment les fils de l
 | `player.py` | `SpeechQueue` : un fil de synthèse, un fil de lecture. |
 | `cleanup.py`, `separator.py` | Nettoyage des extraits (Hybrid Demucs). |
 | `config.py`, `paths.py`, `i18n.py`, `errors.py`, `download.py`, `audio_io.py` | Réglages, emplacements, traductions, messages d'erreur, téléchargements vérifiés, lecture des fichiers audio. |
-| `updater.py`, `windows_install.py`, `windows_recipe.py` | Mise à jour intégrée et installation Windows. |
+| `updater.py`, `update_dialog.py`, `windows_install.py`, `windows_recipe.py` | Mise à jour intégrée (recherche dans un fil au lancement, fenêtre « Nouvelle version disponible » : mettre à jour, plus tard, ignorer cette version) et installation Windows. |
 
 ## Dépendances entre modules
 

@@ -11,7 +11,7 @@ import threading
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QStandardPaths, Qt, QUrl, Signal
+from PySide6.QtCore import QObject, QStandardPaths, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QAction, QDesktopServices, QFont, QIcon
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox,
@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import __version__, download, i18n, pending, styles, updater, windows_install
+from . import update_dialog
 from . import chat_base, cleanup
 from . import config as config_mod
 from .audio_io import AUDIO_EXTENSIONS, VIDEO_EXTENSIONS
@@ -1623,26 +1624,28 @@ class MainWindow(QMainWindow):
         )
         self.update_btn.setText("⬆ " + tr("Version {new} disponible", new=info.version))
         self.update_btn.show()
-        if manual:
+        if manual or update_dialog.should_pop_up(info.version, self.config["updates"].get("skipped_version", "")):
             self._offer_update()
 
     def _offer_update(self):
+        """Fenêtre « Nouvelle version disponible » : mettre à jour, plus tard, ou ignorer cette version."""
         info = self._update_info
         if info is None or self._update_busy:
             return
-        box = QMessageBox(self)
-        box.setWindowTitle(tr("Mise à jour"))
-        box.setTextFormat(Qt.RichText)
-        box.setText(
-            tr("La version {new} est disponible (tu as la {version}).",
-               new=f"<b>{info.version}</b>", version=__version__) + "<br><br>"
-            + tr("Tes réglages, tes voix et le modèle sont conservés.") + "<br>"
-            + f"<a href='{info.page_url}'>{tr('Voir les nouveautés')}</a><br><br>"
-            + tr("Mettre à jour maintenant ?")
-        )
-        box.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
-        if box.exec() == QMessageBox.Yes:
+        modal = QApplication.activeModalWidget()
+        if modal is not None and modal is not self:  # une autre question est ouverte : on attend qu'elle soit fermée
+            QTimer.singleShot(1000, self._offer_update)
+            return
+        choice = self._ask_update(info)
+        if choice == update_dialog.UPDATE:
             self.start_update(info)
+        elif choice == update_dialog.SKIP:
+            log.info("Version %s ignorée au lancement", info.version)
+            self.config["updates"]["skipped_version"] = info.version
+            save_config(self.config)
+
+    def _ask_update(self, info) -> str:
+        return update_dialog.UpdateDialog(info, self).ask()
 
     def start_update(self, info):
         self._update_busy = True
