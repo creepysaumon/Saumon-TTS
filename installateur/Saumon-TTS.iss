@@ -126,16 +126,27 @@ begin
   Result := Copy(S, Length(Prefix) + 1, Length(S));
 end;
 
+{ Barre qui défile quand la durée est inconnue : pip décompresse plusieurs minutes sans rien dire }
+procedure ShowProgress(Percent: Integer);
+begin
+  if (Percent < 0) or (Percent >= 100) then
+    WizardForm.ProgressGauge.Style := npbstMarquee
+  else begin
+    WizardForm.ProgressGauge.Style := npbstNormal;
+    WizardForm.ProgressGauge.Position := Percent;
+  end;
+end;
+
 { Lignes écrites par windows_install.py --fenetre }
 procedure OnProgress(const S: String; const Error, FirstLine: Boolean);
 begin
   if Pos('@etape ', S) = 1 then begin
-    WizardForm.StatusLabel.Caption := Copy(S, 9, Length(S));
+    WizardForm.StatusLabel.Caption := Copy(S, 10, Length(S));  { après « @etape 1 » }
     WizardForm.FilenameLabel.Caption := '';
-    WizardForm.ProgressGauge.Position := 0;
+    ShowProgress(-1);
     Log(S);
   end else if Pos('@avance ', S) = 1 then
-    WizardForm.ProgressGauge.Position := StrToIntDef(After(S, '@avance '), 0)
+    ShowProgress(StrToIntDef(After(S, '@avance '), -1))
   else if Pos('@detail ', S) = 1 then
     WizardForm.FilenameLabel.Caption := Copy(After(S, '@detail '), 1, 90)
   else begin
@@ -170,6 +181,7 @@ begin
       '-X utf8 -m saumon_tts.windows_install --fenetre --langue ' + ActiveLanguage, ExpandConstant('{app}'),
       SW_HIDE, ewWaitUntilTerminated, Code, @OnProgress);
     WizardForm.CancelButton.Enabled := False;
+    ShowProgress(0);
     Failed := (not Started) or (Code <> 0);
     if not Failed then
       break;
