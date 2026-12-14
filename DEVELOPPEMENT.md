@@ -19,7 +19,8 @@ Un dossier cloné se met à jour avec `git pull` : la mise à jour intégrée le
 main.py              point d'entrée
 ARCHITECTURE.md      composants, fils, verrous, ajout d'un moteur, d'une plateforme, d'un bruitage
 installateur/        Saumon-TTS-Setup.exe (Inno Setup), contenu des paquets, essai complet
-scripts/             textes à traduire ; detect-gpu.ps1 ne sert qu'aux mises à jour depuis la 0.4.0
+scripts/             textes à traduire ; banc de mesure de la latence (mesure_latence.py) ;
+                     detect-gpu.ps1 ne sert qu'aux mises à jour depuis la 0.4.0
 install.sh           installation macOS / Linux
 lancer.sh            lancement macOS / Linux
 upgrade.sh           mise à jour (macOS / Linux) vers la dernière version (garde réglages, voix et modèle)
@@ -28,7 +29,8 @@ tests/               code des tests
 python/              Python portable embarqué (créé par l'installation)
 config/              personnalisation de l'utilisateur (jamais dans git) :
   config.json        réglages (créé au premier lancement, modifiable à la main)
-  voices/            voix (un dossier par voix : extraits wav, cache, styles/ = extraits d'émotion,
+  voices/            voix (un dossier par voix : extraits wav, analyses voix.pt, latents.pt et
+                     leger.npz, styles/ = extraits d'émotion,
                      originaux/ = extraits d'avant nettoyage)
   sounds/fart/       bruits de pet ajoutés (mp3, wav...), en plus de ceux fournis
   sounds/burp/       rots ajoutés, de la même façon
@@ -41,7 +43,7 @@ saumon_tts/          code source
 
 - **Classique** (`saumon_tts/classic.py`) : XTTS-v2. Le timbre et le ton sont calculés sur 60 s d'extraits au plus, puis gardés dans `latents.pt`, dans le dossier de la voix. Pour une émotion, il prend le ton de l'extrait d'émotion de la voix. S'il n'y en a pas, il ajoute l'écart entre un acteur ému et le même acteur neutre (`saumon_tts/assets/emotions/`). Une phrase est limitée à 5 s + 4 fois le débit normal, comme pour le moteur léger, et redemandée une fois si elle atteint cette limite ou si elle est muette. Sur 50 phrases enregistrées le 12/12/2026, la plus lente qui soit normale faisait 5,6 caractères par seconde ; la limite coupe sous 3,75 environ. Pour un texte de plus de 70 caractères, c'est la limite du modèle (25 s) qui joue.
 - **Expressif** (`saumon_tts/expressive.py`) : VoxCPM2. La référence est le passage de 60 s le plus parlé et le plus vivant des extraits, gardée dans `voix.pt`. L'émotion est une courte consigne écrite entre parenthèses devant le texte (« en colère, crie »). Les parenthèses tapées dans le chat sont donc retirées avant la synthèse.
-- **Léger** (`saumon_tts/light.py`) : Qwen3-TTS 0.6B Base, fichiers GGUF publiés par mradermacher (Q8_0). Il tourne dans `llama-server`, le programme officiel de llama.cpp (version figée, variante Vulkan ou Metal), téléchargé avec le modèle dans `data/models/qwen3tts/` ; toutes les empreintes SHA-256 sont vérifiées. Le serveur écoute sur 127.0.0.1 avec une clé tirée au hasard et s'arrête avec l'appli ; son journal est `data/moteur-leger.log`. La référence est le passage de 15 s le plus posé des extraits (et le tirage est plus sage que celui du serveur, voir `SAMPLING`, pour éviter les envolées dans les aigus), ou l'extrait de l'émotion demandée s'il existe. Le modèle rate parfois une phrase (muette, ou sans fin jusqu'au garde-fou de durée) : elle est redemandée une seule fois, et les silences autour de la voix sont retirés (`trim_silence`). En cas de panne sur la carte, il redémarre sur le processeur sans toucher aux autres moteurs.
+- **Léger** (`saumon_tts/light.py`) : Qwen3-TTS 0.6B Base, fichiers GGUF publiés par mradermacher (Q8_0). Il tourne dans `llama-server`, le programme officiel de llama.cpp (version figée, variante Vulkan ou Metal), téléchargé avec le modèle dans `data/models/qwen3tts/` ; toutes les empreintes SHA-256 sont vérifiées. Le serveur écoute sur 127.0.0.1 avec une clé tirée au hasard et s'arrête avec l'appli ; son journal est `data/moteur-leger.log`. La référence est le passage de 15 s le plus posé des extraits (gardé dans `leger.npz`, dans le dossier de la voix, avec la signature des extraits : le choisir prend plusieurs secondes) (et le tirage est plus sage que celui du serveur, voir `SAMPLING`, pour éviter les envolées dans les aigus), ou l'extrait de l'émotion demandée s'il existe. Le modèle rate parfois une phrase (muette, ou sans fin jusqu'au garde-fou de durée) : elle est redemandée une seule fois, et les silences autour de la voix sont retirés (`trim_silence`). En cas de panne sur la carte, il redémarre sur le processeur sans toucher aux autres moteurs.
 - `saumon_tts/engine.py` : `resolve_engine()` choisit le moteur de chaque voix (licence du classique refusée ou moteur inconnu : expressif). `TTSEngine` coordonne : verrou, place sur la carte, repli sur le processeur si le GPU échoue, retour sur la carte. Chaque moteur a son `Backend` (chargement, analyse des voix, synthèse, caches en mémoire) déclaré dans `BACKENDS`. Toute l'application sort du son à 48 kHz.
 - `saumon_tts/sounds.py` tire les bruitages au sort : les 60 % joués le plus récemment sont exclus, la hauteur et la vitesse varient ensemble de ±6 % (comme une bande, sans étirement numérique), le volume est réglé en LUFS sans écrêter. `play()` sert pour tous les bruitages ; ce qui distingue les pets des rots (balises, fréquence, rythme et longueur des séries, son de secours) tient dans la table `KINDS`. Améliore `play()` plutôt qu'un bruitage en particulier. Deux fichiers `freesound_<n°>_1` et `freesound_<n°>_2` viennent de la même prise : ils peuvent s'enchaîner dans une rafale.
 - `saumon_tts/mix.py` assemble la voix et les bruitages : silences autour, volume du bruitage calé sur la phrase voisine. La vitesse réglée et les émotions ne touchent que la voix ; les effets demandés ((echo), (demon)...) touchent aussi le bruitage.
@@ -110,6 +112,25 @@ Une erreur au lancement passe par `startup.py` : une fenêtre (celle de Windows,
 ## File de lecture
 
 `player.py` a deux fils, synthèse et lecture, qui doivent vivre autant que l'appli : tout ce qui peut échouer pour un message reste dans `_prepare` et `_play`, dont les erreurs sont annoncées sans arrêter la boucle. `!ttsskip` marque le plus ancien message pas encore fini. S'il est en synthèse, le moteur l'abandonne entre deux phrases (`Cancelled`) : une phrase commencée va jusqu'au bout. À la fermeture, `shutdown()` abandonne tout sans annonce.
+
+Un message de plusieurs morceaux (plus de 220 à 250 caractères, ou plusieurs voix ou émotions) peut commencer à jouer avant la fin de sa synthèse : voir « Lecture progressive » dans ARCHITECTURE.md. Il passe alors par un flux audio à fonction de rappel (`_Feed`) au lieu de `sounddevice.play`. Le faux `sounddevice` des tests (`tests/conftest.py`) imite les deux ; sa « carte » va `speed` fois plus vite que le temps réel.
+
+## Mesurer la latence
+
+`scripts/mesure_latence.py` mesure le délai entre une commande `!tts` et le premier son. Rien ne tourne dans l'application : il se lance à la main. Il passe par le même chemin que le chat (`CommandProcessor.process`, puis `SpeechQueue.add`), avec une copie d'une voix dans un dossier temporaire (`SAUMON_TTS_HOME`, réglages par défaut, modèles pris par un lien). `--code` choisit le code mesuré : la même commande compare deux versions.
+
+```
+python\python.exe scripts\mesure_latence.py --sortie
+git archive 40a0cb0 | tar -x -C data\latence\orig
+python\python.exe scripts\mesure_latence.py --code data\latence\orig --appli . --moteur leger --voix macron --courts 50 --json data\latence\leger-orig.json
+python\python.exe scripts\mesure_latence.py --code . --appli . --moteur leger --voix macron --courts 50 --json data\latence\leger-branche.json
+```
+
+- Le son n'est pas joué : une sortie muette note l'instant où le premier échantillon non silencieux lui est remis. La latence de la vraie sortie s'y ajoute (`--sortie`, mesurée avec du silence : 182 ms sous MME sur le PC de test). Pas d'enregistrement en boucle de la vraie sortie.
+- Scénarios : premier message après le chargement, messages variés (moyen, deux phrases, long de 381 caractères avec la limite de Twitch, émotion, effet, bruitage, anglais), messages après une « relance » (analyses oubliées en mémoire, gardées sur disque), messages courts à chaud, rafales de trois messages.
+- Pour chaque message : premier son, fin, filtrage, attente en file et du verrou, référence, chaque inférence, nouvelles prises (léger et classique), conversion, vitesse, montage, blanc après le message précédent. Mémoire : RAM de Python et de `llama-server` (0,1 s), carte entière (`nvidia-smi`, 0,25 s) et, sous Windows, mémoire dédiée de chaque processus (compteur « GPU Process Memory », 1 s).
+- Les résultats ne contiennent ni texte de chat ni son. `--simule RTF` remplace le modèle par un faux, pour vérifier le banc : jamais une mesure du matériel.
+- Alterne les versions (ABBA) et garde les mêmes réglages, la même voix et les mêmes conditions (appli fermée, priorité normale).
 
 ## Traductions
 

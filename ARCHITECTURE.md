@@ -7,7 +7,7 @@ Ce document explique où se trouve chaque responsabilité, comment les fils de l
 - **Simple et explicite.** Des modules Python ordinaires, des classes là où un état doit vivre, des fonctions ailleurs. Pas de framework d'injection de dépendances : les objets sont créés dans `MainWindow.__init__` et passés en paramètre.
 - **Le métier ne dépend pas de Qt.** `gui.py` affiche, pose les questions et lance les fils de travail. Tout ce qui touche aux voix, aux moteurs, aux chats et à la file de lecture se teste sans fenêtre (`tests/test_voice_service.py` vérifie que ces modules se chargent sans PySide6).
 - **Lecture seule, anonyme, locale.** Aucun compte, aucun jeton, aucune télémétrie. Les chats sont lus comme un visiteur anonyme. Les modèles tournent sur le PC.
-- **Données séparées.** `config/` (réglages, voix, sons de l'utilisateur, jamais touché par une mise à jour), `data/` (modèles téléchargés, journaux), `saumon_tts/` (code). Les formats de `config.json`, `meta.json`, `voix.pt` et `latents.pt` restent lisibles d'une version à l'autre.
+- **Données séparées.** `config/` (réglages, voix, sons de l'utilisateur, jamais touché par une mise à jour), `data/` (modèles téléchargés, journaux), `saumon_tts/` (code). Les formats de `config.json`, `meta.json`, `voix.pt`, `latents.pt` et `leger.npz` restent lisibles d'une version à l'autre.
 - **Une abstraction doit résoudre un problème réel.** Les moteurs ont une interface commune parce que leur choix était dispersé dans huit endroits ; les bruitages partagent `sounds.play()` parce que pets et rots ne diffèrent que par des paramètres. Ailleurs, le code reste direct.
 
 ## Vue d'ensemble
@@ -25,7 +25,7 @@ Ce document explique où se trouve chaque responsabilité, comment les fils de l
 | `chat_base.py` | Socle commun des chats : `ChatMessage` et ses rôles, états de connexion, `Backoff`, `ChatClientBase`, `stop_all`. Ne dépend d'aucune plateforme. |
 | `twitch_chat.py`, `kick_chat.py`, `youtube_chat.py`, `tiktok_chat.py` | Une plateforme chacun : connexion et lecture des messages. |
 | `commands.py`, `banned.py`, `manual.py` | Commande `!tts` : permissions, délai, filtres, mots interdits, texte final ; manuel des commandes. |
-| `player.py` | `SpeechQueue` : un fil de synthèse, un fil de lecture. |
+| `player.py` | `SpeechQueue` : un fil de synthèse, un fil de lecture ; lecture progressive des messages de plusieurs morceaux (`can_start`). |
 | `cleanup.py`, `separator.py` | Nettoyage des extraits (Hybrid Demucs). |
 | `config.py`, `paths.py`, `i18n.py`, `errors.py`, `download.py`, `audio_io.py` | Réglages, emplacements, traductions, messages d'erreur, téléchargements vérifiés, lecture des fichiers audio. |
 | `updater.py`, `update_dialog.py`, `windows_install.py`, `windows_recipe.py` | Mise à jour intégrée (recherche dans un fil au lancement, fenêtre « Nouvelle version disponible » : mettre à jour, plus tard, ignorer cette version) et installation Windows. |
@@ -79,20 +79,27 @@ sequenceDiagram
     P->>P: commande, permission, délai, filtres, mots interdits
     P->>Q: add(TTSRequest) : refusé si la file est pleine
     Q->>S: file des demandes
-    S->>E: synthesize(texte, voix) : verrou du moteur
+    S->>E: stream(texte, voix) : verrou du moteur jusqu'au dernier morceau
     E->>E: balises -> segments ; Backend de chaque voix ; repli sur le processeur si la carte échoue
-    E-->>S: morceaux de voix (verrou rendu)
-    S->>S: mix.assemble : bruitages, effets, vitesse (sans verrou)
-    S->>L: file audio (2 messages d'avance au plus)
-    L->>L: sounddevice.play ; !ttsskip coupe dans les 50 ms
+    E-->>S: morceaux prêts à jouer (un seul si bruitage ou effet : mix.assemble)
+    S->>L: file audio (3 messages fabriqués d'avance au plus), dès que la suite arrivera à temps
+    L->>L: un seul morceau : sounddevice.play ; plusieurs : un flux rempli au fur et à mesure ; !ttsskip coupe dans les 50 ms
 ```
 
 `!ttsskip` marque le plus ancien message pas fini : en synthèse, il s'arrête entre deux morceaux (`Cancelled`) ; en lecture, il est coupé.
 
+### Lecture progressive
+
+`TTSEngine.stream()` rend un message morceau par morceau (`Piece` : le son, sa longueur de texte et celle des morceaux restants). Mis bout à bout, les morceaux donnent exactement le son de `synthesize()` : le découpage du texte (`split_text`, 220 à 250 caractères), les pauses et la vitesse ne changent pas. Un message avec un bruitage ou un effet sonore sort en un seul morceau : le volume d'un bruitage dépend de la phrase d'après, un effet porte sur tout son groupe.
+
+`SpeechQueue._prepare` garde les morceaux tant que `can_start()` n'est pas sûr que la suite arrivera avant d'être entendue (durée et temps de calcul estimés d'après les morceaux déjà faits, 30 % de marge). Ensuite le message passe dans la file de lecture et ses morceaux suivent dans `job.parts`. Un message d'un seul morceau (le cas courant : la limite par défaut est de 200 caractères) ou trop lent à fabriquer est joué d'un seul tenant, comme avant. Le message n'est jamais gardé deux fois : soit `job.audio`, soit les morceaux. Il est rendu dès la fin de sa lecture.
+
+Une panne de la carte au milieu d'un message fait passer sur le processeur sans refaire les morceaux déjà rendus.
+
 ## Cycle de vie d'une voix
 
 1. **Création** (`VoiceService.create`) : les fichiers sont convertis en `sample_NN.wav` dans `config/voices/<dossier>/`, puis nettoyés si demandé (un nettoyage à la fois). La mémoire du séparateur est rendue, puis le moteur de la voix est chargé et l'analyse. Si la voix ne peut pas être enregistrée, rien ne reste sur le disque. Si seul son moteur échoue, elle reste disponible (`Outcome.not_ready`) et sera analysée à sa première phrase.
-2. **Analyse** : chaque Backend garde son analyse sur disque (`voix.pt` pour l'expressif, `latents.pt` pour le classique, dans le dossier de la voix) et en mémoire (`MemoryCache`). Une analyse en mémoire est liée à la signature des extraits (`files_signature` : date de création de la voix, date et taille de chaque fichier) : un extrait remplacé, ou une voix supprimée puis recréée sous le même nom, ne peuvent jamais réutiliser une ancienne analyse.
+2. **Analyse** : chaque Backend garde son analyse sur disque (`voix.pt` pour l'expressif, `latents.pt` pour le classique, `leger.npz` pour l'extrait imité par le léger, dans le dossier de la voix ou de l'émotion) et en mémoire (`MemoryCache`). Une analyse en mémoire est liée à la signature des extraits (`files_signature` : date de création de la voix, date et taille de chaque fichier) : un extrait remplacé, ou une voix supprimée puis recréée sous le même nom, ne peuvent jamais réutiliser une ancienne analyse.
 3. **Nettoyage / retour aux originaux** (`VoiceService.clean`, `restore`) : le séparateur travaille dans `<dossier>.tmp` sans verrou ; le verrou du moteur n'est pris que pour remplacer les fichiers. Un extrait modifié pendant le nettoyage est gardé tel quel ; une voix supprimée pendant le nettoyage n'est pas recréée.
 4. **Changement de moteur** (`VoiceService.set_engine`) : seul `meta.json` change ; la voix est préparée pour son nouveau moteur. Une voix réglée sur le classique sans licence acceptée est lue par l'expressif (`resolve_engine`).
 5. **Suppression** (`VoiceService.delete`) : le dossier, ses dossiers temporaires, un doublon de même nom et une ancienne copie dans `data/voices/` sont effacés, les analyses oubliées. La suppression n'attend pas la fin d'une phrase en cours.
@@ -121,8 +128,8 @@ stateDiagram-v2
 | Fil | Rôle |
 |---|---|
 | Interface (Qt) | Affichage et décisions de l'utilisateur. Ne fait aucun travail long, ne prend aucun verrou du moteur. |
-| `tts-synth` | Synthèse des messages, un à la fois. |
-| `tts-play` | Lecture audio. |
+| `tts-synth` | Synthèse des messages, un à la fois. Prend une place parmi `AHEAD` (3) avant chaque message : il n'attend jamais la lecture en tenant le verrou du moteur. |
+| `tts-play` | Lecture audio. Rend une place à chaque message dont la lecture commence. |
 | `<plateforme>-chat` | Un par chat connecté : connexion, reconnexion, messages. |
 | `voice-clean`, `voice-restore`, fils sans nom de `gui.py` | Création, préparation, changement de moteur, nettoyage, chargement des moteurs, mise à jour. |
 | `llama-server` | Programme à part (moteur léger), arrêté avec l'appli. |
@@ -132,10 +139,10 @@ stateDiagram-v2
 Toujours dans cet ordre, jamais l'inverse :
 
 1. `VoiceService._clean_lock` : un nettoyage (ou retour aux originaux) à la fois.
-2. `TTSEngine.lock` (réentrant) : tenu pendant le chargement d'un moteur, l'analyse d'une voix et la synthèse brute d'un message ; pris par `VoiceLibrary.clean/restore` le temps de remplacer des fichiers. Jamais tenu pendant la séparation ni pendant `mix.assemble`.
+2. `TTSEngine.lock` (réentrant) : tenu pendant le chargement d'un moteur, l'analyse d'une voix et la synthèse brute d'un message ; pendant `stream()`, jusqu'au dernier morceau (le générateur est lu ou fermé dans le fil qui l'a commencé, et ce fil ne fait que ranger les morceaux, sans jamais attendre). Pris par `VoiceLibrary.clean/restore` le temps de remplacer des fichiers. Jamais tenu pendant la séparation ni pendant `mix.assemble`.
 3. `voices._CARD_LOCK` : lecture et écriture des `meta.json` (Windows refuse de remplacer un fichier ouvert).
 
-Verrous indépendants, jamais tenus en même temps qu'un autre : `MemoryCache._lock` (instants), `SpeechQueue._lock` (liste des messages), `SpeechQueue._sound_lock` (lecture en cours), `CommandProcessor._lock` (délais par viewer), `VoiceService._loading_lock`, `sounds._cache_lock`, `Cleaner._lock`.
+Verrous indépendants, jamais tenus en même temps qu'un autre : `MemoryCache._lock` (instants), `SpeechQueue._lock` (liste des messages), `SpeechQueue._sound_lock` (lecture en cours), `_Feed._lock` (son à jouer, lu par la fonction de rappel de la sortie audio), `CommandProcessor._lock` (délais par viewer), `VoiceService._loading_lock`, `sounds._cache_lock`, `Cleaner._lock`.
 
 ### Règles
 
@@ -187,3 +194,4 @@ Verrous indépendants, jamais tenus en même temps qu'un autre : `MemoryCache._l
 | `VoiceService` sans Qt | Testable sans fenêtre ; l'interface ne connaît ni verrous ni caches. | Un service par opération (trop de petites classes pour un seul cycle de vie). |
 | Rôles normalisés dans `ChatMessage`, déduits des tags sinon | Les permissions ne dépendent plus de badges Twitch ; une extension qui construit un message à l'ancienne garde exactement les mêmes droits. | Supprimer les badges (casserait les extensions et des tests existants). |
 | Pas de framework (injection de dépendances, bus d'événements, asyncio partout) | Des objets passés en paramètre suffisent ; les fils sont peu nombreux et leurs rôles stables. | — |
+| Lecture progressive seulement entre morceaux déjà existants, avec `can_start` | Gagne sur les messages longs ou à plusieurs voix sans toucher au son : découpage, pauses et prosodie identiques. Ne joue que si la suite arrivera à temps : jamais de blanc au milieu d'un message. | Découper la première phrase à part (change la prosodie) ; lecture dans la phrase (le léger rend son son par fenêtres de 5,8 s, l'expressif et le classique perdraient leurs protections : nouvelle prise d'une phrase muette ou sans fin, fin de syllabe) ; échauffer les modèles au chargement (calcul spéculatif sur la carte pendant le jeu). |

@@ -20,7 +20,7 @@ import sys
 import threading
 import time
 from pathlib import Path
-from typing import Protocol
+from typing import NamedTuple, Protocol
 
 import numpy as np
 
@@ -436,12 +436,14 @@ class ClassicBackend(TorchBackend):
         log.info("Voix « %s » : moteur classique.", voice.name)
         return self.latent(_voice_key(voice), voice.sample_paths, voice.latents_path, voice.created)
 
-    def emotion(self, voice: Voice, keys, gpt, pitch_hint: float):
+    def emotion(self, voice: Voice, keys, gpt):
         """Latent de ton pour la première émotion demandée.
 
         Extrait fourni pour la voix : son latent remplace celui de la voix. Sinon, on ajoute
         au latent de la voix l'écart entre un acteur qui joue l'émotion et le même acteur
-        neutre : le ton change, le timbre reste celui de la voix."""
+        neutre : le ton change, le timbre reste celui de la voix. La hauteur de la voix (choix
+        de l'acteur, homme ou femme) n'est analysée que dans ce dernier cas : plus d'une seconde
+        au premier message d'une voix, pour rien sur une phrase neutre."""
         for style in styles_mod.get_styles(keys):
             if not style.emotion:
                 continue
@@ -449,7 +451,7 @@ class ClassicBackend(TorchBackend):
             if own:
                 return self.latent(_voice_key(voice, style.key), own,
                                    voice.style_dir(style.key) / "latents.pt", voice.created)[0]
-            gender = "m" if 0 < pitch_hint < 165 else "f"
+            gender = "m" if 0 < self.pitch(voice) < 165 else "f"
             prompt = style.prompt or style.key
             asset = bundled_emotion_file(prompt, gender)
             neutral = bundled_emotion_file(prompt, asset.stem[-1], "neutral") if asset else None
@@ -479,7 +481,7 @@ class ClassicBackend(TorchBackend):
 
     def speak(self, voice: Voice, chunks, lang, keys, temperature):
         gpt, spk = self.voice_latents(voice)  # en cache après la première fois
-        gpt = self.emotion(voice, keys, gpt, self.pitch(voice))
+        gpt = self.emotion(voice, keys, gpt)
         temp = styles_mod.classic_temperature(temperature)
         for chunk in chunks:
             yield upsample(np.asarray(self.model.speak(chunk, lang, gpt, spk, temperature=temp), dtype=np.float32))
@@ -545,13 +547,20 @@ class LightBackend:
         pass  # jamais appelé : follows_card est faux
 
     def ref(self, voice: Voice, keys=()) -> bytes:
-        """Extrait que le modèle imite : celui de l'émotion demandée si la voix en a un, sinon la voix."""
+        """Extrait que le modèle imite : celui de l'émotion demandée si la voix en a un, sinon la voix.
+
+        Le choisir prend plusieurs secondes (analyse de chaque passage de 15 s) : il est gardé
+        dans le dossier de la voix (REF_FILE), avec la signature des extraits d'où il vient."""
         found = _own_emotion(voice, keys)
         key, paths = (_voice_key(voice, found[0]), found[1]) if found else (_voice_key(voice), voice.sample_paths)
+        folder = voice.style_dir(found[0]) if found else voice.folder
         signature = files_signature(paths, voice.created)
         ref = self.refs.get(key, signature)
         if ref is None:
-            ref = light.reference(_load_samples(paths), calm=found is None)
+            ref = _read_ref(folder / REF_FILE, signature)
+            if ref is None:
+                ref = light.reference(_load_samples(paths), calm=found is None)
+                _write_ref(folder / REF_FILE, ref, signature)
             self.refs.put(key, ref, signature)
         return ref
 
@@ -577,6 +586,42 @@ class LightBackend:
 
     def forget(self, folder: str) -> None:
         self.refs.forget(folder)
+
+
+REF_FILE = "leger.npz"  # extrait imité par le moteur léger (pas « .wav » : ce n'est pas un extrait de la voix)
+REF_VERSION = 1
+
+
+def _read_ref(path: Path, signature: tuple) -> bytes | None:
+    """Extrait imité gardé sur disque, s'il vient bien de ces extraits-là."""
+    import json
+
+    try:
+        with np.load(path, allow_pickle=False) as data:
+            if int(data["version"]) != REF_VERSION or str(data["signature"]) != json.dumps(signature):
+                return None
+            return data["wav"].tobytes()
+    except FileNotFoundError:
+        return None
+    except Exception as exc:  # fichier abîmé : recalculé
+        log.warning("Extrait imité ignoré (%s)", exc)
+        return None
+
+
+def _write_ref(path: Path, ref: bytes, signature: tuple) -> None:
+    import json
+
+    from .paths import retry
+
+    tmp = path.with_name(path.name + ".tmp")
+    try:
+        with open(tmp, "wb") as out:
+            np.savez(out, version=REF_VERSION, signature=json.dumps(signature),
+                     wav=np.frombuffer(ref, dtype=np.uint8))
+        retry(lambda: tmp.replace(path))  # tout ou rien
+    except OSError as exc:  # dossier en lecture seule, disque plein : il sera recalculé
+        log.warning("Extrait imité non gardé (%s)", exc)
+        tmp.unlink(missing_ok=True)
 
 
 # Moteurs connus, dans l'ordre où ils laissent leur place sur la carte graphique (le léger en
@@ -769,21 +814,32 @@ class TTSEngine:
         self._card_retry.failed(for_good=problem == "absente")
         return True
 
+    def _own_errors(self) -> tuple:
+        return tuple(e for b in self.backends.values() for e in b.own_errors)
+
+    def _worked(self) -> None:
+        self._odd_errors = 0
+        if self.device != "cpu":
+            self._card_retry.worked()
+
+    def _goes_to_cpu(self, exc: Exception) -> bool:
+        """Vrai si cette erreur fait passer les moteurs PyTorch sur le processeur."""
+        if isinstance(exc, (Cancelled, *self._own_errors())):
+            return False  # le léger a déjà essayé le processeur ; les autres moteurs restent sur la carte
+        if self.device == "cpu" or not self._is_card_failure(exc):
+            return False
+        log.warning("Échec sur %s (%s: %s) : passage sur le processeur.",
+                    self.device_label, type(exc).__name__, exc)
+        return True
+
     def _with_cpu_fallback(self, fn):
-        own_errors = tuple(e for b in self.backends.values() for e in b.own_errors)
         try:
             result = fn()
-            self._odd_errors = 0
-            if self.device != "cpu":
-                self._card_retry.worked()
+            self._worked()
             return result
-        except (Cancelled, *own_errors):
-            raise  # le léger a déjà essayé le processeur ; les autres moteurs restent sur la carte
         except Exception as exc:
-            if self.device == "cpu" or not self._is_card_failure(exc):
+            if not self._goes_to_cpu(exc):
                 raise
-            log.warning("Échec sur %s (%s: %s) : passage sur le processeur.",
-                        self.device_label, type(exc).__name__, exc)
         # Hors du « except » : l'erreur ne retient plus ce qui occupait la carte.
         self._fall_back_to_cpu()
         return fn()
@@ -827,17 +883,60 @@ class TTSEngine:
                 lambda: self._synthesize(segs, voice, temperature, get_voice, cancelled)
             )
         # Vitesse et effets sonores hors du verrou : la synthèse suivante peut commencer.
-        out = mix.assemble(pieces, speed, SAMPLE_RATE, time_stretch)
+        return self._finish(mix.assemble(pieces, speed, SAMPLE_RATE, time_stretch))
+
+    @staticmethod
+    def _finish(out: list[np.ndarray]) -> np.ndarray:
         if not out:
             return np.zeros(int(SAMPLE_RATE * PAUSE_SECONDS), dtype=np.float32)
         out.append(np.zeros(int(SAMPLE_RATE * END_SECONDS), dtype=np.float32))
         return np.concatenate(out).astype(np.float32)
 
-    def _synthesize(
-        self, segs, voice: Voice, temperature: float, get_voice=None, cancelled=None
-    ) -> list[tuple[list, tuple[str, ...]]]:
-        """Synthèse brute. Les morceaux consécutifs de mêmes variations sont regroupés, pour
-        que les effets (écho...) s'appliquent d'un seul tenant."""
+    def stream(
+        self, text: str, voice: Voice, speed: float = 1.0, temperature: float = 0.8,
+        styles: list[str] | None = None, get_voice=None, cancelled=None,
+    ):
+        """Comme synthesize(), mais rend le son morceau par morceau (Piece), dès que chaque morceau
+        de phrase est prêt : la lecture peut commencer avant la fin de la synthèse.
+
+        Mis bout à bout, les morceaux donnent exactement le son de synthesize() : même découpage
+        du texte, mêmes pauses, même vitesse. Un message avec un bruitage ou un effet sonore ((echo)...) se monte d'un seul tenant (le
+        volume d'un bruitage dépend de la phrase d'après, un effet porte sur tout son groupe) : il
+        sort en un seul morceau.
+
+        Le verrou du moteur est tenu jusqu'au dernier morceau, comme pendant synthesize() : le
+        générateur doit être lu jusqu'au bout, ou fermé, dans le fil qui l'a commencé."""
+        segs = styles_mod.segments(text, styles or [])
+        if not progressive(segs):
+            yield Piece(self.synthesize(text, voice, speed, temperature, styles, get_voice, cancelled), 0, ())
+            return
+        emitted, produced = 0, False
+        with self._lock:
+            self._back_to_card(voice)
+            while True:
+                pieces = self._pieces(segs, voice, speed, temperature, get_voice, cancelled, skip=emitted)
+                try:
+                    for piece in pieces:
+                        emitted += 1
+                        produced = True
+                        yield piece
+                    self._worked()
+                    break
+                except Exception as exc:
+                    if not self._goes_to_cpu(exc):
+                        raise
+                finally:
+                    pieces.close()
+                # Hors du « except » : l'erreur ne retient plus ce qui occupait la carte.
+                # Les morceaux déjà rendus ne sont pas refaits.
+                self._fall_back_to_cpu()
+        if produced:
+            yield Piece(np.zeros(int(SAMPLE_RATE * END_SECONDS), dtype=np.float32), 0, ())
+        else:
+            yield Piece(np.zeros(int(SAMPLE_RATE * PAUSE_SECONDS), dtype=np.float32), 0, ())
+
+    def _plan(self, segs, voice: Voice, get_voice):
+        """Texte de chaque morceau demandé aux modèles : [(segment, voix, texte, [morceaux])]."""
         voices: dict[str | None, Voice] = {None: voice}
 
         def voice_for(name):
@@ -848,15 +947,58 @@ class TTSEngine:
                 voices[name] = found or voice
             return voices[name]
 
-        def sentences(text, limit):
-            for chunk in split_text(text, limit):
+        plan = []
+        for seg in segs:
+            if seg.kind == "sound" or not re.search(r"\w", seg.value):  # ponctuation seule entre deux balises
+                plan.append((seg, None, []))
+                continue
+            v = voice_for(seg.voice)
+            text = styles_mod.apply_text(seg.value, seg.styles)
+            plan.append((seg, v, split_text(text, self._backend(v).max_chars)))
+        return plan
+
+    def _speech(self, seg, v: Voice, chunks: list[str], temperature: float, cancelled):
+        """Sons d'un segment de parole, un par morceau de texte."""
+        def sentences():
+            for chunk in chunks:
                 if cancelled and cancelled():
                     raise Cancelled
                 yield chunk
 
+        backend = self._backend(v)
+        self._last_used[backend.code] = time.monotonic()
+        return backend.speak(v, sentences(), seg.lang or v.language, seg.styles, temperature)
+
+    def _pieces(self, segs, voice: Voice, speed: float, temperature: float, get_voice, cancelled,
+                skip: int = 0):
+        """Morceaux d'un message sans bruitage ni effet, prêts à jouer. Même calcul que
+        mix.assemble pour la voix (vitesse) et les pauses ; les `skip` premiers sont sautés."""
+        plan = self._plan(segs, voice, get_voice)
+        left = [len(c) for _, _, chunks in plan for c in chunks]
+        silence = np.zeros(int(SAMPLE_RATE * PAUSE_SECONDS), dtype=np.float32)
+        index = 0
+        for seg, v, chunks in plan:
+            if not chunks:
+                continue
+            todo = chunks[max(0, skip - index):]
+            index += len(chunks) - len(todo)
+            if not todo:
+                continue
+            rate = styles_mod.effective_speed(speed, seg.styles)
+            for wav in self._speech(seg, v, todo, temperature, cancelled):
+                audio = time_stretch(wav, rate) if mix.is_voice(wav) else wav[: int(wav.size / rate)]
+                pause = silence[: int(silence.size / rate)]
+                index += 1
+                yield Piece(np.concatenate([audio, pause]).astype(np.float32), left[index - 1], tuple(left[index:]))
+
+    def _synthesize(
+        self, segs, voice: Voice, temperature: float, get_voice=None, cancelled=None
+    ) -> list[tuple[list, tuple[str, ...]]]:
+        """Synthèse brute. Les morceaux consécutifs de mêmes variations sont regroupés, pour
+        que les effets (écho...) s'appliquent d'un seul tenant."""
         silence = np.zeros(int(SAMPLE_RATE * PAUSE_SECONDS), dtype=np.float32)
         groups: list[tuple[list[np.ndarray], tuple[str, ...]]] = []
-        for seg in segs:
+        for seg, v, chunks in self._plan(segs, voice, get_voice):
             # Une émotion ne s'applique qu'à la parole ; les effets (écho...) aussi au bruitage.
             keys_for = seg.styles
             if seg.kind == "sound":
@@ -867,13 +1009,27 @@ class TTSEngine:
             if seg.kind == "sound":
                 parts.append(mix.Sound(seg.value))  # tiré et placé par mix.assemble
                 continue
-            if not re.search(r"\w", seg.value):  # ponctuation seule entre deux balises
+            if not chunks:  # ponctuation seule entre deux balises
                 continue
-            v = voice_for(seg.voice)
-            text = styles_mod.apply_text(seg.value, keys)
-            lang = seg.lang or v.language
-            backend = self._backend(v)
-            self._last_used[backend.code] = time.monotonic()
-            for wav in backend.speak(v, sentences(text, backend.max_chars), lang, keys, temperature):
+            for wav in self._speech(seg, v, chunks, temperature, cancelled):
                 parts.extend([wav, silence])
         return [(p, k) for p, k in groups if p]
+
+
+class Piece(NamedTuple):
+    """Morceau d'un message, prêt à jouer (48 kHz) : `chars` caractères de texte, et la longueur
+    de chacun des morceaux qui restent à fabriquer (`left`), pour estimer leur durée."""
+
+    audio: np.ndarray
+    chars: int
+    left: tuple[int, ...]
+
+
+def progressive(segs) -> bool:
+    """Le message peut se jouer morceau par morceau : pas de bruitage, pas d'effet sonore."""
+    for seg in segs:
+        if seg.kind == "sound":
+            return False
+        if any(not s.emotion and s.effect is not None for s in styles_mod.get_styles(seg.styles)):
+            return False
+    return True

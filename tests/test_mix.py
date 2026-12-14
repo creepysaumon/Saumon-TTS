@@ -105,3 +105,35 @@ def test_no_jump_at_transitions():
         audio = build(([voice(), PAUSE, FART, voice(), PAUSE], ()), seed=seed)
         edges = np.flatnonzero(np.diff((audio != 0).astype(int)))
         assert np.abs(np.diff(audio))[edges].max() < 0.02
+
+
+def _old_levels(parts, sr):
+    """_levels d'avant la 0.4.2 : toutes les phrases mesurées."""
+    voice = [sounds.loudness(p, sr) if mix.is_voice(p) else None for p in parts]
+    levels = []
+    for i, part in enumerate(parts):
+        if isinstance(part, mix.Sound):
+            near = [v for v in voice[:i][::-1] + voice[i + 1:] if v is not None]
+            levels.append(float(np.clip(near[0], *mix.SPEECH_RANGE)) if near else sounds.DEFAULT_LOUDNESS)
+    return levels
+
+
+def test_loudness_only_measured_next_to_a_sound(monkeypatch):
+    rng = np.random.default_rng(3)
+    say = lambda gain: (gain * rng.standard_normal(SR // 2)).astype(np.float32)  # noqa: E731
+    silence = np.zeros(SR // 10, dtype=np.float32)
+    cases = [
+        [say(0.1), silence, say(0.3), silence],
+        [mix.Sound("fart"), say(0.05), silence, say(0.4)],
+        [say(0.2), silence, say(0.01), mix.Sound("burp"), say(0.5), mix.Sound("fart"), mix.Sound("fart")],
+        [mix.Sound("fart")],
+    ]
+    for parts in cases:
+        assert mix._levels(parts, SR) == _old_levels(parts, SR)
+    calls = []
+    real = sounds.loudness
+    monkeypatch.setattr(sounds, "loudness", lambda a, sr: calls.append(1) or real(a, sr))
+    mix.assemble([(cases[0], ())], 1.0, SR, lambda a, s: a)
+    assert calls == []  # sans bruitage, rien à mesurer
+    mix._levels(cases[2], SR)
+    assert len(calls) == 2  # les deux phrases voisines d'un bruitage, une fois chacune

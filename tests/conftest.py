@@ -37,6 +37,61 @@ class FakeStream:
         return not self.stopped and time.monotonic() < self._end
 
 
+class FakeOutputStream:
+    """Flux audio à fonction de rappel (lecture progressive) : la « carte » demande du son au
+    rythme de l'horloge, `speed` fois plus vite que le temps réel, et garde ce qu'elle reçoit
+    dans played[-1]["audio"]."""
+
+    def __init__(self, owner, samplerate=None, channels=1, dtype="float32", device=None, callback=None, **_):
+        if owner.refuse_streams:
+            owner.refuse_streams -= 1
+            raise OSError("sortie débranchée")
+        self.owner, self.callback = owner, callback
+        self.entry = {"audio": np.zeros(0, dtype=np.float32), "sr": samplerate, "device": device, "stream": True}
+        self.active = False
+        self.closed = self.aborted = False
+        self._thread = None
+
+    def _run(self):
+        last, owed = time.monotonic(), 0.0
+        while self.active:
+            time.sleep(0.002)
+            now = time.monotonic()
+            owed += (now - last) * (self.entry["sr"] or 48000) * self.owner.speed
+            last = now
+            frames = int(owed)
+            if self.owner.frozen or not frames:
+                continue
+            owed -= frames
+            out = np.zeros((frames, 1), dtype=np.float32)
+            self.callback(out, frames, None, None)
+            self.entry["audio"] = np.concatenate([self.entry["audio"], out[:, 0]])
+
+    def start(self):
+        if self.owner._stream.active or any(s.active for s in self.owner.streams):
+            self.owner.overlaps += 1
+        self.owner.played.append(self.entry)
+        self.owner.streams.append(self)
+        self.active = True
+        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._thread.start()
+        self.owner.played_event.set()
+
+    def stop(self):
+        self.active = False
+        if self._thread:
+            self._thread.join()
+
+    def abort(self):
+        self.aborted = True
+        self.owner.stops += 1
+        self.stop()
+
+    def close(self):
+        self.stop()
+        self.closed = True
+
+
 class FakeSoundDevice(types.ModuleType):
     """Remplace le module sounddevice : enregistre ce qui aurait été joué."""
 
@@ -52,6 +107,13 @@ class FakeSoundDevice(types.ModuleType):
         self.outputs = ["Haut-parleurs", "Câble virtuel"]  # vues par PortAudio
         self.plugged: list[str] | None = None  # vraiment branchées : vues après une relecture
         self.restarts = 0
+        self.streams: list[FakeOutputStream] = []  # flux de la lecture progressive
+        self.speed = 50.0  # lecture progressive : vitesse de la « carte » par rapport au temps réel
+        self.frozen = False  # la carte ne demande plus rien (sortie bloquée)
+        self.refuse_streams = 0  # ouvertures de flux qui échouent
+
+    def OutputStream(self, *args, **kwargs):
+        return FakeOutputStream(self, *args, **kwargs)
 
     def _terminate(self):
         self.restarts += 1
