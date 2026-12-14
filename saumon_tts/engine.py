@@ -148,8 +148,17 @@ def engines_for(voice_engines, classic_allowed: bool = True) -> list[str]:
 
 # ---------------------------------------------------------------------------- analyses en mémoire
 def files_signature(paths, created: float | None = None) -> tuple:
-    """Ce qui identifie des extraits : leurs noms de fichiers."""
-    return tuple(Path(p).name for p in paths)
+    """Ce qui identifie des extraits : l'incarnation de la voix (date de création), puis chaque
+    fichier avec sa date de modification et sa taille. Un extrait nettoyé, remplacé ou une voix
+    supprimée puis recréée sous le même nom ne donnent jamais la même signature."""
+    out = []
+    for p in paths:
+        try:
+            st = os.stat(p)
+            out.append((Path(p).name, st.st_mtime_ns, st.st_size))
+        except OSError:
+            out.append((Path(p).name, None, None))
+    return (created, tuple(out))
 
 
 class MemoryCache:

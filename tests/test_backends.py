@@ -145,7 +145,46 @@ def test_fourth_engine_forgets_voice(echo, echo_voice):
     assert len(echo.backends["echo"].cache) == 0
 
 
-# --------------------------------------------------------------------------- caches en mémoire
+# --------------------------------------------------------------------------- caches liés aux fichiers
+def test_recreated_voice_never_reuses_old_analysis(engine, fake_model, library, audio_factory):
+    """Voix supprimée puis recréée sous le même nom, sans que l'interface ait oublié l'ancienne :
+    même dossier, mêmes noms d'extraits, mais une autre incarnation."""
+    first = library.create("Bob", [str(audio_factory("a.mp3"))], "fr", consent=True, engine="expressif")
+    engine.prepare_voice(first)
+    library.delete("Bob")
+    second = library.create("Bob", [str(audio_factory("b.mp3", seconds=9))], "fr", consent=True,
+                            engine="expressif")
+    assert second.folder == first.folder and second.samples == first.samples
+    engine.prepare_voice(second)
+    assert len(fake_model.analyze_calls) == 2
+
+
+@pytest.mark.parametrize("make", ["voice", "light_voice", "classic_voice"])
+def test_changed_sample_is_analysed_again_without_forget(request, engine, fake_model, fake_classic, make,
+                                                         monkeypatch):
+    """Un extrait remplacé sur le disque (nettoyage, retour aux originaux) : la mémoire ne sert plus,
+    même si personne n'a appelé forget_voice()."""
+    import soundfile as sf
+
+    refs = []
+    real_reference = engine_mod.light.reference
+    monkeypatch.setattr(engine_mod.light, "reference", lambda s, calm=True: refs.append(1) or real_reference(s, calm))
+    analyses = {"voice": lambda: len(fake_model.analyze_calls), "light_voice": lambda: len(refs),
+                "classic_voice": lambda: len(fake_classic.latent_calls)}[make]
+    v = request.getfixturevalue(make)
+    engine.prepare_voice(v)
+    engine.prepare_voice(v)
+    assert analyses() == 1  # en mémoire
+    sample = v.folder / v.samples[0]
+    audio, sr = sf.read(sample)
+    sf.write(sample, audio * 0.5, sr)
+    st = os.stat(sample)
+    os.utime(sample, ns=(st.st_atime_ns, st.st_mtime_ns + 10**9))  # horloges de fichiers grossières
+    v.drop_caches()  # comme le nettoyage
+    engine.prepare_voice(v)
+    assert analyses() == 2
+
+
 def test_memory_cache_signature_and_forget():
     cache = MemoryCache()
     cache.put("voix/bob", 1, ("a",))
@@ -154,3 +193,7 @@ def test_memory_cache_signature_and_forget():
     assert cache.get("voix/bob", ("a",)) == 1 and cache.get("voix/bob", ("autre",)) is None
     cache.forget("voix/bob")
     assert cache.keys() == ["voix/bobby"]
+
+
+def test_signature_of_missing_file(tmp_path):
+    assert files_signature([tmp_path / "absent.wav"], 1.0) == (1.0, (("absent.wav", None, None),))
