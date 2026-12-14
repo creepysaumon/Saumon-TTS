@@ -1,10 +1,13 @@
-"""Socle commun des clients de chat Kick, YouTube et TikTok.
+"""Socle commun des chats, indépendant des plateformes.
 
-Chaque client tourne dans son propre thread, se reconnecte tout seul et
-transforme les messages de sa plateforme en ChatMessage (même format que
-Twitch). Les rôles sont traduits en "badges" façon Twitch (broadcaster,
-moderator, vip, subscriber) pour que les permissions et !ttsskip marchent
-partout de la même manière.
+- ChatMessage : un message, quelle que soit la plateforme, avec des rôles normalisés ;
+- états de connexion (pastilles de l'interface) et Backoff (attente avant de se reconnecter) ;
+- ChatClientBase : un fil par chat, qui se reconnecte tout seul. Twitch, Kick, YouTube et
+  TikTok n'en écrivent que la connexion (_connect_and_listen) et la lecture de leurs messages.
+
+Lecture seule et anonyme partout : aucun compte, aucun jeton, aucun message n'est jamais écrit
+dans le chat. Les rôles ne viennent que de ce que la plateforme affiche publiquement ; un client ne
+peut pas en ajouter (voir ChatMessage.roles).
 """
 
 from __future__ import annotations
@@ -13,11 +16,12 @@ import json
 import logging
 import ssl
 import threading
+import time
 import urllib.request
+from dataclasses import dataclass, field
 from typing import Callable
 
 from .i18n import tr
-from .twitch_chat import CONNECTED, CONNECTING, DISCONNECTED, WAITING, Backoff, ChatMessage  # noqa: F401
 
 log = logging.getLogger(__name__)
 
@@ -25,6 +29,100 @@ BROWSER_UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 )
+
+# Rôles normalisés, du plus large au plus restreint (les permissions de commands.py s'y réfèrent).
+BROADCASTER, MODERATOR, VIP, SUBSCRIBER = "broadcaster", "moderator", "vip", "subscriber"
+ROLES = frozenset({BROADCASTER, MODERATOR, VIP, SUBSCRIBER})
+
+
+def twitch_roles(tags: dict, user: str, channel: str | None) -> frozenset[str]:
+    """Rôles d'un message Twitch, d'après ses tags IRC publics (badges, mod, subscriber, vip).
+    Le propriétaire de la chaîne est aussi reconnu à son pseudo (channel=None : pas cette règle)."""
+    badges = {b.split("/")[0] for b in tags.get("badges", "").split(",") if b}
+    roles = set()
+    if BROADCASTER in badges or (channel is not None and user == channel):
+        roles.add(BROADCASTER)
+    if tags.get("mod") == "1" or MODERATOR in badges:
+        roles.add(MODERATOR)
+    if VIP in badges or VIP in tags:
+        roles.add(VIP)
+    if tags.get("subscriber") == "1" or badges & {"subscriber", "founder"}:
+        roles.add(SUBSCRIBER)
+    return frozenset(roles)
+
+
+@dataclass
+class ChatMessage:
+    user: str                     # identifiant (minuscules)
+    display_name: str
+    text: str
+    channel: str
+    tags: dict = field(default_factory=dict)  # données brutes de la plateforme (emotes Twitch...)
+    platform: str = "twitch"      # twitch | kick | youtube | tiktok
+    # Rôles normalisés, donnés par le client de la plateforme. None (message construit à la main,
+    # anciennes extensions) : déduits des tags comme un message Twitch.
+    roles: frozenset[str] | None = None
+
+    def __post_init__(self):
+        if self.roles is None:
+            # Pseudo = chaîne : propriétaire sur Twitch seulement (ailleurs, n'importe qui peut
+            # prendre le pseudo d'une chaîne).
+            self.roles = twitch_roles(self.tags, self.user, self.channel if self.platform == "twitch" else None)
+        else:
+            self.roles = frozenset(self.roles) & ROLES  # jamais de rôle inventé
+
+    @property
+    def badges(self) -> set[str]:
+        """Badges bruts façon Twitch (compatibilité : préférer roles)."""
+        raw = self.tags.get("badges", "")
+        return {b.split("/")[0] for b in raw.split(",") if b}
+
+    @property
+    def is_broadcaster(self) -> bool:
+        return BROADCASTER in self.roles
+
+    @property
+    def is_moderator(self) -> bool:
+        return self.is_broadcaster or MODERATOR in self.roles
+
+    @property
+    def is_vip(self) -> bool:
+        return VIP in self.roles
+
+    @property
+    def is_subscriber(self) -> bool:
+        return SUBSCRIBER in self.roles
+
+
+# État de la connexion d'un client de chat (lu par l'interface pour la pastille de couleur)
+DISCONNECTED = "disconnected"   # arrêté
+CONNECTING = "connecting"       # connexion en cours
+CONNECTED = "connected"         # le chat est lu
+WAITING = "waiting"             # pas en live / coupé : nouvel essai automatique bientôt
+
+
+class Backoff:
+    """Attente avant de se reconnecter : 1 s, puis le double à chaque échec, jusqu'à 60 s. Une
+    connexion qui a tenu STABLE secondes remet le compteur à zéro : après des heures de live, une
+    coupure ne fait plus attendre une minute à cause des coupures précédentes."""
+
+    STABLE, MAX = 60, 60.0
+
+    def __init__(self):
+        self.delay = 1.0
+        self._since: float | None = None  # connecté depuis
+
+    def connected(self) -> None:
+        if self._since is None:
+            self._since = time.monotonic()
+
+    def next(self) -> float:
+        """Connexion perdue ou refusée : durée de l'attente."""
+        if self._since is not None and time.monotonic() - self._since >= self.STABLE:
+            self.delay = 1.0
+        self._since = None
+        delay, self.delay = self.delay, min(self.delay * 2, self.MAX)
+        return delay
 
 
 class OfflineError(Exception):
@@ -60,9 +158,11 @@ def http_json(url: str, body: dict | None = None, headers: dict | None = None,
 
 def make_message(platform: str, user: str, display_name: str, text: str, channel: str,
                  roles: set[str]) -> ChatMessage:
-    """roles : sous-ensemble de {broadcaster, moderator, vip, subscriber}."""
+    """roles : sous-ensemble de ROLES. Les badges façon Twitch restent écrits dans les tags,
+    pour les extensions qui les lisaient."""
+    roles = frozenset(roles) & ROLES
     badges = ",".join(f"{r}/1" for r in sorted(roles))
-    return ChatMessage(user.lower(), display_name or user, text, channel, {"badges": badges}, platform)
+    return ChatMessage(user.lower(), display_name or user, text, channel, {"badges": badges}, platform, roles)
 
 
 class ChatClientBase:
@@ -124,7 +224,7 @@ class ChatClientBase:
         while not self._stop.is_set():
             wait = None
             try:
-                self._status(tr("Connexion..."), CONNECTING)
+                self._status(self._connecting_text(), CONNECTING)
                 self._connect_and_listen()
             except OfflineError as exc:
                 wait = self.offline_retry_s
@@ -140,6 +240,9 @@ class ChatClientBase:
                 wait = self._backoff.next()
                 self._status(tr("Reconnexion dans {seconds} s...", seconds=f"{wait:.0f}"), WAITING)
             self._stop.wait(wait)
+
+    def _connecting_text(self) -> str:
+        return tr("Connexion...")
 
     # à implémenter -----------------------------------------------------------
     def _connect_and_listen(self) -> None:

@@ -25,7 +25,7 @@ from .i18n import tr
 from .styles import (
     is_tag, normalize_inline, parse_styles, segments, untag, used_styles,
 )
-from .twitch_chat import ChatMessage
+from .chat_base import ChatMessage
 from .voices import find_name
 
 PERMISSION_LEVELS = {

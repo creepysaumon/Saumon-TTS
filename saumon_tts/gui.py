@@ -39,7 +39,8 @@ from .player import SpeechQueue, find_output, list_output_devices
 from .voice_service import VoiceService
 from .kick_chat import KickChatClient
 from .tiktok_chat import TikTokChatClient
-from .twitch_chat import CONNECTED, CONNECTING, DISCONNECTED, WAITING, ChatMessage, TwitchChatClient
+from .chat_base import CONNECTED, CONNECTING, DISCONNECTED, WAITING, ChatMessage
+from .twitch_chat import TwitchChatClient
 from .youtube_chat import YouTubeChatClient
 from .voices import (
     ENGINE_CLASSIC, ENGINE_EXPRESSIVE, ENGINE_LIGHT, ENGINES, LANGUAGES, VoiceLibrary, remove_tree,
