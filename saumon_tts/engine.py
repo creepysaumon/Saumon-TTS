@@ -586,7 +586,6 @@ BACKENDS: dict[str, type] = {
     ENGINE_CLASSIC: ClassicBackend,
     ENGINE_LIGHT: LightBackend,
 }
-VRAM_NEEDED = {code: kind.vram_needed for code, kind in BACKENDS.items()}  # compatibilité
 
 
 class TTSEngine:
@@ -636,8 +635,6 @@ class TTSEngine:
         """Moteur qui fait parler cette voix (voir resolve_engine)."""
         return resolve_engine(voice.engine, self.classic_allowed)
 
-    _engine_of = engine_for  # ancien nom
-
     def engines_for(self, voices) -> list[str]:
         """Moteurs à garder chargés pour ces voix."""
         return engines_for([v.engine for v in voices], self.classic_allowed)
@@ -678,17 +675,10 @@ class TTSEngine:
                     backend.load()
             return self.device
 
-    # Anciens points d'entrée, gardés pour les appels existants.
     def load_light(self):
+        """Démarre le moteur léger, ou le ramène sur la carte si elle a de nouveau de la place."""
         with self._lock:
             return self.backends[ENGINE_LIGHT].load()
-
-    def load_classic(self):
-        with self._lock:
-            return self.backends[ENGINE_CLASSIC].load()
-
-    def _load_expressive(self):
-        return self.backends[ENGINE_EXPRESSIVE].load()
 
     def _unload(self, engine: str) -> None:
         """Retire un moteur de la mémoire ; il sera rechargé si une voix en a besoin."""

@@ -37,11 +37,12 @@ from . import paths
 from .paths import ASSETS_DIR, CONFIG_DIR, LOG_PATH
 from .player import SpeechQueue, find_output, list_output_devices
 from .voice_service import VoiceService
-from .kick_chat import KickChatClient
-from .tiktok_chat import TikTokChatClient
 from .chat_base import CONNECTED, CONNECTING, DISCONNECTED, WAITING, ChatMessage
-from .twitch_chat import TwitchChatClient
-from .youtube_chat import YouTubeChatClient
+# Clients lus par leur nom dans PLATFORMS (les tests les remplacent ici).
+from .kick_chat import KickChatClient  # noqa: F401
+from .tiktok_chat import TikTokChatClient  # noqa: F401
+from .twitch_chat import TwitchChatClient  # noqa: F401
+from .youtube_chat import YouTubeChatClient  # noqa: F401
 from .voices import (
     ENGINE_CLASSIC, ENGINE_EXPRESSIVE, ENGINE_LIGHT, ENGINES, LANGUAGES, VoiceLibrary, remove_tree,
     voice_key,
@@ -883,7 +884,7 @@ class MainWindow(QMainWindow):
     def _release_unused_engines(self):
         """Après la suppression d'une voix ou un changement de moteur : rend la mémoire inutile."""
         used = self._engines_in_use()
-        if self._model_loading or any(self.engine.is_loaded(e) for e in ENGINE_LABELS if e not in used):
+        if self._model_loading or any(self.engine.is_loaded(e) for e in self.engine.backends if e not in used):
             # à part : une phrase ou un chargement en cours garde le moteur occupé
             threading.Thread(target=self.engine.release_unused, args=(self._engines_in_use,), daemon=True).start()
 

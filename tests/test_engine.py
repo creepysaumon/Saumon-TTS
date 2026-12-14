@@ -278,7 +278,7 @@ def clock(monkeypatch):
 
 @pytest.fixture
 def reload_on(engine, fake_model, monkeypatch):
-    """_load_expressive recharge le faux modèle sur le périphérique en cours."""
+    """Le chargement de l'expressif recharge le faux modèle sur le périphérique en cours."""
     loads = []
 
     def load():
