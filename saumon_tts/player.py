@@ -89,6 +89,7 @@ class SpeechQueue:
         self._missing: str | int | None = None  # sortie introuvable déjà signalée
         self._paused = threading.Event()
         self._lock = threading.Lock()  # plusieurs chats (Twitch, TikTok...) ajoutent en même temps
+        self._closed = False
         threading.Thread(target=self._synth_loop, name="tts-synth", daemon=True).start()
         threading.Thread(target=self._play_loop, name="tts-play", daemon=True).start()
 
@@ -97,6 +98,8 @@ class SpeechQueue:
         return self._requests.qsize() + self._audio.qsize()
 
     def add(self, req: TTSRequest) -> bool:
+        if self._closed:
+            return False
         max_queue = int(self.get_config()["tts"].get("max_queue", 10))
         with self._lock:
             full = max_queue > 0 and self.pending() >= max_queue
@@ -119,6 +122,16 @@ class SpeechQueue:
                     return
 
     def clear(self) -> None:
+        self._abandon_all()
+        self.on_event("info", tr("File vidée"))
+
+    def shutdown(self) -> None:
+        """Fermeture de l'appli : tout est abandonné sans annonce. La phrase en synthèse s'arrête
+        au morceau suivant, la lecture est coupée dans les 50 ms, plus rien n'est accepté."""
+        self._closed = True
+        self._abandon_all()
+
+    def _abandon_all(self) -> None:
         with self._lock:
             for job in self._jobs:
                 job.skipped.set()
@@ -128,7 +141,6 @@ class SpeechQueue:
                         self._jobs.remove(q.get_nowait())
                     except queue.Empty:
                         break
-        self.on_event("info", tr("File vidée"))
 
     def set_paused(self, paused: bool) -> None:
         if paused:

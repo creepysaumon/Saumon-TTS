@@ -13,6 +13,7 @@ pytest.importorskip("PySide6")
 from PySide6.QtWidgets import QApplication, QDialog, QMessageBox  # noqa: E402
 
 from saumon_tts import config as config_mod  # noqa: E402
+from saumon_tts import engine as engine_mod  # noqa: E402
 from saumon_tts import gui as gui_mod  # noqa: E402
 from saumon_tts.engine import TTSEngine  # noqa: E402
 from saumon_tts.voices import VoiceLibrary  # noqa: E402
@@ -71,16 +72,16 @@ def window_factory(qapp, tmp_path, monkeypatch, fake_model, fake_classic, dialog
         return "cpu"
 
     def fake_load_classic(self):
-        self._classic, self.device, self._device_ready = fake_classic, "cpu", True
+        self.model, self.host.device, self.host._device_ready = fake_classic, "cpu", True
         return fake_classic
 
     def fake_load_expressive(self):
-        self._model, self.device, self._device_ready = fake_model, "cpu", True
+        self.model, self.host.device, self.host._device_ready = fake_model, "cpu", True
         return fake_model
 
     monkeypatch.setattr(TTSEngine, "load", fake_load)
-    monkeypatch.setattr(TTSEngine, "load_classic", fake_load_classic)
-    monkeypatch.setattr(TTSEngine, "_load_expressive", fake_load_expressive)
+    monkeypatch.setattr(engine_mod.ClassicBackend, "load", fake_load_classic)
+    monkeypatch.setattr(engine_mod.ExpressiveBackend, "load", fake_load_expressive)
     windows = []
 
     def make(license_accepted=True, **overrides):
@@ -218,7 +219,7 @@ def test_create_voice_from_mp3(window_factory, qapp, audio_factory, monkeypatch,
     assert "★" in w.voice_table.item(0, 0).text()  # première voix = voix par défaut
     assert w.config["tts"]["default_voice"] == "Ma Voix"
     assert w.library.get("Ma Voix").engine == "leger"  # moteur par défaut
-    assert w.engine.is_loaded("leger") and w.engine._light_refs
+    assert w.engine.is_loaded("leger") and len(w.engine.backends["leger"].refs)
     assert w.voice_table.cellWidget(0, 2).currentText() == "Léger"
     w.close()
     assert fake_light.closed
@@ -382,9 +383,9 @@ def test_delete_voice_then_recreate_same_name(window_factory, audio_factory, fak
     w.engine.load()
     w.engine.prepare_voice(v)
     w.config["tts"]["default_voice"] = "saumon"
-    assert w.engine._voices
+    assert len(w.engine.backends["expressif"].conds)
     assert w.remove_voice("Saumon") is True
-    assert w.engine._voices == {} and w.config["tts"]["default_voice"] == ""
+    assert len(w.engine.backends["expressif"].conds) == 0 and w.config["tts"]["default_voice"] == ""
     assert list(w.library.root.iterdir()) == []
     assert json.loads(config_mod.CONFIG_PATH.read_text())["tts"]["default_voice"] == ""
     assert w.voice_table.rowCount() == 0 and w.test_voice.count() == 0

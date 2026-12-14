@@ -278,7 +278,7 @@ def clock(monkeypatch):
 
 @pytest.fixture
 def reload_on(engine, fake_model, monkeypatch):
-    """_load_expressive recharge le faux modèle sur le périphérique en cours."""
+    """Le chargement de l'expressif recharge le faux modèle sur le périphérique en cours."""
     loads = []
 
     def load():
@@ -287,7 +287,7 @@ def reload_on(engine, fake_model, monkeypatch):
             engine._model = fake_model.to(engine.device)
         return engine._model
 
-    monkeypatch.setattr(engine, "_load_expressive", load)
+    monkeypatch.setattr(engine.backends["expressif"], "load", load)
     return loads
 
 
@@ -419,7 +419,7 @@ def test_emotion_sample_of_the_voice_wins(engine, fake_model, voice, library, au
     engine.synthesize("Normal", voice)
     assert float(fake_model.generate_calls[-1]["voice"].ref.mean()) == 0.0
     engine.forget_voice(voice)
-    assert not any(k.startswith(str(voice.folder)) for k in engine._guides)
+    assert not any(k.startswith(str(voice.folder)) for k in engine.backends["expressif"].guides.keys())
 
 
 def test_effect_still_processes_sound(engine, fake_model, voice):

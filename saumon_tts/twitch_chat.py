@@ -5,12 +5,13 @@ from __future__ import annotations
 import logging
 import random
 import socket
-import ssl
-import threading
-import time
-from dataclasses import dataclass, field
 from typing import Callable
 
+# ChatMessage, états et Backoff sont communs à toutes les plateformes : importés d'ici pour
+# les extensions écrites avant leur déplacement dans chat_base.
+from .chat_base import (  # noqa: F401
+    CONNECTED, CONNECTING, DISCONNECTED, WAITING, Backoff, ChatClientBase, ChatMessage, ssl_context,
+)
 from .i18n import tr
 
 log = logging.getLogger(__name__)
@@ -34,39 +35,6 @@ def _unescape(value: str) -> str:
             out.append(value[i])
             i += 1
     return "".join(out)
-
-
-@dataclass
-class ChatMessage:
-    user: str                     # login (minuscules)
-    display_name: str
-    text: str
-    channel: str
-    tags: dict = field(default_factory=dict)
-    platform: str = "twitch"      # twitch | kick | youtube | tiktok
-
-    @property
-    def badges(self) -> set[str]:
-        raw = self.tags.get("badges", "")
-        return {b.split("/")[0] for b in raw.split(",") if b}
-
-    @property
-    def is_broadcaster(self) -> bool:
-        return "broadcaster" in self.badges or (self.platform == "twitch" and self.user == self.channel)
-
-    @property
-    def is_moderator(self) -> bool:
-        return self.is_broadcaster or self.tags.get("mod") == "1" or "moderator" in self.badges
-
-    @property
-    def is_vip(self) -> bool:
-        return "vip" in self.badges or "vip" in self.tags
-
-    @property
-    def is_subscriber(self) -> bool:
-        return self.tags.get("subscriber") == "1" or bool(
-            self.badges & {"subscriber", "founder"}
-        )
 
 
 def parse_privmsg(line: str) -> ChatMessage | None:
@@ -96,41 +64,11 @@ def parse_privmsg(line: str) -> ChatMessage | None:
     )
 
 
-# État de la connexion d'un client de chat (lu par l'interface pour la pastille de couleur)
-DISCONNECTED = "disconnected"   # arrêté
-CONNECTING = "connecting"       # connexion en cours
-CONNECTED = "connected"         # le chat est lu
-WAITING = "waiting"             # pas en live / coupé : nouvel essai automatique bientôt
-
-
-class Backoff:
-    """Attente avant de se reconnecter : 1 s, puis le double à chaque échec, jusqu'à 60 s. Une
-    connexion qui a tenu STABLE secondes remet le compteur à zéro : après des heures de live, une
-    coupure ne fait plus attendre une minute à cause des coupures précédentes."""
-
-    STABLE, MAX = 60, 60.0
-
-    def __init__(self):
-        self.delay = 1.0
-        self._since: float | None = None  # connecté depuis
-
-    def connected(self) -> None:
-        if self._since is None:
-            self._since = time.monotonic()
-
-    def next(self) -> float:
-        """Connexion perdue ou refusée : durée de l'attente."""
-        if self._since is not None and time.monotonic() - self._since >= self.STABLE:
-            self.delay = 1.0
-        self._since = None
-        delay, self.delay = self.delay, min(self.delay * 2, self.MAX)
-        return delay
-
-
-class TwitchChatClient:
+class TwitchChatClient(ChatClientBase):
     """Thread qui reste connecté au chat et appelle on_message pour chaque message."""
 
     platform = "twitch"
+    label = "Twitch"
 
     def __init__(
         self,
@@ -141,31 +79,14 @@ class TwitchChatClient:
         port: int = PORT,
         use_tls: bool = True,
     ):
+        super().__init__(channel, on_message, on_status)
         self.host, self.port, self.use_tls = host, port, use_tls
-        self.channel = channel.strip().lstrip("#").lower()
-        self.on_message = on_message
-        self.on_status = on_status or (lambda s: None)
-        self._stop = threading.Event()
         self._sock: socket.socket | None = None
-        self._thread: threading.Thread | None = None
-        self._backoff = Backoff()
-        self.state = DISCONNECTED
 
-    def _status(self, text: str, state: str) -> None:
-        self.state = state
-        if state == CONNECTED:
-            self._backoff.connected()
-        self.on_status(text)
+    def _connecting_text(self) -> str:
+        return tr("Connexion à {channel}...", channel=f"#{self.channel}")
 
-    def start(self) -> None:
-        if not self.channel:
-            raise ValueError(tr("Indique le nom de ta chaîne Twitch."))
-        self._stop.clear()
-        self._thread = threading.Thread(target=self._run, name="twitch-chat", daemon=True)
-        self._thread.start()
-
-    def stop(self) -> None:
-        self._stop.set()
+    def _interrupt(self) -> None:
         sock = self._sock
         if sock:
             try:
@@ -173,45 +94,14 @@ class TwitchChatClient:
             except OSError:
                 pass
             sock.close()
-        if self._thread:
-            self._thread.join(timeout=3)
-        self._status(tr("Déconnecté"), DISCONNECTED)
-
-    @property
-    def running(self) -> bool:
-        return bool(self._thread and self._thread.is_alive())
 
     def _send(self, text: str) -> None:
         assert self._sock
         self._sock.sendall((text + "\r\n").encode("utf-8"))
 
-    def _run(self) -> None:
-        while not self._stop.is_set():
-            try:
-                self._status(tr("Connexion à {channel}...", channel=f"#{self.channel}"), CONNECTING)
-                self._connect_and_listen()
-            except (OSError, ValueError) as exc:
-                if self._stop.is_set():
-                    break
-                log.warning("Chat Twitch : %s", exc)
-            if self._stop.is_set():
-                break
-            wait = self._backoff.next()
-            self._status(tr("Reconnexion dans {seconds} s...", seconds=f"{wait:.0f}"), WAITING)
-            self._stop.wait(wait)
-
     def _connect_and_listen(self) -> None:
         raw = socket.create_connection((self.host, self.port), timeout=10)
-        if self.use_tls:
-            try:  # certificats de certifi : fiables avec un Python portable (macOS/Linux)
-                import certifi
-
-                ctx = ssl.create_default_context(cafile=certifi.where())
-            except ImportError:
-                ctx = ssl.create_default_context()
-            self._sock = ctx.wrap_socket(raw, server_hostname=self.host)
-        else:
-            self._sock = raw
+        self._sock = ssl_context().wrap_socket(raw, server_hostname=self.host) if self.use_tls else raw
         try:
             self._listen()
         finally:
@@ -264,7 +154,4 @@ class TwitchChatClient:
         elif command == "PRIVMSG":
             msg = parse_privmsg(line)
             if msg:
-                try:
-                    self.on_message(msg)
-                except Exception:  # ne jamais tuer la connexion à cause d'un message
-                    log.exception("Erreur pendant le traitement d'un message")
+                self.emit(msg)

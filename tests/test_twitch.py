@@ -254,10 +254,10 @@ def test_stop(server, client_factory):
 def test_wait_is_reset_after_a_stable_connection(monkeypatch):
     from types import SimpleNamespace
 
-    from saumon_tts import twitch_chat
+    from saumon_tts import chat_base, twitch_chat
 
     now = [0.0]
-    monkeypatch.setattr(twitch_chat, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    monkeypatch.setattr(chat_base, "time", SimpleNamespace(monotonic=lambda: now[0]))  # Backoff y vit
     backoff = twitch_chat.Backoff()
     assert [backoff.next() for _ in range(8)] == [1, 2, 4, 8, 16, 32, 60, 60]
     backoff.connected()
@@ -274,11 +274,11 @@ def test_run_waits_less_after_a_long_connection(monkeypatch, platform):
     """Boucle complète : trois échecs, une connexion d'une heure, puis une coupure."""
     from types import SimpleNamespace
 
-    from saumon_tts import twitch_chat
+    from saumon_tts import chat_base, twitch_chat
     from saumon_tts.kick_chat import KickChatClient
 
     now = [0.0]
-    monkeypatch.setattr(twitch_chat, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    monkeypatch.setattr(chat_base, "time", SimpleNamespace(monotonic=lambda: now[0]))  # Backoff y vit
     client = (TwitchChatClient if platform == "twitch" else KickChatClient)("chan", lambda m: None)
     waits, tries = [], []
 
