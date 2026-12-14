@@ -9,6 +9,8 @@ from pathlib import Path
 
 import pytest
 
+from saumon_tts import windows_install
+
 ROOT = Path(__file__).resolve().parent.parent
 
 CASES = [
@@ -25,7 +27,7 @@ CASES = [
 ]
 
 
-# --------------------------------------------------------------------------- Windows (install.bat)
+# --------------------------------------------------------------------------- Windows (install.bat des versions ≤ 0.4.0)
 windows_only = pytest.mark.skipif(sys.platform != "win32", reason="PowerShell Windows")
 
 
@@ -70,13 +72,17 @@ def test_windows_forced_choice():
     assert run_ps(["NVIDIA GeForce RTX 4070"], forced="cpu")[0] == "cpu"
 
 
-def test_install_bat_uses_detection_and_python_312_for_amd():
-    bat = (ROOT / "install.bat").read_text(encoding="utf-8")
-    assert "detect-gpu.ps1" in bat
-    assert re.search(r'"%GPU_KIND%"=="rocm" \(\s+set "PYVER=3\.12\.', bat)
-    assert "cp312-cp312-win_amd64" in bat
-    for index in ("whl/cu128", "whl/xpu", "whl/cpu"):
-        assert index in bat
+def test_python_detection_agrees_with_the_old_script():
+    """windows_install.choose_torch remplace detect-gpu.ps1 : mêmes réponses."""
+    for names, _lspci, expected in CASES:
+        assert windows_install.choose_torch(names)[0] == expected, names
+    for name, expected in [("AMD Radeon RX 7600", "cpu"), ("AMD Radeon RX 6800 XT", "cpu"),
+                           ("AMD Radeon PRO W7900", "rocm"), ("AMD Radeon AI PRO R9700", "rocm"),
+                           ("AMD Radeon RX 7800 XT", "rocm")]:
+        assert windows_install.choose_torch([name])[0] == expected, name
+    assert windows_install.choose_torch(["NVIDIA GeForce RTX 4070"], forced=" CPU ")[0] == "cpu"
+    assert windows_install.choose_torch([], nvidia_smi=True)[0] == "cuda"
+    assert windows_install.choose_torch(["AMD Radeon RX 7900 XTX"])[1] == "AMD Radeon RX 7900 XTX"
 
 
 # --------------------------------------------------------------------------- Linux (install.sh)
@@ -120,16 +126,7 @@ def test_linux_forced_choice():
     assert run_detect_gpu("", forced="rocm") == "rocm"
 
 
-def test_release_ships_gpu_detection_script():
-    release = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
-    assert 'cp -r scripts "$WIN"/' in release
-
-
-def test_install_bat_downloads_with_windows_tools():
-    """curl.exe / tar.exe plutôt que des téléchargements PowerShell (moins de faux positifs antivirus)."""
-    bat = (ROOT / "install.bat").read_text(encoding="utf-8")
-    assert "Invoke-WebRequest" not in bat and "Expand-Archive" not in bat
-    assert "curl.exe" in bat and "tar.exe" in bat
-    # L'exécution sans restriction n'est utilisée que pour le script local de détection du GPU
-    bypass = [line for line in bat.splitlines() if "Bypass" in line]
-    assert bypass and all("detect-gpu.ps1" in line for line in bypass)
+def test_update_package_still_has_the_old_detection_script():
+    """L'install.bat d'une 0.4.0 en cours de mise à jour l'appelle : sans lui, PyTorch pour processeur."""
+    assert 'cp -r scripts "$DEST"/' in (ROOT / "installateur" / "paquet.sh").read_text(encoding="utf-8")
+    assert (ROOT / "scripts" / "detect-gpu.ps1").is_file()

@@ -14,6 +14,10 @@ jobs:
   tests:
     uses: ./.github/workflows/ci.yml
 
+  installateur:
+    needs: tests
+    uses: ./.github/workflows/installateur.yml
+
   build:
     name: Paquets
     needs: tests
@@ -34,28 +38,11 @@ jobs:
       - name: Construit les paquets
         run: |
           NAME="Saumon-TTS-${GITHUB_REF_NAME}"
-          mkdir -p dist/stage/"$NAME"
-          # Seulement ce qu'il faut pour installer et lancer l'application
-          cp -r saumon_tts main.py requirements.txt requirements-modele.txt README.md LICENSE dist/stage/"$NAME"/
-          find dist/stage -name '__pycache__' -prune -exec rm -rf {} +
-
-          # Windows : scripts .bat, fins de ligne CRLF déjà assurées par .gitattributes
-          WIN="dist/stage-win/$NAME"
-          mkdir -p "$WIN"
-          cp -r dist/stage/"$NAME"/. "$WIN"/
-          cp install.bat lancer.bat lancer-debug.bat upgrade.bat "$WIN"/
-          cp -r scripts "$WIN"/
+          # Le zip Windows sert à la mise à jour intégrée ; on s'installe avec Saumon-TTS-Setup.exe
+          bash installateur/paquet.sh windows "dist/stage-win/$NAME"
           (cd dist/stage-win && zip -qr "../$NAME-windows.zip" "$NAME")
-
-          # macOS / Linux : scripts .sh exécutables
-          NIX="dist/stage-nix/$NAME"
-          mkdir -p "$NIX"
-          cp -r dist/stage/"$NAME"/. "$NIX"/
-          cp install.sh lancer.sh upgrade.sh "$NIX"/
-          chmod +x "$NIX"/install.sh "$NIX"/lancer.sh "$NIX"/upgrade.sh
+          bash installateur/paquet.sh unix "dist/stage-nix/$NAME"
           tar -C dist/stage-nix -czf "dist/$NAME-macos-linux.tar.gz" "$NAME"
-
-          (cd dist && sha256sum *.zip *.tar.gz > SHA256SUMS.txt)
           ls -l dist
 
       - uses: actions/upload-artifact@v7
@@ -64,25 +51,26 @@ jobs:
           path: |
             dist/*.zip
             dist/*.tar.gz
-            dist/SHA256SUMS.txt
 
   release:
     name: Release GitHub
-    needs: build
+    needs: [build, installateur]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: paquets
           path: dist
+          merge-multiple: true
 
       - name: Crée la release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          (cd dist && sha256sum Saumon-TTS-* > SHA256SUMS.txt && cat SHA256SUMS.txt)
           gh release create "$GITHUB_REF_NAME" dist/* \
             --repo "$GITHUB_REPOSITORY" \
             --title "Saumon-TTS $GITHUB_REF_NAME" \
+            --notes "**Windows** : télécharge \`Saumon-TTS-Setup.exe\` et lance-le. Le fichier \`-windows.zip\` sert seulement à la mise à jour intégrée." \
             --generate-notes

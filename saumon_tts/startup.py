@@ -43,32 +43,42 @@ def _message(exc: BaseException, log_path: Path | None) -> str:
 
     if i18n.current_language() == i18n.SOURCE_LANGUAGE:  # langue pas encore choisie
         i18n.set_language(i18n.resolve("auto"))
-    script = "install.bat" if sys.platform == "win32" else "install.sh"
     lines = [tr("Saumon-TTS n'a pas pu démarrer.")]
-    if isinstance(exc, ImportError):
+    if _repairable(exc):
+        lines.append(tr("Un composant manque ou est bloqué (antivirus, installation interrompue). "
+                        "Tes réglages et tes voix sont conservés."))
+    elif isinstance(exc, ImportError):
         lines.append(tr("Un composant manque ou est bloqué (antivirus, installation interrompue) : relance "
                         "{script}, dans le dossier de l'application. Tes réglages et tes voix sont conservés.",
-                        script=script))
+                        script="install.sh"))
     else:
         lines.append(tr("Redémarre le PC puis réessaie. Si le problème revient, signale-le en joignant le journal."))
     lines.append(tr("Détail : {error}", error=f"{type(exc).__name__}: {exc}"))
     if log_path:
         lines.append(tr("Journal : {path}", path=log_path))
+    if _repairable(exc):
+        lines.append(tr("Réparer l'installation maintenant ? Saumon-TTS se relancera tout seul."))
     return "\n\n".join(lines)
 
 
-def _show(text: str) -> None:
+def _repairable(exc: BaseException) -> bool:
+    return sys.platform == "win32" and isinstance(exc, ImportError)
+
+
+def _show(text: str, question: bool = False) -> bool:
+    """Affiche le message. Avec question : True si la réponse est oui (Windows seulement)."""
     if sys.platform == "win32":  # fenêtre de Windows : marche même si PySide6 est cassé
         import ctypes
 
-        icon_error, foreground = 0x10, 0x10000
-        ctypes.windll.user32.MessageBoxW(None, text, "Saumon-TTS", icon_error | foreground)
-        return
+        icon_error, foreground, yes_no, yes = 0x10, 0x10000, 0x4, 6
+        flags = icon_error | foreground | (yes_no if question else 0)
+        return ctypes.windll.user32.MessageBoxW(None, text, "Saumon-TTS", flags) == yes
     print(text, file=sys.stderr)
     from PySide6.QtWidgets import QApplication, QMessageBox
 
     app = QApplication.instance() or QApplication([])  # noqa: F841 (à garder en vie)
     QMessageBox.critical(None, "Saumon-TTS", text)
+    return False
 
 
 def report_failure(exc: BaseException) -> None:
@@ -82,6 +92,10 @@ def report_failure(exc: BaseException) -> None:
         print(text, file=sys.stderr)
         return
     try:
-        _show(text)
-    except Exception:
+        if _show(text, _repairable(exc)):
+            from .windows_install import launch_repair
+
+            launch_repair()
+    except Exception as problem:
         print(text, file=sys.stderr)
+        _write_log(problem)

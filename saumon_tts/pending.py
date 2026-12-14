@@ -5,8 +5,8 @@
 2. finish() déplace les fichiers à leur place, saumon_tts/__init__.py (la version) en dernier. Une
    coupure ici laisse un mélange de deux versions : main.py rappelle finish() avant tout le reste.
 
-Si les dépendances ont changé, data/installation-a-finir existe jusqu'à ce que install.bat ou
-install.sh arrive au bout.
+Si les dépendances ont changé, data/installation-a-finir existe jusqu'à ce que
+windows_install.py ou install.sh arrive au bout.
 
 Bibliothèque standard seulement, et aucun import du reste de l'application : ce module doit
 marcher au milieu d'un mélange de versions.
@@ -77,7 +77,7 @@ def finish(root: Path) -> bool:
     if data["needs_install"]:
         mark = root / INSTALL_MARK
         mark.parent.mkdir(parents=True, exist_ok=True)
-        mark.write_text("Relance install.bat ou install.sh.\n", encoding="utf-8")
+        mark.write_text("Installation à terminer.\n", encoding="utf-8")
     for rel in sorted(data["files"], key=lambda f: f == VERSION_FILE):  # la version en dernier
         if rel == VERSION_FILE:
             _clean(root, data["obsolete"])

@@ -15,6 +15,7 @@ import pytest
 from saumon_tts import pending, updater
 
 ROOT = Path(__file__).resolve().parent.parent
+RECIPE = "saumon_tts/windows_recipe.py"
 
 
 # --------------------------------------------------------------------------- outils
@@ -29,7 +30,7 @@ def make_install(root: Path, version="0.1.1", requirements="numpy\n", extra_code
         (root / "saumon_tts" / name).write_text(text, encoding="utf-8")
     (root / "main.py").write_text("# ancien\n", encoding="utf-8")
     (root / "requirements.txt").write_text(requirements, encoding="utf-8")
-    (root / "install.bat").write_text("@echo off\n", encoding="utf-8")
+    (root / RECIPE).write_text("RECIPE = 1\n", encoding="utf-8")
     (root / "install.sh").write_text("#!/bin/sh\n", encoding="utf-8")
     # Données à conserver
     (root / "config.json").write_text('{"tts": {"command": "!parle"}}', encoding="utf-8")
@@ -48,16 +49,16 @@ def make_install(root: Path, version="0.1.1", requirements="numpy\n", extra_code
     return root
 
 
-def release_files(version="0.2.0", requirements="numpy\n", install_bat="@echo off\n"):
+def release_files(version="0.2.0", requirements="numpy\n", recipe="RECIPE = 1\n"):
     return {
         "saumon_tts/__init__.py": f'__version__ = "{version}"\n',
         "saumon_tts/gui.py": "NOUVEAU = True\n",
         "saumon_tts/updater.py": "# nouveau module\n",
         "main.py": "# nouveau\n",
         "requirements.txt": requirements,
-        "install.bat": install_bat,
+        RECIPE: recipe,
         "install.sh": "#!/bin/sh\n",
-        "upgrade.bat": "@echo off\n",
+        "upgrade.sh": "#!/bin/sh\n",
         "scripts/detect-gpu.ps1": "# gpu\n",
         "README.md": "# Saumon-TTS\n",
     }
@@ -159,7 +160,7 @@ def test_apply_update_keeps_user_data(tmp_path, fmt):
     assert updater.read_version(root) == "0.2.0"
     assert (root / "saumon_tts" / "gui.py").read_text(encoding="utf-8") == "NOUVEAU = True\n"
     assert (root / "saumon_tts" / "updater.py").exists()
-    assert (root / "upgrade.bat").exists() and (root / "scripts" / "detect-gpu.ps1").exists()
+    assert (root / "upgrade.sh").exists() and (root / "scripts" / "detect-gpu.ps1").exists()
     assert not (root / "saumon_tts" / "ancien_module.py").exists()  # supprimé de la nouvelle version
     assert not (root / "saumon_tts" / "__pycache__").exists()
     assert not list(root.rglob("*.maj-tmp"))
@@ -180,15 +181,15 @@ def test_archive_never_overwrites_protected_files(tmp_path):
 
 @pytest.mark.parametrize("platform, changed, expected", [
     ("win32", "requirements", True),
-    ("win32", "install.bat", True),
-    ("linux", "install.bat", False),   # sous Linux, seul install.sh compte
+    ("win32", "recette", True),
+    ("linux", "recette", False),   # sous Linux, seul install.sh compte
     ("win32", None, False),
 ])
 def test_needs_install_when_dependencies_change(tmp_path, platform, changed, expected):
     root = make_install(tmp_path / "app")
     files = release_files(
         requirements="numpy\nnouveau-paquet\n" if changed == "requirements" else "numpy\n",
-        install_bat="@echo off\nrem torch 2.9\n" if changed == "install.bat" else "@echo off\n",
+        recipe="RECIPE = 2\n" if changed == "recette" else "RECIPE = 1\n",
     )
     result = updater.apply_update(make_zip(tmp_path / "maj.zip", files), root, platform=platform)
     assert result.needs_install is expected
@@ -340,11 +341,9 @@ def test_main_finishes_the_update_before_starting(tmp_path):
     assert (out.returncode, out.stdout.strip()) == (0, "lancée 0.2.0"), out.stderr
 
 
-def test_install_scripts_clear_the_reminder():
-    for name in ("install.bat", "install.sh"):
-        text = (ROOT / name).read_text(encoding="utf-8")
-        reminder = text.index("installation-a-finir")
-        assert reminder > text.rindex("requirements-modele.txt")  # seulement une fois tout installé
+def test_install_script_clears_the_reminder():  # Windows : test_windows_install.py
+    text = (ROOT / "install.sh").read_text(encoding="utf-8")
+    assert text.index("installation-a-finir") > text.rindex("requirements-modele.txt")  # une fois tout installé
 
 
 # --------------------------------------------------------------------------- téléchargement
@@ -437,26 +436,26 @@ def test_cli_reports_errors(monkeypatch, capsys):
 
 
 # --------------------------------------------------------------------------- scripts et paquets
-def test_upgrade_scripts_exist_and_call_updater():
-    bat = (ROOT / "upgrade.bat").read_bytes()
-    assert b"\r\n" in bat and b"-m saumon_tts.updater" in bat and b"install.bat" in bat
+def test_upgrade_script_calls_updater():
     sh = (ROOT / "upgrade.sh").read_text(encoding="utf-8")
     assert "-m saumon_tts.updater" in sh and "install.sh" in sh
     # Le script entier est lu avant exécution : il peut être remplacé pendant la mise à jour
     assert sh.rstrip().endswith('main "$@"')
 
 
-def test_release_ships_upgrade_scripts():
-    release = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
-    assert "upgrade.bat" in release and "upgrade.sh" in release
-
-
-def test_release_package_does_not_contain_user_data():
-    """Les paquets ne doivent jamais contenir ce que la mise à jour doit conserver."""
-    release = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
-    copied = " ".join(line for line in release.splitlines() if line.strip().startswith("cp "))
-    for name in ("data", "config.json", "python"):
+def test_packages_ship_the_right_files():
+    package = (ROOT / "installateur" / "paquet.sh").read_text(encoding="utf-8")
+    copied = " ".join(line for line in package.splitlines() if line.strip().startswith("cp "))
+    assert "upgrade.sh" in copied and " scripts " in copied  # scripts : voir test_install.py
+    # Jamais ce que la mise à jour doit conserver
+    for name in ("data", "config", "config.json", "python"):
         assert f" {name} " not in f" {copied} "
+
+
+def test_windows_update_archive_keeps_its_name():
+    """Les versions installées cherchent ce nom dans la release."""
+    release = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+    assert "$NAME" + updater.asset_suffix("win32") in release and "$NAME" + updater.asset_suffix("linux") in release
 
 
 def _bash():

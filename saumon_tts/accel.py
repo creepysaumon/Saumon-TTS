@@ -1,7 +1,7 @@
 """Choix de l'accélérateur de calcul : GPU NVIDIA, AMD, Intel, Apple Silicon ou processeur.
 
 PyTorch expose les cartes NVIDIA (CUDA) et AMD (ROCm) sous le même nom « cuda » ;
-les GPU Intel sous « xpu » et les puces Apple sous « mps ». install.bat / install.sh
+les GPU Intel sous « xpu » et les puces Apple sous « mps ». windows_install.py / install.sh
 installent la variante de PyTorch qui correspond à la carte détectée.
 """
 

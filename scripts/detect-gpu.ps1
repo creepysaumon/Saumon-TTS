@@ -1,4 +1,6 @@
-# Choisit la variante de PyTorch a installer selon la carte graphique (utilise par install.bat).
+# Choisit la variante de PyTorch a installer selon la carte graphique.
+# Ne sert plus qu'a l'install.bat des versions jusqu'a 0.4.0, pendant leur mise a jour : ne pas retirer.
+# Les nouvelles versions utilisent saumon_tts/windows_install.py (choose_torch).
 # Affiche une ligne : <variante>|<nom de la carte>   variante = cuda, rocm, xpu ou cpu
 # La variable d'environnement SAUMON_TORCH (cuda, rocm, xpu, cpu) force le choix.
 # -Names (pour les tests) remplace la liste des cartes lue dans Windows.
