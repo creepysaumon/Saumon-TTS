@@ -1,6 +1,6 @@
 # Développement de Saumon-TTS
 
-Ce guide s'adresse à ceux qui modifient le code. Pour installer et utiliser l'application, voir le [README](README.md).
+Ce guide s'adresse à ceux qui modifient le code. Pour installer et utiliser l'application, voir le [README](README.md). Pour savoir où se trouve chaque responsabilité, comment les fils se partagent les ressources et comment ajouter un moteur, une plateforme ou un bruitage, voir [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Travailler depuis git
 
@@ -17,6 +17,7 @@ Un dossier cloné se met à jour avec `git pull` : la mise à jour intégrée le
 
 ```
 main.py              point d'entrée
+ARCHITECTURE.md      composants, fils, verrous, ajout d'un moteur, d'une plateforme, d'un bruitage
 installateur/        Saumon-TTS-Setup.exe (Inno Setup), contenu des paquets, essai complet
 scripts/             textes à traduire ; detect-gpu.ps1 ne sert qu'aux mises à jour depuis la 0.4.0
 install.sh           installation macOS / Linux
@@ -41,7 +42,7 @@ saumon_tts/          code source
 - **Classique** (`saumon_tts/classic.py`) : XTTS-v2. Le timbre et le ton sont calculés sur 60 s d'extraits au plus, puis gardés dans `latents.pt`, dans le dossier de la voix. Pour une émotion, il prend le ton de l'extrait d'émotion de la voix. S'il n'y en a pas, il ajoute l'écart entre un acteur ému et le même acteur neutre (`saumon_tts/assets/emotions/`). Une phrase est limitée à 5 s + 4 fois le débit normal, comme pour le moteur léger, et redemandée une fois si elle atteint cette limite ou si elle est muette. Sur 50 phrases enregistrées le 12/12/2026, la plus lente qui soit normale faisait 5,6 caractères par seconde ; la limite coupe sous 3,75 environ. Pour un texte de plus de 70 caractères, c'est la limite du modèle (25 s) qui joue.
 - **Expressif** (`saumon_tts/expressive.py`) : VoxCPM2. La référence est le passage de 60 s le plus parlé et le plus vivant des extraits, gardée dans `voix.pt`. L'émotion est une courte consigne écrite entre parenthèses devant le texte (« en colère, crie »). Les parenthèses tapées dans le chat sont donc retirées avant la synthèse.
 - **Léger** (`saumon_tts/light.py`) : Qwen3-TTS 0.6B Base, fichiers GGUF publiés par mradermacher (Q8_0). Il tourne dans `llama-server`, le programme officiel de llama.cpp (version figée, variante Vulkan ou Metal), téléchargé avec le modèle dans `data/models/qwen3tts/` ; toutes les empreintes SHA-256 sont vérifiées. Le serveur écoute sur 127.0.0.1 avec une clé tirée au hasard et s'arrête avec l'appli ; son journal est `data/moteur-leger.log`. La référence est le passage de 15 s le plus posé des extraits (et le tirage est plus sage que celui du serveur, voir `SAMPLING`, pour éviter les envolées dans les aigus), ou l'extrait de l'émotion demandée s'il existe. Le modèle rate parfois une phrase (muette, ou sans fin jusqu'au garde-fou de durée) : elle est redemandée une seule fois, et les silences autour de la voix sont retirés (`trim_silence`). En cas de panne sur la carte, il redémarre sur le processeur sans toucher aux autres moteurs.
-- `saumon_tts/engine.py` choisit le moteur de chaque voix, charge les modèles à la demande et repasse sur le processeur si le GPU échoue. Toute l'application sort du son à 48 kHz.
+- `saumon_tts/engine.py` : `resolve_engine()` choisit le moteur de chaque voix (licence du classique refusée ou moteur inconnu : expressif). `TTSEngine` coordonne : verrou, place sur la carte, repli sur le processeur si le GPU échoue, retour sur la carte. Chaque moteur a son `Backend` (chargement, analyse des voix, synthèse, caches en mémoire) déclaré dans `BACKENDS`. Toute l'application sort du son à 48 kHz.
 - `saumon_tts/sounds.py` tire les bruitages au sort : les 60 % joués le plus récemment sont exclus, la hauteur et la vitesse varient ensemble de ±6 % (comme une bande, sans étirement numérique), le volume est réglé en LUFS sans écrêter. `play()` sert pour tous les bruitages ; ce qui distingue les pets des rots (balises, fréquence, rythme et longueur des séries, son de secours) tient dans la table `KINDS`. Améliore `play()` plutôt qu'un bruitage en particulier. Deux fichiers `freesound_<n°>_1` et `freesound_<n°>_2` viennent de la même prise : ils peuvent s'enchaîner dans une rafale.
 - `saumon_tts/mix.py` assemble la voix et les bruitages : silences autour, volume du bruitage calé sur la phrase voisine. La vitesse réglée et les émotions ne touchent que la voix ; les effets demandés ((echo), (demon)...) touchent aussi le bruitage.
 - **Mémoire graphique du moteur léger** : mesurée avec le compteur Windows « GPU Process Memory » sur RTX 5080, i9-13900KF, llama.cpp b13171. Avant : 2,9 Go au départ, puis 5 Go après quelques phrases. Maintenant : 0,79 Go, stable sur 200 phrases (10 extraits imités, 8 phrases). Ce qui compte, dans `light.py` :
@@ -57,7 +58,7 @@ saumon_tts/          code source
   - L'envoi des poids demande une liaison PCIe correcte. Sous 8 Go/s (`SLOW_LINK`), le modèle de langage va sur la carte si elle a la place : 2 Go au lieu de 1. Une carte au repos ralentit sa liaison, d'où l'insistance de `link_speed`.
   - La diffusion est enregistrée au premier pas, puis rejouée par la carte (CUDA Graph) : 30 ms par pas au lieu de 112. C'est ce qui compense le temps perdu ailleurs. NVIDIA seulement.
   - Sur Mac et sur processeur, les modèles sont chargés comme avant. Cartes AMD et Intel : pas essayé.
-- **Partage de la carte** (`TTSEngine._make_room`) : avant de charger un moteur, l'appli regarde la mémoire libre, jeux compris (`accel.free_memory` : sous Windows, PyTorch ne compte pas les autres programmes). Elle décharge d'abord l'autre gros moteur, puis le léger si ça ne suffit pas. Le léger ne retire qu'un moteur inutilisé depuis 5 minutes ; sinon il démarre sur le processeur. Un moteur qui ne sert plus à aucune voix est déchargé. Sans mesure possible (Apple, processeur), rien n'est déchargé d'office.
+- **Partage de la carte** (`TTSEngine._make_room`) : avant de charger un moteur, l'appli regarde la mémoire libre, jeux compris (`accel.free_memory` : sous Windows, PyTorch ne compte pas les autres programmes). Elle décharge les moteurs dans l'ordre de `BACKENDS` : d'abord l'autre gros moteur, puis le léger si ça ne suffit pas. Le léger (`patient`) ne retire qu'un moteur inutilisé depuis 5 minutes ; sinon il démarre sur le processeur. Un moteur qui ne sert plus à aucune voix est déchargé. Sans mesure possible (Apple, processeur), rien n'est déchargé d'office.
 - **Panne de la carte** : `accel.card_problem` distingue une vraie erreur de la carte (mémoire pleine, pilote, calcul absent) du reste, d'après le type et le texte de l'erreur. Seule la première fait passer les moteurs sur le processeur (`TTSEngine._fall_back_to_cpu`). Une `RuntimeError` au texte inconnu ne compte qu'à la deuxième d'affilée. `CardRetry` décide quand réessayer ; jamais si un calcul manque. Les mots reconnus pour AMD, Intel et Apple n'ont pas été vérifiés sur de vraies cartes.
 - **Sortie audio** : enregistrée sous la forme « nom (système audio) », car les numéros de PortAudio changent à chaque branchement. Un ancien réglage par numéro est converti au lancement. PortAudio ne lit la liste qu'à son démarrage : `SpeechQueue._restart_sound` le redémarre (0,05 s), jamais pendant une lecture.
 - **Messages d'erreur** (`saumon_tts/errors.py`) : l'interface affiche `explain(exc)`, une phrase simple et traduite ; le détail technique va dans le journal avec `log.exception`.
@@ -74,7 +75,11 @@ saumon_tts/          code source
 ## Nettoyage des extraits
 
 - `saumon_tts/cleanup.py` décide quoi garder : la voix seule, ou l'extrait tel quel s'il est déjà propre (reste sous -25 dB) ou si la séparation a raté. `saumon_tts/separator.py` contient le séparateur : Hybrid Demucs, fourni avec torchaudio (~320 Mo, téléchargé au premier nettoyage dans `data/models/hdemucs/`, empreinte vérifiée). Le code de Demucs est sous licence MIT.
-- `VoiceLibrary.clean()` repart toujours des originaux, travaille dans `config/voices/<voix>.tmp`, puis remplace les fichiers et efface les caches des deux moteurs sous le verrou du moteur. En cas d'erreur, rien ne change.
+- `VoiceLibrary.clean()` repart toujours des originaux, travaille dans `config/voices/<voix>.tmp`, puis remplace les fichiers et efface les caches des deux moteurs sous le verrou du moteur. En cas d'erreur, rien ne change. `VoiceService.clean()` enchaîne les voix (une seule à la fois), rend la mémoire du séparateur, puis l'interface fait préparer les voix nettoyées.
+
+## Voix
+
+`saumon_tts/voice_service.py` (sans Qt) est le seul point d'entrée pour créer, supprimer, nettoyer, changer de moteur ou d'extraits d'émotion : il garde d'accord fichiers, analyses en mémoire et moteurs. L'interface n'appelle que lui, depuis ses fils de travail, et se charge des questions et des messages. Les analyses en mémoire sont liées aux fichiers (`engine.files_signature`) : n'ajoute pas d'appel à `forget_voice()` pour la cohérence, il ne sert qu'à rendre la mémoire plus tôt.
 - Dans `meta.json`, `cleaned` vaut `true` (fait), `false` (refusé ou annulé par l'utilisateur) ou est absent (voix d'avant la 0.3.2 ou échec : l'appli essaie au lancement).
 
 ## Mise à jour
@@ -100,11 +105,11 @@ Une erreur au lancement passe par `startup.py` : une fenêtre (celle de Windows,
 
 ## Chats
 
-Chaque chat a son fil, qui se reconnecte tout seul. `Backoff` double l'attente à chaque échec (60 s au plus) et repart de 1 s après une connexion qui a tenu une minute. Une connexion morte sans prévenir est repérée en 75 s sur Twitch (rien reçu pendant 60 s, puis un `PING` resté 15 s sans réponse) et en 90 s sur Kick.
+`saumon_tts/chat_base.py` contient tout ce qui est commun aux plateformes (`ChatMessage`, états, `Backoff`, `ChatClientBase`, `stop_all`) et n'importe aucune plateforme. Les permissions lisent `ChatMessage.roles` (`broadcaster`, `moderator`, `vip`, `subscriber`) : chaque client les remplit d'après ce que sa plateforme affiche publiquement ; un message construit sans rôles les déduit de ses tags avec les règles de Twitch. Chaque chat a son fil, qui se reconnecte tout seul. `Backoff` double l'attente à chaque échec (60 s au plus) et repart de 1 s après une connexion qui a tenu une minute. Une connexion morte sans prévenir est repérée en 75 s sur Twitch (rien reçu pendant 60 s, puis un `PING` resté 15 s sans réponse) et en 90 s sur Kick.
 
 ## File de lecture
 
-`player.py` a deux fils, synthèse et lecture, qui doivent vivre autant que l'appli : tout ce qui peut échouer pour un message reste dans `_prepare` et `_play`, dont les erreurs sont annoncées sans arrêter la boucle. `!ttsskip` marque le plus ancien message pas encore fini. S'il est en synthèse, le moteur l'abandonne entre deux phrases (`Cancelled`) : une phrase commencée va jusqu'au bout.
+`player.py` a deux fils, synthèse et lecture, qui doivent vivre autant que l'appli : tout ce qui peut échouer pour un message reste dans `_prepare` et `_play`, dont les erreurs sont annoncées sans arrêter la boucle. `!ttsskip` marque le plus ancien message pas encore fini. S'il est en synthèse, le moteur l'abandonne entre deux phrases (`Cancelled`) : une phrase commencée va jusqu'au bout. À la fermeture, `shutdown()` abandonne tout sans annonce.
 
 ## Traductions
 
@@ -130,6 +135,10 @@ Ce qui est couvert :
 - **Téléchargements** (site local) : reprise après une coupure ou une fermeture, empreintes, disque plein, avancement, moteur léger abîmé par un antivirus.
 - **Panne de la carte graphique** : erreurs reconnues, retour sur la carte après un délai, carte occupée par un jeu, modèle perdu avec le pilote.
 - **Moteur** : fin des phrases jouée en entier, découpage du texte, cache des voix.
+- **Registre des moteurs** (`test_backends.py`) : règle de choix, quatrième moteur fictif branché sans toucher à `TTSEngine`, analyses jamais réutilisées par une voix recréée ou un extrait remplacé.
+- **Cycle de vie des voix sans fenêtre** (`test_voice_service.py`) : création, préparation ratée, suppression pendant une phrase, nettoyage sans le verrou du moteur, voix supprimée ou extrait remplacé pendant le nettoyage, un seul nettoyage à la fois, séparateur rendu avant la préparation, cœur chargé sans PySide6.
+- **Socle des chats** (`test_chat_base.py`) : aucune dépendance à une plateforme, rôles identiques aux règles de la 0.4.1 sur plus de 1 000 combinaisons de tags, rôles impossibles à élargir, chats arrêtés ensemble.
+- **Concurrence** (`test_concurrency.py`) : oubli d'une voix pendant qu'une synthèse range ses analyses.
 - **Bruitages** : pas de répétition rapprochée, timbre qui change d'un pet à l'autre, doubles et triples, volume, absence de clic, silences autour de la voix. Graines fixes : le résultat est toujours le même.
 - **File de lecture** : ordre, volume, sortie audio, passer (pendant la lecture, la synthèse ou la pause), vider, pause, erreurs qui n'arrêtent pas la file.
 - **Mise à jour** : choix de la bonne archive, vérification SHA-256, remplacement du code sans toucher à config/, data/ ni python/, détection des dépendances modifiées, coupure à chaque étape puis reprise, disque plein.
