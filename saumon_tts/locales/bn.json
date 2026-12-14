@@ -124,7 +124,6 @@
  "Recherche d'une mise à jour...": "আপডেট খোঁজা হচ্ছে...",
  "Version installée : {version} (la plus récente)": "ইনস্টল করা সংস্করণ: {version} (সর্বশেষ)",
  "Version {new} disponible": "সংস্করণ {new} পাওয়া যাচ্ছে",
- "Mettre à jour maintenant ?": "এখনই আপডেট করবে?",
  "Mise à jour impossible": "আপডেট ব্যর্থ",
  "Audio et vidéo": "অডিও ও ভিডিও",
  "Vidéo": "ভিডিও",
@@ -354,5 +353,11 @@
  "Recommence : les étapes déjà faites seront plus rapides. Journal : {path}": "আবার চেষ্টা করুন: শেষ হওয়া ধাপগুলো দ্রুত হবে। লগ: {path}",
  "Appuie sur Entrée pour fermer.": "বন্ধ করতে Enter চাপুন।",
  "L'installation a échoué : {error}": "ইনস্টলেশন ব্যর্থ হয়েছে: {error}",
- "Saumon-TTS est encore ouvert : ferme-le, puis recommence.": "Saumon-TTS এখনও খোলা আছে: বন্ধ করে আবার চেষ্টা করুন।"
+ "Saumon-TTS est encore ouvert : ferme-le, puis recommence.": "Saumon-TTS এখনও খোলা আছে: বন্ধ করে আবার চেষ্টা করুন।",
+ "Nouvelle version disponible": "নতুন সংস্করণ পাওয়া যাচ্ছে",
+ "Nouveautés": "নতুন কী আছে",
+ "Voir la page de la version sur GitHub": "GitHub-এ সংস্করণের পাতা দেখো",
+ "Ignorer cette version": "এই সংস্করণ বাদ দাও",
+ "Plus tard": "পরে",
+ "Mettre à jour maintenant": "এখনই আপডেট করো"
 }

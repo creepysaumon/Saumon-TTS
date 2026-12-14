@@ -124,7 +124,6 @@
  "Recherche d'une mise à jour...": "Procurando atualizações...",
  "Version installée : {version} (la plus récente)": "Versão instalada: {version} (a mais recente)",
  "Version {new} disponible": "Versão {new} disponível",
- "Mettre à jour maintenant ?": "Atualizar agora?",
  "Mise à jour impossible": "Falha na atualização",
  "Audio et vidéo": "Áudio e vídeo",
  "Vidéo": "Vídeo",
@@ -354,5 +353,11 @@
  "Recommence : les étapes déjà faites seront plus rapides. Journal : {path}": "Tente de novo: as etapas já feitas serão mais rápidas. Registro: {path}",
  "Appuie sur Entrée pour fermer.": "Pressione Enter para fechar.",
  "L'installation a échoué : {error}": "A instalação falhou: {error}",
- "Saumon-TTS est encore ouvert : ferme-le, puis recommence.": "O Saumon-TTS ainda está aberto: feche-o e tente de novo."
+ "Saumon-TTS est encore ouvert : ferme-le, puis recommence.": "O Saumon-TTS ainda está aberto: feche-o e tente de novo.",
+ "Nouvelle version disponible": "Nova versão disponível",
+ "Nouveautés": "Novidades",
+ "Voir la page de la version sur GitHub": "Ver a página da versão no GitHub",
+ "Ignorer cette version": "Ignorar esta versão",
+ "Plus tard": "Mais tarde",
+ "Mettre à jour maintenant": "Atualizar agora"
 }

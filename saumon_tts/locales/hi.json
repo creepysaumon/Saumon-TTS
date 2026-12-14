@@ -124,7 +124,6 @@
  "Recherche d'une mise à jour...": "अपडेट खोजा जा रहा है...",
  "Version installée : {version} (la plus récente)": "इंस्टॉल किया गया संस्करण: {version} (सबसे नया)",
  "Version {new} disponible": "संस्करण {new} उपलब्ध है",
- "Mettre à jour maintenant ?": "अभी अपडेट करें?",
  "Mise à jour impossible": "अपडेट विफल",
  "Audio et vidéo": "ऑडियो और वीडियो",
  "Vidéo": "वीडियो",
@@ -354,5 +353,11 @@
  "Recommence : les étapes déjà faites seront plus rapides. Journal : {path}": "फिर से कोशिश करें: पूरे हो चुके चरण जल्दी होंगे। लॉग: {path}",
  "Appuie sur Entrée pour fermer.": "बंद करने के लिए Enter दबाएँ।",
  "L'installation a échoué : {error}": "इंस्टॉलेशन विफल रहा: {error}",
- "Saumon-TTS est encore ouvert : ferme-le, puis recommence.": "Saumon-TTS अभी भी खुला है: उसे बंद करके फिर से कोशिश करें।"
+ "Saumon-TTS est encore ouvert : ferme-le, puis recommence.": "Saumon-TTS अभी भी खुला है: उसे बंद करके फिर से कोशिश करें।",
+ "Nouvelle version disponible": "नया संस्करण उपलब्ध है",
+ "Nouveautés": "नया क्या है",
+ "Voir la page de la version sur GitHub": "GitHub पर संस्करण का पेज देखें",
+ "Ignorer cette version": "यह संस्करण छोड़ें",
+ "Plus tard": "बाद में",
+ "Mettre à jour maintenant": "अभी अपडेट करें"
 }

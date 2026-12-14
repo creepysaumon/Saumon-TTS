@@ -124,7 +124,6 @@
  "Recherche d'une mise à jour...": "正在检查更新...",
  "Version installée : {version} (la plus récente)": "已安装版本：{version}（最新）",
  "Version {new} disponible": "版本 {new} 可用",
- "Mettre à jour maintenant ?": "现在更新吗？",
  "Mise à jour impossible": "更新失败",
  "Audio et vidéo": "音频和视频",
  "Vidéo": "视频",
@@ -354,5 +353,11 @@
  "Recommence : les étapes déjà faites seront plus rapides. Journal : {path}": "请重试：已完成的步骤会更快。日志：{path}",
  "Appuie sur Entrée pour fermer.": "按回车键关闭。",
  "L'installation a échoué : {error}": "安装失败：{error}",
- "Saumon-TTS est encore ouvert : ferme-le, puis recommence.": "Saumon-TTS 仍在运行：请先关闭它，然后重试。"
+ "Saumon-TTS est encore ouvert : ferme-le, puis recommence.": "Saumon-TTS 仍在运行：请先关闭它，然后重试。",
+ "Nouvelle version disponible": "有新版本可用",
+ "Nouveautés": "新内容",
+ "Voir la page de la version sur GitHub": "在 GitHub 上查看版本页面",
+ "Ignorer cette version": "跳过此版本",
+ "Plus tard": "稍后",
+ "Mettre à jour maintenant": "立即更新"
 }
