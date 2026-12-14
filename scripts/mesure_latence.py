@@ -295,13 +295,18 @@ class Memory:
         if sys.platform == "win32":
             threading.Thread(target=self._sample_own_gpu, daemon=True).start()
 
-    def pids(self) -> set[int]:
-        out = {self.proc.pid}
+    MINE = ("nvidia-smi", "powershell", "conhost")  # relevés lancés par le banc lui-même : pas comptés
+
+    def children(self) -> list:
+        """Processus de l'appli (llama-server...), sans les relevés du banc."""
         try:
-            out |= {c.pid for c in self.proc.children(recursive=True)}
+            return [c for c in self.proc.children(recursive=True)
+                    if not c.name().lower().startswith(self.MINE)]
         except Exception:
-            pass
-        return out
+            return []
+
+    def pids(self) -> set[int]:
+        return {self.proc.pid} | {c.pid for c in self.children()}
 
     def reset_peaks(self) -> None:
         self.ram_peak, self.gpu_total_peak, self.gpu_own_peak = self.ram, self.gpu_total, self.gpu_own
@@ -310,7 +315,7 @@ class Memory:
         while not self._stop.wait(0.1):
             try:
                 total = self.proc.memory_info().rss
-                for child in self.proc.children(recursive=True):
+                for child in self.children():
                     try:
                         total += child.memory_info().rss
                     except Exception:
@@ -353,11 +358,7 @@ class Memory:
         """RAM de chaque processus au moment présent : rss (ensemble de travail sous Windows) et
         mémoire privée (ce que le processus a vraiment demandé)."""
         out = {}
-        try:
-            procs = [self.proc, *self.proc.children(recursive=True)]
-        except Exception:
-            procs = [self.proc]
-        for p in procs:
+        for p in [self.proc, *self.children()]:
             try:
                 info = p.memory_info()
                 private = getattr(info, "private", None)
