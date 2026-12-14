@@ -11,6 +11,7 @@ Licence du modèle : Coqui Public Model License (usage non commercial).
 
 from __future__ import annotations
 
+import gc
 import logging
 import os
 import re
@@ -18,7 +19,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import download, light
+from . import accel, download, light
 from .download import File
 from .paths import MODELS_DIR
 
@@ -27,6 +28,8 @@ log = logging.getLogger(__name__)
 SR = 24000
 COND_SECONDS = 60  # durée d'extraits lue pour le ton (au total) et pour le timbre (par extrait)
 CODES_PER_SECOND = 22050 / 1024  # pas de génération du modèle
+BITS = 8  # poids du modèle sur une carte graphique
+PIECE, MARGIN = 128, 32  # son fabriqué par morceaux de 1,4 s, et ce qu'il lui faut de chaque côté
 LICENSE_URL = "https://coqui.ai/cpml"
 MODEL_DIR = MODELS_DIR / "xtts_v2"
 _SHARED = (
@@ -80,8 +83,66 @@ def longest(text: str) -> float:
     return light.longest(re.sub(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]", "000", spoken))
 
 
+def _short_memory(steps: int = 128):
+    """Mémoire de travail d'une phrase : en demi-précision, et agrandie par paliers. Celle de
+    transformers est recopiée à chaque pas, ce qui éparpille la mémoire de la carte."""
+    import torch
+    from transformers.cache_utils import Cache, DynamicLayer
+
+    class Layer(DynamicLayer):
+        length = 0
+
+        def get_seq_length(self) -> int:
+            return self.length
+
+        def reset(self) -> None:
+            self.keys = self.values = None
+            self.length = 0
+
+        def _room(self, old, like, size: int):
+            new = torch.empty(*like.shape[:2], size, like.shape[3], dtype=torch.float16, device=like.device)
+            if self.length:
+                new[:, :, :self.length] = old[:, :, :self.length]
+            return new
+
+        def update(self, key_states, value_states, *args, **kwargs):
+            end = self.length + key_states.shape[2]
+            if self.keys is None or end > self.keys.shape[2]:
+                size = (end + steps) // steps * steps
+                self.keys = self._room(self.keys, key_states, size)
+                self.values = self._room(self.values, value_states, size)
+                self.is_initialized = True
+            self.keys[:, :, self.length:end] = key_states
+            self.values[:, :, self.length:end] = value_states
+            self.length = end
+            return self.keys[:, :, :end].to(key_states.dtype), self.values[:, :, :end].to(value_states.dtype)
+
+    return Cache(layer_class_to_replicate=Layer)
+
+
+def _in_pieces(decode):
+    """Fabrique le son par morceaux : la mémoire demandée ne dépend plus de la longueur de la phrase.
+    Chaque morceau est calculé avec ses voisins, puis rogné : le son est le même que d'un seul tenant."""
+    import torch
+
+    def decode_pieces(z, g=None):
+        total, out = z.shape[-1], []
+        for start in range(0, total, PIECE):
+            end = min(total, start + PIECE)
+            left, right = max(0, start - MARGIN), min(total, end + MARGIN)
+            wav = decode(z[..., left:right], g=g)
+            rate = wav.shape[-1] // (right - left)
+            out.append(wav[..., (start - left) * rate: (end - left) * rate].cpu())
+        return torch.cat(out, dim=-1)
+
+    return decode_pieces
+
+
 class ClassicModel:
     """XTTS-v2 chargé directement (sans le gestionnaire de Coqui)."""
+
+    device = "cpu"
+    _memory = None  # mémoire de travail de la phrase en cours, sur une carte graphique
 
     def __init__(self, model_dir: Path, device: str):
         os.environ["COQUI_TOS_AGREED"] = "1"  # licence acceptée dans l'interface
@@ -96,34 +157,92 @@ class ClassicModel:
             return torch.from_numpy(load_mono(path, sampling_rate)).unsqueeze(0)
 
         xtts_module.load_audio = _load_audio
-        config = XttsConfig()
-        config.load_json(str(Path(model_dir) / "config.json"))
-        self.xtts = xtts_module.Xtts(config)
-        self.xtts.load_checkpoint(config, checkpoint_dir=str(model_dir), eval=True)
-        self.device = "cpu"
-        self.to(device)
+
+        class Xtts(xtts_module.Xtts):
+            # Le modèle est réparti entre la carte et le processeur : on lui dit où calculer.
+            device = "cpu"
+
+        self._new = Xtts
+        self._config = XttsConfig()
+        self._config.load_json(str(Path(model_dir) / "config.json"))
+        self.model_dir = Path(model_dir)
+        self._load(device)
+
+    def _load(self, device: str) -> None:
+        self.xtts = self._new(self._config)
+        self.xtts.load_checkpoint(self._config, checkpoint_dir=str(self.model_dir), eval=True)
+        self.device = device
+        if device in ("cpu", "mps"):  # Mac : la mémoire est partagée avec le processeur
+            self.xtts.to(device)
+            self.xtts.device = device
+        else:
+            self._to_card(device)
+
+    def _to_card(self, device: str) -> None:
+        """Sur la carte : ce qui sert à chaque phrase, compressé. L'analyse d'une voix, faite une
+        seule fois, reste sur le processeur."""
+        import torch
+
+        from . import compact
+
+        xtts, gpt = self.xtts, self.xtts.gpt
+        compact.compress(gpt.gpt, BITS, torch.float32)
+        for module in (gpt.gpt, gpt.text_embedding, gpt.mel_embedding, gpt.text_pos_embedding,
+                       gpt.mel_pos_embedding, gpt.final_norm, gpt.mel_head, gpt.gpt_inference,
+                       xtts.hifigan_decoder.waveform_decoder):
+            module.to(device)
+        gpt.gpt.config.use_cache = False  # la relecture finale de la phrase n'a pas besoin de mémoire
+        replay = gpt.forward
+
+        def replay_alone(*args, **kwargs):
+            self._memory.reset()
+            accel.release_memory(torch, device)
+            return replay(*args, **kwargs)
+
+        gpt.forward = replay_alone
+        decoder = xtts.hifigan_decoder.waveform_decoder
+        decoder.forward = _in_pieces(decoder.forward)
+        xtts.device = device
 
     def to(self, device: str) -> "ClassicModel":
-        self.xtts = self.xtts.to(device)
-        self.device = device
+        """Les poids compressés ne servent que sur une carte : on relit le modèle."""
+        if device != self.device:
+            self.xtts = self._memory = None
+            gc.collect()  # rend la mémoire de la carte avant de relire
+            self._load(device)
         return self
 
     def latents(self, paths: list[str]):
         """(latent de ton, empreinte de timbre) calculés sur les extraits : 60 s s'ils les ont."""
-        return self.xtts.get_conditioning_latents(
-            audio_path=list(paths), gpt_cond_len=COND_SECONDS, max_ref_length=COND_SECONDS, sound_norm_refs=False
-        )
+        def analyze():
+            return self.xtts.get_conditioning_latents(
+                audio_path=list(paths), gpt_cond_len=COND_SECONDS, max_ref_length=COND_SECONDS, sound_norm_refs=False
+            )
+
+        if self.device in ("cpu", "mps"):
+            return analyze()
+        self.xtts.device = "cpu"  # voir _to_card
+        try:
+            return tuple(latent.to(self.device) for latent in analyze())
+        finally:
+            self.xtts.device = self.device
 
     def speak(self, text: str, language: str | None, gpt, spk, temperature: float = 0.7) -> np.ndarray:
         """Une phrase -> signal float32 à 24 kHz. Sans limite, une phrase de trois mots qui ne
         s'arrête pas durerait 25 s."""
+        import torch
+
         head = self.xtts.gpt
         usual = head.max_gen_mel_tokens  # limite du modèle, quel que soit le texte
         codes = min(usual, int(longest(text) * CODES_PER_SECOND))
 
         def ask() -> np.ndarray:
+            extra = {}
+            if self.device not in ("cpu", "mps"):
+                accel.release_memory(torch, self.device)  # ne pas empiler les réserves des phrases passées
+                self._memory = extra["past_key_values"] = _short_memory()
             wav = self.xtts.inference(text, xtts_language(language), gpt, spk, temperature=temperature,
-                                      speed=1.0, enable_text_splitting=False)["wav"]
+                                      speed=1.0, enable_text_splitting=False, **extra)["wav"]
             if hasattr(wav, "cpu"):
                 wav = wav.cpu().numpy()
             return np.asarray(wav, dtype=np.float32)

@@ -696,7 +696,7 @@ def test_intel_gpu_keeps_classic_on_gpu(tmp_path, monkeypatch):
     assert created == ["cpu"] and eng.device == "xpu"
 
 
-@pytest.mark.parametrize("free_gb, kept", [(3, False), (12, True)])
+@pytest.mark.parametrize("free_gb, kept", [(1, False), (12, True)])
 def test_other_engine_unloaded_when_gpu_is_small(monkeypatch, fake_model, fake_classic, free_gb, kept):
     import torch
 
@@ -715,7 +715,7 @@ def test_other_engine_unloaded_when_gpu_is_small(monkeypatch, fake_model, fake_c
 @pytest.fixture
 def small_gpu(monkeypatch, engine, fake_light):
     """Carte simulée : chaque moteur chargé occupe sa place ; small_gpu(Go) choisit sa taille."""
-    size = {"expressif": 6.5, "classique": 2.2, "leger": 0.8}
+    size = {"expressif": 1.1, "classique": 0.9, "leger": 0.8}
     monkeypatch.setattr(engine_mod.accel, "release_memory", lambda torch, device: None)
     engine.requested_device = engine.device = "cuda"
     engine._model = engine._classic = None
@@ -732,20 +732,20 @@ def small_gpu(monkeypatch, engine, fake_light):
 
 
 def test_big_engine_stops_the_light_one_only_if_needed(small_gpu, fake_classic, fake_light):
-    eng = small_gpu(9)
+    eng = small_gpu(2.4)
     eng._classic, eng._light = fake_classic, fake_light
     assert eng._make_room("expressif") and eng._classic is None and eng._light is fake_light
-    eng = small_gpu(7.5)
+    eng = small_gpu(1.7)
     assert eng._make_room("expressif") and eng._light is None and fake_light.closed
 
 
 def test_light_engine_never_evicts_a_busy_one(small_gpu, fake_model, monkeypatch):
-    """Voix légères et expressives qui alternent : pas de rechargement de 5 Go à chaque message."""
+    """Voix légères et expressives qui alternent : pas de rechargement du gros moteur à chaque message."""
     created = []
     monkeypatch.setattr(engine_mod.light, "LightModel",
                         lambda s, d, cpu: created.append(cpu) or type(
                             "L", (), {"cpu": cpu, "retry": engine_mod.accel.CardRetry()})())
-    eng = small_gpu(7.0)
+    eng = small_gpu(1.6)
     eng._model = fake_model
     eng._last_used["expressif"] = engine_mod.time.monotonic()
     eng.load_light()
@@ -757,7 +757,7 @@ def test_light_engine_never_evicts_a_busy_one(small_gpu, fake_model, monkeypatch
 
 
 def test_light_engine_returns_when_the_card_is_free(small_gpu, fake_light, light_voice, clock, fake_model):
-    eng = small_gpu(7.0)
+    eng = small_gpu(1.6)
     eng._model, fake_light.cpu = fake_model, True  # carte pleine au démarrage
     eng._last_used["expressif"] = engine_mod.time.monotonic()
     eng._light = fake_light
@@ -807,7 +807,7 @@ def test_release_waits_for_the_engine_then_checks_again(engine, fake_classic):
 @pytest.mark.parametrize("first, second", [("expressif", "classique"), ("classique", "expressif")])
 def test_big_engines_take_turns_on_a_small_card(small_gpu, voice, classic_voice, fake_model, fake_classic,
                                                 tmp_path, monkeypatch, first, second):
-    """Carte de 8 Go : jamais les deux gros moteurs à la fois, et chaque voix est lue."""
+    """Il reste 2 Go sur la carte : jamais les deux gros moteurs à la fois, et chaque voix est lue."""
     from saumon_tts import classic, expressive
 
     monkeypatch.setattr(classic, "ensure_model_downloaded", lambda: "dir")
@@ -815,7 +815,7 @@ def test_big_engines_take_turns_on_a_small_card(small_gpu, voice, classic_voice,
     monkeypatch.setattr(engine_mod, "ensure_model_downloaded", lambda: tmp_path)
     monkeypatch.setattr(expressive, "ExpressiveModel", lambda d, dev: fake_model)
     monkeypatch.setattr(engine_mod, "OLD_MODEL_DIR", tmp_path / "absent")
-    eng = small_gpu(8)
+    eng = small_gpu(2)
     eng.device = "cpu"  # les faux latents ne quittent pas le processeur ; seule la mémoire est simulée
     voices = {"expressif": voice, "classique": classic_voice}
     for name in (first, second, first):

@@ -11,6 +11,7 @@ import logging
 import os
 import re
 import time
+from contextlib import contextmanager
 
 from .download import DownloadError
 
@@ -178,6 +179,17 @@ def release_memory(torch, device: str) -> None:
     """Rend à la carte la mémoire que PyTorch gardait en réserve."""
     if device in ("cuda", "xpu"):
         _safe(getattr(torch, device).empty_cache)
+
+
+@contextmanager
+def few_threads(torch):
+    """Calcul sur le processeur qui laisse des cœurs au jeu : ici, 4 fils vont aussi vite que 8."""
+    before = torch.get_num_threads()
+    torch.set_num_threads(min(4, before))
+    try:
+        yield
+    finally:
+        torch.set_num_threads(before)
 
 
 def keep_full_speed() -> bool:

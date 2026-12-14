@@ -36,7 +36,7 @@ log = logging.getLogger(__name__)
 SAMPLE_RATE = OUTPUT_SR  # son produit par l'appli (le classique, à 24 kHz, est converti)
 CACHE_VERSION = 3  # 1 = XTTS (latents.pt), 2 = Chatterbox, 3 = VoxCPM2 (voix.pt)
 # Mémoire graphique à avoir de libre avant de charger un moteur (Go).
-VRAM_NEEDED = {ENGINE_EXPRESSIVE: 7.0, ENGINE_CLASSIC: 2.5, ENGINE_LIGHT: 1.0}
+VRAM_NEEDED = {ENGINE_EXPRESSIVE: 1.3, ENGINE_CLASSIC: 1.2, ENGINE_LIGHT: 1.0}
 IDLE_SECONDS = 300  # un moteur qui n'a pas servi depuis peut laisser sa place au moteur léger
 PAUSE_SECONDS = 0.15  # silence après chaque morceau de phrase
 END_SECONDS = 0.25    # silence ajouté à la toute fin : la sortie audio peut couper les dernières ms
