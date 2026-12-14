@@ -197,3 +197,59 @@ def test_memory_cache_signature_and_forget():
 
 def test_signature_of_missing_file(tmp_path):
     assert files_signature([tmp_path / "absent.wav"], 1.0) == (1.0, (("absent.wav", None, None),))
+
+
+# --------------------------------------------------------------------------- extrait imité du léger sur disque
+@pytest.fixture
+def counted_refs(monkeypatch):
+    refs = []
+    real = engine_mod.light.reference
+    monkeypatch.setattr(engine_mod.light, "reference", lambda s, calm=True: refs.append(calm) or real(s, calm))
+    return refs
+
+
+def _relaunch():
+    """Nouveau moteur, mémoire vide : comme au lancement suivant de l'appli."""
+    fresh = TTSEngine("cpu")
+    fresh._device_ready = True
+    return fresh
+
+
+def test_light_reference_is_kept_on_disk_for_the_next_launch(engine, light_voice, counted_refs):
+    first = engine.backends["leger"].ref(light_voice)
+    assert counted_refs == [True] and (light_voice.folder / engine_mod.REF_FILE).exists()
+    again = _relaunch().backends["leger"].ref(light_voice)
+    assert again == first and counted_refs == [True]  # relu, pas recalculé
+
+
+def test_light_reference_on_disk_follows_the_samples(engine, light_voice, counted_refs):
+    import soundfile as sf
+
+    engine.backends["leger"].ref(light_voice)
+    sample = light_voice.folder / light_voice.samples[0]
+    audio, sr = sf.read(sample)
+    sf.write(sample, audio * 0.5, sr)
+    st = os.stat(sample)
+    os.utime(sample, ns=(st.st_atime_ns, st.st_mtime_ns + 10**9))
+    _relaunch().backends["leger"].ref(light_voice)  # même sans drop_caches : signature différente
+    assert counted_refs == [True, True]
+    light_voice.drop_caches()
+    assert not (light_voice.folder / engine_mod.REF_FILE).exists()
+
+
+def test_light_emotion_reference_on_disk_is_not_a_sample(engine, light_voice, library, audio_factory,
+                                                          counted_refs):
+    library.set_style_samples("Plume", "angry", [str(audio_factory("colere.wav"))])
+    voice = library.get("Plume")
+    engine.backends["leger"].ref(voice, ("angry",))
+    assert (voice.style_dir("angry") / engine_mod.REF_FILE).exists()
+    assert not any(p.endswith(engine_mod.REF_FILE) for p in voice.style_samples("angry") + voice.all_samples())
+    _relaunch().backends["leger"].ref(voice, ("angry",))
+    assert counted_refs == [False]
+
+
+def test_damaged_light_reference_is_computed_again(engine, light_voice, counted_refs):
+    (light_voice.folder / engine_mod.REF_FILE).write_bytes(b"abime")
+    ref = engine.backends["leger"].ref(light_voice)
+    assert ref and counted_refs == [True]
+    assert _relaunch().backends["leger"].ref(light_voice) == ref and counted_refs == [True]

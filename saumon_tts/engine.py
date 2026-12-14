@@ -547,13 +547,20 @@ class LightBackend:
         pass  # jamais appelé : follows_card est faux
 
     def ref(self, voice: Voice, keys=()) -> bytes:
-        """Extrait que le modèle imite : celui de l'émotion demandée si la voix en a un, sinon la voix."""
+        """Extrait que le modèle imite : celui de l'émotion demandée si la voix en a un, sinon la voix.
+
+        Le choisir prend plusieurs secondes (analyse de chaque passage de 15 s) : il est gardé
+        dans le dossier de la voix (REF_FILE), avec la signature des extraits d'où il vient."""
         found = _own_emotion(voice, keys)
         key, paths = (_voice_key(voice, found[0]), found[1]) if found else (_voice_key(voice), voice.sample_paths)
+        folder = voice.style_dir(found[0]) if found else voice.folder
         signature = files_signature(paths, voice.created)
         ref = self.refs.get(key, signature)
         if ref is None:
-            ref = light.reference(_load_samples(paths), calm=found is None)
+            ref = _read_ref(folder / REF_FILE, signature)
+            if ref is None:
+                ref = light.reference(_load_samples(paths), calm=found is None)
+                _write_ref(folder / REF_FILE, ref, signature)
             self.refs.put(key, ref, signature)
         return ref
 
@@ -579,6 +586,42 @@ class LightBackend:
 
     def forget(self, folder: str) -> None:
         self.refs.forget(folder)
+
+
+REF_FILE = "leger.npz"  # extrait imité par le moteur léger (pas « .wav » : ce n'est pas un extrait de la voix)
+REF_VERSION = 1
+
+
+def _read_ref(path: Path, signature: tuple) -> bytes | None:
+    """Extrait imité gardé sur disque, s'il vient bien de ces extraits-là."""
+    import json
+
+    try:
+        with np.load(path, allow_pickle=False) as data:
+            if int(data["version"]) != REF_VERSION or str(data["signature"]) != json.dumps(signature):
+                return None
+            return data["wav"].tobytes()
+    except FileNotFoundError:
+        return None
+    except Exception as exc:  # fichier abîmé : recalculé
+        log.warning("Extrait imité ignoré (%s)", exc)
+        return None
+
+
+def _write_ref(path: Path, ref: bytes, signature: tuple) -> None:
+    import json
+
+    from .paths import retry
+
+    tmp = path.with_name(path.name + ".tmp")
+    try:
+        with open(tmp, "wb") as out:
+            np.savez(out, version=REF_VERSION, signature=json.dumps(signature),
+                     wav=np.frombuffer(ref, dtype=np.uint8))
+        retry(lambda: tmp.replace(path))  # tout ou rien
+    except OSError as exc:  # dossier en lecture seule, disque plein : il sera recalculé
+        log.warning("Extrait imité non gardé (%s)", exc)
+        tmp.unlink(missing_ok=True)
 
 
 # Moteurs connus, dans l'ordre où ils laissent leur place sur la carte graphique (le léger en

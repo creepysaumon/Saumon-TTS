@@ -178,8 +178,9 @@ class Voice:
         return root.is_dir() and any(root.rglob("*.wav"))
 
     def drop_caches(self) -> None:
-        """Les extraits ont changé : les deux moteurs doivent réanalyser la voix."""
-        for cache in (self.latents_path, self.cond_path, *self.folder.glob("styles/*/latents.pt")):
+        """Les extraits ont changé : les moteurs doivent réanalyser la voix."""
+        for cache in (self.latents_path, self.cond_path, self.folder / "leger.npz",
+                      *self.folder.glob("styles/*/latents.pt"), *self.folder.glob("styles/*/leger.npz")):
             cache.unlink(missing_ok=True)
 
     def styles_with_samples(self) -> list[str]:
