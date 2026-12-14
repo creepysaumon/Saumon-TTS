@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import collections
+import contextlib
 import logging
 import queue
 import re
@@ -21,6 +23,8 @@ from .voices import VoiceLibrary
 log = logging.getLogger(__name__)
 
 STUCK_SECONDS = 15  # lecture bien plus longue que son texte : la sortie ne répond plus
+AHEAD = 3            # messages fabriqués d'avance au plus (en plus de celui qu'on entend)
+MARGIN = 1.3         # la suite du message est supposée 30 % plus lente à fabriquer que le début
 
 
 def list_output_devices() -> list[tuple[int, str]]:
@@ -65,8 +69,69 @@ class _Job:
 
     def __init__(self, req: TTSRequest):
         self.req = req
-        self.audio: np.ndarray | None = None
+        self.audio: np.ndarray | None = None  # tout le message, quand il est prêt d'un seul tenant
+        self.parts: queue.Queue | None = None  # lecture progressive : morceaux, puis None à la fin
         self.skipped = threading.Event()
+
+
+def can_start(spent: float, ready: float, chars: int, left, margin: float = MARGIN) -> bool:
+    """La lecture peut-elle commencer sans trou, alors que la suite du message se fabrique encore ?
+
+    spent : secondes de calcul depuis le début du message ; ready : secondes de son déjà prêtes,
+    pour `chars` caractères ; left : longueur (caractères) de chaque morceau restant. La suite est
+    estimée au même débit (son par caractère) et à la même vitesse de calcul, `margin` fois plus
+    lente. Chaque morceau doit être prêt avant que la lecture l'atteigne."""
+    if not left:
+        return True
+    if ready <= 0 or chars <= 0:
+        return False
+    per_char, cost = ready / chars, spent / ready
+    done, heard = 0.0, ready
+    for size in left:
+        seconds = size * per_char
+        done += seconds * cost * margin
+        if done > heard:
+            return False
+        heard += seconds
+    return True
+
+
+class _Feed:
+    """Son à jouer, rempli au fur et à mesure, lu par la sortie audio (fonction de rappel)."""
+
+    def __init__(self):
+        self._blocks: collections.deque[np.ndarray] = collections.deque()
+        self._lock = threading.Lock()
+        self.closed = False  # plus rien ne viendra
+        self.played = 0      # échantillons remis à la sortie
+        self.missed = 0      # appels sans rien à jouer alors que la suite était attendue
+
+    def push(self, audio: np.ndarray) -> None:
+        if audio.size:
+            with self._lock:
+                self._blocks.append(audio.astype(np.float32, copy=False))
+
+    def empty(self) -> bool:
+        with self._lock:
+            return not self._blocks
+
+    def callback(self, outdata, frames, _time, _status) -> None:
+        out = outdata[:, 0] if outdata.ndim == 2 else outdata
+        filled = 0
+        with self._lock:
+            while filled < frames and self._blocks:
+                block = self._blocks[0]
+                n = min(frames - filled, block.size)
+                out[filled: filled + n] = block[:n]
+                filled += n
+                if n == block.size:
+                    self._blocks.popleft()
+                else:
+                    self._blocks[0] = block[n:]
+            if filled < frames and not self.closed:
+                self.missed += 1
+        out[filled:] = 0
+        self.played += filled
 
 
 class SpeechQueue:
@@ -82,7 +147,10 @@ class SpeechQueue:
         self.get_config = get_config
         self.on_event = on_event  # (type, texte) : "info" | "speaking" | "idle" | "error"
         self._requests: queue.Queue[_Job] = queue.Queue()
-        self._audio: queue.Queue[_Job] = queue.Queue(maxsize=2)
+        self._audio: queue.Queue[_Job] = queue.Queue()
+        # Place pour un message fabriqué d'avance : prise avant sa synthèse, rendue quand sa lecture
+        # commence. Le fil de synthèse n'attend donc jamais en tenant le verrou du moteur.
+        self._ahead = threading.Semaphore(AHEAD)
         self._jobs: list[_Job] = []  # tous les messages pas encore finis, dans l'ordre
         self._sd = None  # module sounddevice
         self._sound_lock = threading.Lock()  # tenu pendant une lecture
@@ -141,6 +209,8 @@ class SpeechQueue:
                         self._jobs.remove(q.get_nowait())
                     except queue.Empty:
                         break
+                    if q is self._audio:
+                        self._ahead.release()
 
     def set_paused(self, paused: bool) -> None:
         if paused:
@@ -165,27 +235,36 @@ class SpeechQueue:
     def _synth_loop(self) -> None:
         while True:
             job = self._requests.get()
+            self._ahead.acquire()
+            queued = False
             try:
-                ready = not job.skipped.is_set() and self._prepare(job)
+                queued = not job.skipped.is_set() and self._prepare(job)
             except Cancelled:
-                ready = False
+                pass
             except Exception as exc:
                 log.exception("Synthèse impossible")
                 self._tell("error", tr("Synthèse impossible : {error}", error=explain(exc)))
-                ready = False
-            if ready and not job.skipped.is_set():
+            finally:
+                if job.parts is not None:
+                    job.parts.put(None)  # fin du message, même coupé par une erreur
+            if job.parts is None and queued and not job.skipped.is_set():
                 self._audio.put(job)
-            else:
+            elif job.parts is None:
+                self._ahead.release()
                 self._finish(job)
 
     def _prepare(self, job: _Job) -> bool:
+        """Fabrique le message. Un message de plusieurs morceaux passe en lecture progressive
+        (job.parts, mis dans la file de lecture) dès que la suite peut arriver à temps ; sinon
+        il sort d'un seul tenant (job.audio)."""
         req = job.req
         voice = self.library.get(req.voice)
         if voice is None:
             self._tell("error", tr("Voix introuvable : {name}", name=req.voice))
             return False
         audio_cfg = self.get_config()["audio"]
-        job.audio = self.engine.synthesize(
+        start = time.monotonic()
+        pieces = self.engine.stream(
             req.text,
             voice,
             speed=float(audio_cfg.get("speed", 1.0)),
@@ -193,6 +272,24 @@ class SpeechQueue:
             get_voice=self.library.get,
             cancelled=job.skipped.is_set,
         )
+        held: list[np.ndarray] = []
+        chars = 0
+        with contextlib.closing(pieces):
+            for piece in pieces:
+                if job.parts is not None:
+                    job.parts.put(piece.audio)
+                    continue
+                held.append(piece.audio)
+                chars += piece.chars
+                ready = sum(a.size for a in held) / SAMPLE_RATE
+                if piece.left and not job.skipped.is_set() and can_start(time.monotonic() - start, ready, chars, piece.left):
+                    job.parts = queue.Queue()
+                    for audio in held:
+                        job.parts.put(audio)
+                    held = []
+                    self._audio.put(job)
+        if job.parts is None:
+            job.audio = held[0] if len(held) == 1 else np.concatenate(held).astype(np.float32)
         return True
 
     def _play_loop(self) -> None:
@@ -202,6 +299,7 @@ class SpeechQueue:
             log.exception("Système audio indisponible")
         while True:
             job = self._audio.get()
+            self._ahead.release()
             while self._paused.is_set() and not job.skipped.is_set():
                 time.sleep(0.2)
             if not job.skipped.is_set():
@@ -257,6 +355,9 @@ class SpeechQueue:
         return found[0]
 
     def _play(self, job: _Job) -> None:
+        if job.parts is not None:
+            self._play_parts(job)
+            return
         with self._sound_lock:
             sd = self._sound()
             audio_cfg = self.get_config()["audio"]
@@ -278,3 +379,61 @@ class SpeechQueue:
                     self._restart_sound()
                     raise RuntimeError(tr("la sortie audio ne répond pas : vérifie qu'elle est branchée, ou "
                                           "choisis-en une autre dans les Paramètres"))
+
+    def _play_parts(self, job: _Job) -> None:
+        """Lecture progressive : un seul flux audio pour tout le message, rempli au fur et à mesure.
+        Les morceaux se suivent sans trou ; !ttsskip coupe dans les 50 ms."""
+        with self._sound_lock:
+            sd = self._sound()
+            audio_cfg = self.get_config()["audio"]
+            volume = max(0.0, min(1.5, float(audio_cfg.get("volume", 0.9))))
+            feed = _Feed()
+
+            def open_stream():
+                return sd.OutputStream(samplerate=SAMPLE_RATE, channels=1, dtype="float32",
+                                       device=self._output(audio_cfg.get("output_device")), callback=feed.callback)
+
+            try:
+                stream = open_stream()
+            except Exception as exc:  # appareil débranché depuis la dernière lecture
+                log.warning("Sortie audio : %s. Nouvel essai avec la liste à jour.", exc)
+                self._restart_sound()
+                stream = open_stream()
+            try:
+                self._feed(job, feed, stream, volume)
+            finally:
+                stream.close()
+            if feed.missed:
+                log.info("Lecture progressive : %d attentes de la suite du message.", feed.missed)
+
+    def _feed(self, job: _Job, feed: _Feed, stream, volume: float) -> None:
+        def pour() -> bool:
+            """Verse les morceaux arrivés ; faux une fois le dernier versé."""
+            while True:
+                try:
+                    part = job.parts.get_nowait()
+                except queue.Empty:
+                    return True
+                if part is None:
+                    feed.closed = True
+                    return False
+                feed.push(np.clip(part * volume, -1, 1))
+
+        pour()
+        stream.start()
+        played, since = feed.played, time.monotonic()
+        while True:
+            if job.skipped.wait(0.05):
+                stream.abort()
+                return
+            more = pour() if not feed.closed else False
+            if feed.played != played or (feed.empty() and more):  # la sortie avance, ou attend la suite
+                played, since = feed.played, time.monotonic()
+            elif time.monotonic() - since > STUCK_SECONDS:  # casque débranché : la sortie ne lit plus rien
+                stream.abort()
+                self._restart_sound()
+                raise RuntimeError(tr("la sortie audio ne répond pas : vérifie qu'elle est branchée, ou "
+                                      "choisis-en une autre dans les Paramètres"))
+            if feed.closed and feed.empty():
+                stream.stop()  # attend la fin de ce que la sortie a déjà reçu
+                return

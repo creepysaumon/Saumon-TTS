@@ -79,8 +79,8 @@ def test_speed_and_temperature_passed(sq, fake_sd, fake_model, cfg):
     cfg["audio"]["speed"] = 1.3
     cfg["audio"]["temperature"] = 0.4
     seen = {}
-    real = sq.engine.synthesize
-    sq.engine.synthesize = lambda *a, **k: seen.update(k) or real(*a, **k)
+    real = sq.engine.stream
+    sq.engine.stream = lambda *a, **k: seen.update(k) or real(*a, **k)
     sq.add(req("vite"))
     assert fake_sd.wait_played(1)
     assert seen["speed"] == 1.3 and seen["temperature"] == 0.4
