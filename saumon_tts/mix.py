@@ -34,13 +34,23 @@ def is_voice(part) -> bool:
 
 
 def _levels(parts: list, sr: int) -> list[float]:
-    """Volume voulu pour chaque bruitage : celui de la phrase d'avant, sinon de celle d'après."""
-    voice = [sounds.loudness(p, sr) if is_voice(p) else None for p in parts]
+    """Volume voulu pour chaque bruitage : celui de la phrase d'avant, sinon de celle d'après.
+    Seules les phrases voisines d'un bruitage sont mesurées."""
+    voices = [i for i, p in enumerate(parts) if is_voice(p)]
+    measured: dict[int, float] = {}
+
+    def level(i: int) -> float:
+        if i not in measured:
+            measured[i] = sounds.loudness(parts[i], sr)
+        return measured[i]
+
     levels = []
     for i, part in enumerate(parts):
         if isinstance(part, Sound):
-            near = [v for v in voice[:i][::-1] + voice[i + 1:] if v is not None]
-            levels.append(float(np.clip(near[0], *SPEECH_RANGE)) if near else sounds.DEFAULT_LOUDNESS)
+            before = [v for v in voices if v < i]
+            after = [v for v in voices if v > i]
+            near = before[-1] if before else after[0] if after else None
+            levels.append(float(np.clip(level(near), *SPEECH_RANGE)) if near is not None else sounds.DEFAULT_LOUDNESS)
     return levels
 
 
@@ -52,7 +62,7 @@ def assemble(groups, speed: float, sr: int, stretch, rng: np.random.Generator | 
     parts = [p for _, p in flat]
     count = sum(isinstance(p, Sound) for p in parts)
     extra = max(0, sounds.MAX_SOUNDS_PER_MESSAGE - count) if count == 1 else 0  # déjà une rafale sinon
-    levels = iter(_levels(parts, sr))
+    levels = iter(_levels(parts, sr) if count else ())  # sans bruitage : aucune mesure de volume
     solid = [k for k, p in enumerate(parts) if isinstance(p, Sound) or is_voice(p)]
     out: list[list[np.ndarray]] = [[] for _ in groups]
 
