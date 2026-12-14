@@ -108,3 +108,8 @@ def test_expressive_memory_grows_with_the_sentence(monkeypatch):
     assert memory.get_layer_cache(2)[0][0, 0, 7:20, 0].tolist() == list(range(7, 20))
     memory.fill_caches(past)  # nouvel essai de la même phrase
     assert memory.current_length == 7 and memory.kv_cache.shape[4] == 8
+
+
+def test_link_speed_gives_up_after_a_while(monkeypatch):
+    monkeypatch.setattr(torch.Tensor, "pin_memory", lambda self: self)
+    assert compact.link_speed("cpu", enough=float("inf"), patience=0.05) > 0  # jamais assez rapide

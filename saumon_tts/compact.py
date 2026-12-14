@@ -90,12 +90,14 @@ def keep_in_ram(module: nn.Module) -> None:
             layer.__dict__["block"] = block   # plus un « buffer » : .to() ne le déplace pas
 
 
-def link_speed(device: str, size: int = 64 * 2**20) -> float:
-    """Vitesse d'envoi du PC vers la carte, en Go/s."""
+def link_speed(device: str, enough: float, patience: float = 1.5) -> float:
+    """Vitesse d'envoi du PC vers la carte, en Go/s. La liaison d'une carte au repos tourne au
+    ralenti et met un moment à accélérer : on insiste, jusqu'à `patience` secondes."""
+    size = 64 * 2**20
     data = torch.empty(size, dtype=torch.uint8).pin_memory()
-    best = float("inf")
-    for _ in range(4):  # le premier envoi réveille la carte
+    best, begin = 0.0, time.perf_counter()
+    while best < enough and time.perf_counter() - begin < patience:
         start = time.perf_counter()
         data.to(device)
-        best = min(best, time.perf_counter() - start)
-    return size / best / 2**30
+        best = max(best, size / 2**30 / (time.perf_counter() - start))
+    return best

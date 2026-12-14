@@ -339,9 +339,9 @@ class ExpressiveModel:
 
         tts = self.tts
         dtype = tts._dtype()
-        speed, free = link_speed(device), accel.free_memory(torch, device)
+        speed, free = link_speed(device, SLOW_LINK), accel.free_memory(torch, device)
         on_card = speed < SLOW_LINK and (free is None or free > ROOM_ON_CARD)
-        log.info("Envoi vers la carte : %.0f Go/s ; modèle de langage %s.", speed,
+        log.info("Envoi vers la carte : %.0f Go/s ou plus ; modèle de langage %s.", speed,
                  "sur la carte" if on_card else "dans la mémoire du PC")
         for lm in (tts.base_lm, tts.residual_lm):
             lm.kv_cache = _growing_memory(lm)

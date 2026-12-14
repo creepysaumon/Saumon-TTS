@@ -8,7 +8,7 @@ Logiciel de TTS (synthèse vocale) IA pour Twitch, Kick, YouTube et TikTok, qui 
 
 Trois moteurs de clonage open-source, **au choix pour chaque voix** (colonne **Moteur** de l'onglet *Voix*) :
 - **Léger** (par défaut) : **Qwen3-TTS 0.6B** ([Qwen](https://github.com/QwenLM/Qwen3-TTS), licence Apache 2.0), en version compressée, 10 langues. C'est le moins gourmand en mémoire graphique, pour en laisser au jeu et au stream. Il ne joue une émotion que si la voix a un extrait de cette émotion.
-- **Expressif** : **VoxCPM2** ([OpenBMB](https://github.com/OpenBMB/VoxCPM), licence Apache 2.0), 23 langues. Il joue les émotions à la demande en gardant le timbre de la voix, mais il lui faut une carte graphique avec 8 Go de mémoire ou plus.
+- **Expressif** : **VoxCPM2** ([OpenBMB](https://github.com/OpenBMB/VoxCPM), licence Apache 2.0), 23 langues. Il joue les émotions à la demande en gardant le timbre de la voix, et demande 1 à 2 Go de mémoire libre sur la carte graphique.
 - **Classique** : **XTTS-v2** de Coqui, le moteur des versions 0.1 à 0.2. 17 langues, parfois plus fidèle à certaines voix.
 
 Avec les moteurs Expressif et Classique, les émotions (`(angry)`, `(sad)`...) sont jouées par le modèle avec la voix clonée, sans effet sonore plaqué dessus.
@@ -36,7 +36,7 @@ Windows peut afficher « Windows a protégé votre ordinateur » : le programme 
 
 **Rien à installer avant** : Python est fourni, dans le sous-dossier `python\` du logiciel. Celui de ton PC, s'il y en a un, n'est pas touché. Pour désinstaller : *Paramètres Windows > Applications*. Tes réglages et tes voix sont gardés, sauf si tu demandes de les supprimer.
 
-Recommandé : une **carte graphique** et un pilote récent : 4 Go de VRAM pour le moteur classique, 8 Go ou plus pour l'expressif, environ 1 Go libre pour le léger (il utilise aussi le processeur pendant qu'il prépare une phrase). Pour streamer en jouant, prends le léger, et garde le même moteur pour toutes tes voix : chaque moteur utilisé occupe sa propre mémoire. Les GPU Intel servent aux moteurs léger et classique : l'expressif y tourne sur le processeur. Sans GPU, ça marche sur le processeur, mais un message prend plusieurs secondes, voire dizaines de secondes, à générer. Prévois environ 8 Go d'espace disque pour Python, PyTorch et le modèle léger ou classique, et 5 Go de plus pour l'expressif.
+Recommandé : une **carte graphique** et un pilote récent : avec environ 1 Go de mémoire libre pour le moteur léger ou le classique, 1 à 2 Go pour l'expressif. Le léger et l'expressif utilisent aussi le processeur pendant qu'ils préparent une phrase, et l'expressif garde une partie de son modèle dans la mémoire du PC. Pour streamer en jouant, prends le léger, et garde le même moteur pour toutes tes voix : chaque moteur utilisé occupe sa propre mémoire. Les GPU Intel servent aux moteurs léger et classique : l'expressif y tourne sur le processeur. Sans GPU, ça marche sur le processeur, mais un message prend plusieurs secondes, voire dizaines de secondes, à générer. Prévois environ 8 Go d'espace disque pour Python, PyTorch et le modèle léger ou classique, et 5 Go de plus pour l'expressif.
 
 L'installateur détecte ta carte et installe la bonne version de PyTorch :
 
