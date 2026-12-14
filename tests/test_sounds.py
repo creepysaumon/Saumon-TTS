@@ -1,10 +1,16 @@
-"""Bruitages : « (fart) »."""
+"""Bruitages : les pets, et ce que tous les bruitages ont en commun."""
+
+from dataclasses import replace
 
 import numpy as np
 import pytest
 
 from saumon_tts import sounds
 from saumon_tts.engine import SAMPLE_RATE
+
+
+def set_kind(monkeypatch, name, **changes):
+    monkeypatch.setitem(sounds.KINDS, name, replace(sounds.KINDS[name], **changes))
 
 
 def test_builtin_farts_present_and_credited():
@@ -39,7 +45,7 @@ def test_user_sounds_used(tmp_path, monkeypatch, audio_factory):
     (tmp_path / "user" / "fart" / "notes.txt").write_text("pas un son")
     assert [p.name for p in sounds.sample_files("fart")] == ["mon_pet.mp3"]
     called = []
-    monkeypatch.setattr(sounds, "synth_fart", lambda *a: called.append(1))
+    set_kind(monkeypatch, "fart", fallback=lambda *a: called.append(1))
     audio = sounds.fart(SAMPLE_RATE, np.random.default_rng(0))
     assert not called and audio.size > 0.3 * SAMPLE_RATE
 
@@ -73,10 +79,9 @@ def test_fart_stays_natural(monkeypatch):
 
 # --------------------------------------------------------------------------- diversité
 # Tirages à graine fixe et mémoire neuve : le résultat est toujours le même, jamais au hasard.
-def draw(n, monkeypatch, double=0.0, triple=0.0):
-    """n pets à la suite, avec les enregistrements choisis pour chacun."""
-    monkeypatch.setattr(sounds, "DOUBLE_CHANCE", double)
-    monkeypatch.setattr(sounds, "TRIPLE_CHANCE", triple)
+def draw(n, monkeypatch, double=0.0, triple=0.0, name="fart"):
+    """n bruitages à la suite, avec les enregistrements choisis."""
+    set_kind(monkeypatch, name, double=double, triple=triple)
     memory, rng, picked = sounds.Memory(), np.random.default_rng(1234), []
     real = memory.pick
 
@@ -85,7 +90,7 @@ def draw(n, monkeypatch, double=0.0, triple=0.0):
         return picked[-1]
 
     memory.pick = pick
-    return [sounds.fart(SAMPLE_RATE, rng, memory=memory) for _ in range(n)], picked
+    return [sounds.play(name, SAMPLE_RATE, rng, memory=memory) for _ in range(n)], picked
 
 
 def spectrum(audio):
@@ -96,10 +101,11 @@ def spectrum(audio):
     return 10 * np.log10(bands / bands.sum() + 1e-6)
 
 
-def test_no_close_repeat(monkeypatch):
-    _, picked = draw(200, monkeypatch)
+@pytest.mark.parametrize("name", list(sounds.KINDS))
+def test_no_close_repeat(monkeypatch, name):
+    _, picked = draw(400, monkeypatch, name=name)
     names = [s.path.name for s in picked]
-    files = sounds.sample_files("fart")
+    files = sounds.sample_files(name)
     assert set(names) == {f.name for f in files}  # tous servent
     away = len(files) * 3 // 5
     assert all(len(set(names[i:i + away])) == away for i in range(len(names) - away))
@@ -123,8 +129,9 @@ def test_same_recording_never_twice_identical():
     assert abs(a.size / sample.audio.size - 1) < 0.5  # mais reconnaissable
 
 
-def test_same_seed_same_fart():
-    a, b = (sounds.fart(SAMPLE_RATE, np.random.default_rng(7), memory=sounds.Memory()) for _ in range(2))
+@pytest.mark.parametrize("name", list(sounds.KINDS))
+def test_same_seed_same_sound(name):
+    a, b = (sounds.play(name, SAMPLE_RATE, np.random.default_rng(7), memory=sounds.Memory()) for _ in range(2))
     assert np.array_equal(a, b)
 
 
@@ -140,6 +147,33 @@ def test_double_and_triple(monkeypatch):
     sounds_only_one.pick = lambda *a, **k: calls.append(1) or real(*a, **k)
     sounds.fart(SAMPLE_RATE, np.random.default_rng(0), memory=sounds_only_one, extra=0)
     assert calls == [1]  # plus de place dans le message : pas de rafale
+
+
+@pytest.mark.parametrize("name", list(sounds.KINDS))
+def test_series_rhythm_is_never_regular(monkeypatch, name):
+    """Les deux silences d'un triple diffèrent toujours nettement, dans les bornes du bruitage."""
+    set_kind(monkeypatch, name, double=0.0, triple=1.0)
+    monkeypatch.setattr(sounds, "_variant", lambda s, sr, rng, f: np.full(2400, 0.5, np.float32))
+    _, shortest, longest = sounds.KINDS[name].gap
+    triples = 0
+    for seed in range(60):
+        audio = sounds.play(name, SAMPLE_RATE, np.random.default_rng(seed), memory=sounds.Memory())
+        edges = np.flatnonzero(np.diff((audio == 0).astype(int)))
+        gaps = (edges[1::2] - edges[::2]) / SAMPLE_RATE
+        if len(gaps) == 2:
+            triples += 1
+            assert abs(gaps[1] - gaps[0]) > 0.199 * gaps[0]
+            assert shortest - 0.001 <= gaps.min() and gaps.max() <= longest + 0.001
+    assert triples > 20
+
+
+@pytest.mark.parametrize("name", list(sounds.KINDS))
+def test_every_kind_is_complete(name):
+    """Balises, dossier du streamer et secours : rien à câbler à la main pour un nouveau bruitage."""
+    kind = sounds.KINDS[name]
+    assert name in kind.aliases and all(sounds.SOUND_ALIASES[a] == name for a in kind.aliases)
+    assert (sounds.USER_SOUNDS_DIR / name).is_dir() and name in sounds.GENERATORS
+    assert kind.fallback(SAMPLE_RATE, np.random.default_rng(0)).size > 0
 
 
 def test_burst_stays_in_character():
@@ -162,8 +196,7 @@ def test_loudness_reference():
 
 
 def test_volume_follows_target(monkeypatch):
-    monkeypatch.setattr(sounds, "DOUBLE_CHANCE", 0.0)
-    monkeypatch.setattr(sounds, "TRIPLE_CHANCE", 0.0)
+    set_kind(monkeypatch, "fart", double=0.0, triple=0.0)
     for seed in range(20):
         audio = sounds.fart(SAMPLE_RATE, np.random.default_rng(seed), target=-20.0, memory=sounds.Memory())
         level = sounds.loudness(audio, SAMPLE_RATE)
