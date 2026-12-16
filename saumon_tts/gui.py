@@ -865,7 +865,7 @@ class MainWindow(QMainWindow):
         engines = self.voices.engines_to_load()
         if not engines or not self.voices.begin_loading():
             return
-        self.bridge.model_status.emit(tr("Modèle : chargement (premier lancement : téléchargement)..."))
+        self.bridge.model_status.emit(tr("Modèle : chargement..."))
 
         def work():
             try:

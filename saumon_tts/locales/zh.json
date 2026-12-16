@@ -74,7 +74,6 @@
  "Mise à jour": "更新",
  "Version installée : {version}": "已安装版本：{version}",
  "Vérifier au démarrage s'il existe une nouvelle version": "启动时检查是否有新版本",
- "Modèle : chargement (premier lancement : téléchargement)...": "模型：加载中（首次启动：正在下载）...",
  "Création de « {name} »...": "正在创建“{name}”...",
  "Ajout de l'extrait ({style})...": "正在添加片段（{style}）...",
  "nomdelavoix": "声音名",

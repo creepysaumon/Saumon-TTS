@@ -597,6 +597,19 @@ def test_download_progress_shown_then_removed(window_factory, qapp):
     assert w.model_label.text() == "Modèle : chargement..."
 
 
+def test_loading_message_does_not_mention_a_download(window_factory, audio_factory, monkeypatch):
+    """Modèles déjà sur le disque : annoncer un téléchargement faisait croire qu'ils revenaient à chaque fois."""
+    w = window_factory()
+    add_voice(w, audio_factory, "Saumon")
+    said = []
+    w.bridge.model_status.connect(said.append)
+    monkeypatch.setattr(w.voices, "engines_to_load", lambda: ("expressif",))
+    monkeypatch.setattr(w.voices, "begin_loading", lambda: True)
+    monkeypatch.setattr(w.voices, "load_engines", lambda engines: None)
+    w.load_model_async()
+    assert said[0] == "Modèle : chargement..."
+
+
 def test_gpu_fallback_shown_in_status(window_factory, qapp):
     w = window_factory()
     statuses = []
