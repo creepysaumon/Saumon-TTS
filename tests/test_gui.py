@@ -256,12 +256,16 @@ def test_engine_column(window_factory, qapp, audio_factory, fake_model, fake_cla
     add_voice(w, audio_factory, "Gadget", engine="expressif")
     engines = lambda: [w.voice_table.cellWidget(r, 2).currentData() for r in range(2)]  # noqa: E731
     assert engines() == ["classique", "expressif"]
+    prepared = []
+    w.bridge.engine_changed.connect(lambda *a: prepared.append(a))
     choose_engine(w, 1, "classique")  # sans sélectionner la ligne
     assert w.library.get("Gadget").engine == "classique" and w.library.get("Ana").engine == "classique"
     assert pump(qapp, lambda: fake_classic.latent_calls)
     choose_engine(w, 0, "expressif")
     assert w.library.get("Ana").engine == "expressif" and engines() == ["expressif", "classique"]
     assert pump(qapp, lambda: fake_model.analyze_calls)
+    # Supprimée pendant sa préparation, « Ana » donnerait une erreur affichée dans le test suivant.
+    assert pump(qapp, lambda: len(prepared) == 2) and not any(error for _message, error in prepared)
     w.remove_voice("Ana")  # les lignes remontent : chaque liste suit sa voix
     assert w.voice_table.cellWidget(0, 2).voice == "Gadget"
     assert w.voice_table.cellWidget(0, 2).currentData() == "classique"
