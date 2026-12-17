@@ -1,4 +1,4 @@
-"""Chargement audio de (presque) n'importe quel fichier, sans rien installer à part.
+"""Chargement audio de (presque) n'importe quel fichier, sans rien installer à part. Écriture en MP3.
 
 1. soundfile (libsndfile) : wav, flac, ogg/vorbis, opus, mp3, aiff... rapide.
 2. ffmpeg embarqué (paquet imageio-ffmpeg) : tout le reste, y compris m4a/aac,
@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import io
 import subprocess
 import sys
 from pathlib import Path
@@ -83,6 +84,17 @@ def load_mono(path: str, target_sr: int) -> np.ndarray:
     if sr != target_sr:
         audio = librosa.resample(audio, orig_sr=sr, target_sr=target_sr)
     return np.ascontiguousarray(audio, dtype=np.float32)
+
+
+def save_mp3(path: str | Path, audio: np.ndarray, sr: int) -> None:
+    """Enregistre un signal mono en MP3 (192 kbit/s), avec le libsndfile déjà fourni par soundfile."""
+    import soundfile as sf
+
+    # Encodé en mémoire d'abord : un encodage raté ne touche pas au fichier existant, et un fichier
+    # bloqué donne une PermissionError claire au lieu de l'erreur vague de libsndfile.
+    out = io.BytesIO()
+    sf.write(out, np.clip(audio, -1, 1), sr, format="MP3", bitrate_mode="CONSTANT", compression_level=0.4)
+    Path(path).write_bytes(out.getvalue())
 
 
 def prepare_sample(src: str, dst: str, sr: int = 24000, max_seconds: float = 180.0) -> float:

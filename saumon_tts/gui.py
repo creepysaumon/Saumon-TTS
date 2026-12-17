@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -24,13 +25,13 @@ from . import __version__, download, i18n, pending, styles, updater, windows_ins
 from . import update_dialog
 from . import chat_base, cleanup
 from . import config as config_mod
-from .audio_io import AUDIO_EXTENSIONS, VIDEO_EXTENSIONS
+from .audio_io import AUDIO_EXTENSIONS, VIDEO_EXTENSIONS, save_mp3
 from .commands import PERMISSION_LEVELS, CommandProcessor, TTSRequest
 from .config import load_config, save_config
 from . import classic as classic_mod
 from . import engine as engine_mod
 from . import light as light_mod
-from .engine import TTSEngine
+from .engine import SAMPLE_RATE, Cancelled, TTSEngine
 from .errors import explain
 from .i18n import tr
 from .manual import MAX_CHARS, build_manual
@@ -125,6 +126,7 @@ class Bridge(QObject):
     style_saved = Signal(str, str)  # message, erreur ("" si ok)
     voice_cleaned = Signal(str, str, bool)  # message, erreur ("" si ok), demandé par l'utilisateur
     cleaning = Signal(str)  # nettoyage en cours ("" : fini)
+    mp3_exported = Signal(str, str)  # fichier, erreur ("" si ok)
 
 
 class QtLogHandler(logging.Handler):
@@ -455,6 +457,7 @@ class MainWindow(QMainWindow):
 
         self.bridge.voice_cleaned.connect(self._on_voice_cleaned)
         self.bridge.cleaning.connect(self._on_cleaning)
+        self.bridge.mp3_exported.connect(self._on_mp3_exported)
 
         self._refresh_voices()
         # Déjà utilisé (ancienne licence acceptée, modèle déjà là) : chargement d'office.
@@ -665,6 +668,13 @@ class MainWindow(QMainWindow):
         self.test_text.setPlaceholderText(tr("Tu peux commencer par une variation, ex. (angry) ou (asmr)"))
         play = QPushButton("▶ " + tr("Lire"))
         play.clicked.connect(self.test_speak)
+        self.export_btn = QPushButton("💾 " + tr("Exporter en MP3") + "...")
+        self.export_btn.setToolTip(tr("Enregistre ce texte, lu par cette voix, dans un fichier MP3"))
+        self.export_btn.clicked.connect(self.export_mp3)
+        self._export_dir = ""  # dossier du dernier export
+        buttons = QHBoxLayout()
+        buttons.addWidget(play, 1)
+        buttons.addWidget(self.export_btn, 1)
         sim = QLineEdit()
         sim.setPlaceholderText(tr("Simuler un message du chat, ex. !tts saumon: bonjour"))
         sim.returnPressed.connect(lambda: self._simulate_chat(sim.text()))
@@ -673,7 +683,7 @@ class MainWindow(QMainWindow):
         form.addRow(tr("Voix"), self.test_voice)
         lay.addLayout(form)
         lay.addWidget(self.test_text, 1)
-        lay.addWidget(play)
+        lay.addLayout(buttons)
         lay.addWidget(QLabel(tr("Simulation du chat (comme si tu écrivais en tant que streamer) :")))
         lay.addWidget(sim)
         return w
@@ -1255,23 +1265,72 @@ class MainWindow(QMainWindow):
             self._refresh_voices()
 
     # ---------------------------------------------------------------- test
-    def test_speak(self):
+    def _test_request(self) -> TTSRequest | None:
+        """Le texte et la voix de l'onglet Tester, prêts à lire ; None s'il manque quelque chose."""
         voice = self.test_voice.currentText()
         text = self.test_text.toPlainText().strip()
         if not voice:
             QMessageBox.information(self, tr("Aucune voix"), tr("Crée d'abord une voix dans l'onglet Voix."))
-            return
+            return None
         selected = self.library.get(voice)
-        if text and self.ensure_license(selected.engine if selected else ENGINE_EXPRESSIVE):
+        if not text or not self.ensure_license(selected.engine if selected else ENGINE_EXPRESSIVE):
+            return None
+        if not self.config["tts"].get("allow_styles", True):
+            return TTSRequest("test", "Test", voice, styles.untag(text))
+        resolve = None
+        if self.config["tts"].get("allow_voice_choice", True):
+            resolve = lambda n: (v.name if (v := self.library.get(n)) else None)  # noqa: E731
+        text = " ".join(styles.normalize_inline(text, resolve).split())
+        return TTSRequest("test", "Test", voice, text, styles.used_styles(text))
+
+    def test_speak(self):
+        if req := self._test_request():
             self.load_model_async()
-            if self.config["tts"].get("allow_styles", True):
-                resolve = None
-                if self.config["tts"].get("allow_voice_choice", True):
-                    resolve = lambda n: (v.name if (v := self.library.get(n)) else None)  # noqa: E731
-                text = " ".join(styles.normalize_inline(text, resolve).split())
-                self.queue.add(TTSRequest("test", "Test", voice, text, styles.used_styles(text)))
+            self.queue.add(req)
+
+    def export_mp3(self):
+        """Fabrique le texte de l'onglet Tester et l'enregistre en MP3, sans le jouer."""
+        req = self._test_request()
+        if req is None:
+            return
+        folder = self._export_dir or QStandardPaths.writableLocation(QStandardPaths.MusicLocation)
+        name = re.sub(r'[<>:"/\\|?*]', "_", req.voice) + ".mp3"
+        chosen, _ = QFileDialog.getSaveFileName(
+            self, tr("Exporter en MP3"), str(Path(folder) / name), "MP3 (*.mp3)")
+        if not chosen:
+            return
+        path = Path(chosen)
+        if path.suffix.lower() != ".mp3":  # la fenêtre a demandé pour le nom sans « .mp3 », pas pour celui-ci
+            path = path.with_name(path.name + ".mp3")
+            if path.exists() and QMessageBox.question(
+                    self, tr("Exporter en MP3"),
+                    tr("Remplacer le fichier « {file} » ?", file=path.name)) != QMessageBox.Yes:
+                return
+        self._export_dir = str(path.parent)
+        self.export_btn.setEnabled(False)
+        self.export_btn.setText(tr("Export MP3 en cours..."))
+        self.load_model_async()
+
+        def work():
+            try:
+                save_mp3(path, self.queue.render(req), SAMPLE_RATE)
+            except Cancelled:  # fermeture de l'appli
+                return
+            except Exception as exc:
+                log.exception("Export MP3 impossible")
+                self.bridge.mp3_exported.emit(str(path), explain(exc))
             else:
-                self.queue.add(TTSRequest("test", "Test", voice, styles.untag(text)))
+                self.bridge.mp3_exported.emit(str(path), "")
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _on_mp3_exported(self, path: str, error: str):
+        self.export_btn.setText("💾 " + tr("Exporter en MP3") + "...")
+        self.export_btn.setEnabled(True)
+        if error:
+            QMessageBox.warning(self, tr("Exporter en MP3"), tr("Export MP3 impossible : {error}", error=error))
+        else:
+            self.statusBar().showMessage(tr("MP3 enregistré : {file}", file=path), 15000)
 
     def _simulate_chat(self, text: str):
         channel = self.channel_edit.text().strip().lower() or "moi"

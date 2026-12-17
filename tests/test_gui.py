@@ -423,6 +423,89 @@ def test_test_tab_without_voice(window_factory, dialogs):
     assert dialogs[-1][1] == "Aucune voix"
 
 
+@pytest.fixture
+def save_as(monkeypatch):
+    """Remplace la fenêtre « Enregistrer sous » : répond `answer`, garde le chemin proposé."""
+    class Dialog:
+        answer, proposed = "", []
+
+    def ask(parent, title, path, filters):
+        Dialog.proposed.append(Path(path))
+        return str(Dialog.answer), filters
+
+    Dialog.proposed = []
+    monkeypatch.setattr(gui_mod.QFileDialog, "getSaveFileName", staticmethod(ask))
+    return Dialog
+
+
+def test_export_mp3(window_factory, qapp, audio_factory, fake_sd, fake_model, save_as, tmp_path):
+    import soundfile as sf
+
+    w = window_factory(audio={"volume": 0.1})  # le volume d'écoute ne change pas le fichier
+    add_voice(w, audio_factory)
+    w.test_text.setPlainText("(angry) Tu as perdu.")
+    save_as.answer = tmp_path / "Été 日本.mp3"
+    w.export_btn.click()
+    assert not w.export_btn.isEnabled()
+    assert pump(qapp, w.export_btn.isEnabled)
+    assert save_as.proposed[0].name == "Saumon.mp3"
+    assert "MP3 enregistré" in w.statusBar().currentMessage() and "Exporter" in w.export_btn.text()
+    assert sf.info(str(save_as.answer)).format == "MP3"
+    audio, sr = sf.read(str(save_as.answer))
+    assert sr == 48000 and audio.ndim == 1 and len(audio) >= 48000 * 0.1 and abs(audio).max() > 0.4
+    assert fake_model.generate_calls[-1]["text"] == "Tu as perdu!"  # mêmes émotions qu'à la lecture
+    assert fake_sd.played == []
+    w.export_btn.click()  # le dossier est retenu
+    assert save_as.proposed[1].parent == tmp_path
+    assert pump(qapp, w.export_btn.isEnabled)
+
+
+def test_export_mp3_cancelled_or_nothing_to_say(window_factory, audio_factory, fake_model, save_as, dialogs):
+    w = window_factory()
+    w.export_mp3()
+    assert dialogs[-1][1] == "Aucune voix" and save_as.proposed == []
+    add_voice(w, audio_factory)
+    w.export_mp3()  # fenêtre fermée sans choisir
+    assert len(save_as.proposed) == 1 and w.export_btn.isEnabled() and fake_model.generate_calls == []
+    w.test_text.setPlainText("  ")
+    w.export_mp3()
+    assert len(save_as.proposed) == 1
+
+
+def test_export_mp3_adds_extension_without_silent_overwrite(
+        window_factory, qapp, audio_factory, save_as, tmp_path, monkeypatch):
+    w = window_factory()
+    add_voice(w, audio_factory)
+    save_as.answer = tmp_path / "clip v1.2"
+    existing = tmp_path / "clip v1.2.mp3"
+    existing.write_bytes(b"ancien")
+    monkeypatch.setattr(QMessageBox, "question", staticmethod(lambda *a, **k: QMessageBox.No))
+    w.export_mp3()
+    assert w.export_btn.isEnabled() and existing.read_bytes() == b"ancien"
+    monkeypatch.setattr(QMessageBox, "question", staticmethod(lambda *a, **k: QMessageBox.Yes))
+    w.export_mp3()
+    assert pump(qapp, w.export_btn.isEnabled)
+    assert existing.read_bytes() != b"ancien"
+
+
+def test_export_mp3_errors_are_shown(window_factory, qapp, audio_factory, fake_model, save_as, tmp_path, dialogs):
+    w = window_factory()
+    add_voice(w, audio_factory)
+    fake_model.fail_on = "plante"
+    w.test_text.setPlainText("ça plante")
+    save_as.answer = tmp_path / "a.mp3"
+    save_as.answer.write_bytes(b"ancien")
+    w.export_mp3()
+    assert pump(qapp, w.export_btn.isEnabled)
+    assert dialogs[-1][0] == "warning" and "échec simulé" in dialogs[-1][2]
+    assert save_as.answer.read_bytes() == b"ancien"
+    w.test_text.setPlainText("bonjour")
+    save_as.answer = tmp_path / "absent" / "a.mp3"
+    w.export_mp3()
+    assert pump(qapp, w.export_btn.isEnabled)
+    assert "introuvable" in dialogs[-1][2]
+
+
 def test_synthesis_error_in_status_bar(window_factory, qapp, audio_factory, fake_model):
     w = window_factory()
     add_voice(w, audio_factory)

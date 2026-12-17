@@ -25,9 +25,9 @@ Ce document explique où se trouve chaque responsabilité, comment les fils de l
 | `chat_base.py` | Socle commun des chats : `ChatMessage` et ses rôles, états de connexion, `Backoff`, `ChatClientBase`, `stop_all`. Ne dépend d'aucune plateforme. |
 | `twitch_chat.py`, `kick_chat.py`, `youtube_chat.py`, `tiktok_chat.py` | Une plateforme chacun : connexion et lecture des messages. |
 | `commands.py`, `banned.py`, `manual.py` | Commande `!tts` : permissions, délai, filtres, mots interdits, texte final ; manuel des commandes. |
-| `player.py` | `SpeechQueue` : un fil de synthèse, un fil de lecture ; lecture progressive des messages de plusieurs morceaux (`can_start`). |
+| `player.py` | `SpeechQueue` : un fil de synthèse, un fil de lecture ; lecture progressive des messages de plusieurs morceaux (`can_start`) ; `render()` fabrique un message sans le jouer (export MP3). |
 | `cleanup.py`, `separator.py` | Nettoyage des extraits (Hybrid Demucs). |
-| `config.py`, `paths.py`, `i18n.py`, `errors.py`, `download.py`, `audio_io.py` | Réglages, emplacements, traductions, messages d'erreur, téléchargements vérifiés, lecture des fichiers audio. |
+| `config.py`, `paths.py`, `i18n.py`, `errors.py`, `download.py`, `audio_io.py` | Réglages, emplacements, traductions, messages d'erreur, téléchargements vérifiés, lecture des fichiers audio et écriture en MP3. |
 | `updater.py`, `update_dialog.py`, `windows_install.py`, `windows_recipe.py` | Mise à jour intégrée (recherche dans un fil au lancement, fenêtre « Nouvelle version disponible » : mettre à jour, plus tard, ignorer cette version) et installation Windows. |
 
 ## Dépendances entre modules
