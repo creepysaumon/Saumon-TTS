@@ -256,12 +256,16 @@ def test_engine_column(window_factory, qapp, audio_factory, fake_model, fake_cla
     add_voice(w, audio_factory, "Gadget", engine="expressif")
     engines = lambda: [w.voice_table.cellWidget(r, 2).currentData() for r in range(2)]  # noqa: E731
     assert engines() == ["classique", "expressif"]
+    prepared = []
+    w.bridge.engine_changed.connect(lambda *a: prepared.append(a))
     choose_engine(w, 1, "classique")  # sans sélectionner la ligne
     assert w.library.get("Gadget").engine == "classique" and w.library.get("Ana").engine == "classique"
     assert pump(qapp, lambda: fake_classic.latent_calls)
     choose_engine(w, 0, "expressif")
     assert w.library.get("Ana").engine == "expressif" and engines() == ["expressif", "classique"]
     assert pump(qapp, lambda: fake_model.analyze_calls)
+    # Supprimée pendant sa préparation, « Ana » donnerait une erreur affichée dans le test suivant.
+    assert pump(qapp, lambda: len(prepared) == 2) and not any(error for _message, error in prepared)
     w.remove_voice("Ana")  # les lignes remontent : chaque liste suit sa voix
     assert w.voice_table.cellWidget(0, 2).voice == "Gadget"
     assert w.voice_table.cellWidget(0, 2).currentData() == "classique"
@@ -595,6 +599,19 @@ def test_download_progress_shown_then_removed(window_factory, qapp):
     download.on_progress(None, 0)
     qapp.processEvents()
     assert w.model_label.text() == "Modèle : chargement..."
+
+
+def test_loading_message_does_not_mention_a_download(window_factory, audio_factory, monkeypatch):
+    """Modèles déjà sur le disque : annoncer un téléchargement faisait croire qu'ils revenaient à chaque fois."""
+    w = window_factory()
+    add_voice(w, audio_factory, "Saumon")
+    said = []
+    w.bridge.model_status.connect(said.append)
+    monkeypatch.setattr(w.voices, "engines_to_load", lambda: ("expressif",))
+    monkeypatch.setattr(w.voices, "begin_loading", lambda: True)
+    monkeypatch.setattr(w.voices, "load_engines", lambda engines: None)
+    w.load_model_async()
+    assert said[0] == "Modèle : chargement..."
 
 
 def test_gpu_fallback_shown_in_status(window_factory, qapp):

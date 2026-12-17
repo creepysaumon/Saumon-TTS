@@ -74,7 +74,6 @@
  "Mise à jour": "Update",
  "Version installée : {version}": "Installed version: {version}",
  "Vérifier au démarrage s'il existe une nouvelle version": "Check for a new version on startup",
- "Modèle : chargement (premier lancement : téléchargement)...": "Model: loading (first launch: downloading)...",
  "Création de « {name} »...": "Creating \"{name}\"...",
  "Ajout de l'extrait ({style})...": "Adding clip ({style})...",
  "nomdelavoix": "voicename",
