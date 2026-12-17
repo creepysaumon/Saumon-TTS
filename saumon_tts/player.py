@@ -181,6 +181,20 @@ class SpeechQueue:
         self.on_event("info", tr("En file ({voice}) {user} : {text}", voice=_label(req), user=req.display_name, text=req.text))
         return True
 
+    def render(self, req: TTSRequest) -> np.ndarray:
+        """Fabrique le son d'un message sans le jouer ni passer par la file (export). Bloquant, à
+        appeler dans un fil de travail ; Cancelled si l'appli se ferme."""
+        voice = self.library.get(req.voice)
+        if voice is None:
+            raise ValueError(tr("Voix introuvable : {name}", name=req.voice))
+        return self.engine.synthesize(req.text, voice, cancelled=lambda: self._closed, **self._voice_settings())
+
+    def _voice_settings(self) -> dict:
+        audio_cfg = self.get_config()["audio"]
+        return {"speed": float(audio_cfg.get("speed", 1.0)),
+                "temperature": float(audio_cfg.get("temperature", 0.8)),
+                "get_voice": self.library.get}
+
     def skip(self) -> None:
         """Passe le message en cours : celui qu'on entend, sinon celui qui se prépare."""
         with self._lock:
@@ -266,16 +280,8 @@ class SpeechQueue:
         if voice is None:
             self._tell("error", tr("Voix introuvable : {name}", name=req.voice))
             return False
-        audio_cfg = self.get_config()["audio"]
         start = time.monotonic()
-        pieces = self.engine.stream(
-            req.text,
-            voice,
-            speed=float(audio_cfg.get("speed", 1.0)),
-            temperature=float(audio_cfg.get("temperature", 0.8)),
-            get_voice=self.library.get,
-            cancelled=job.skipped.is_set,
-        )
+        pieces = self.engine.stream(req.text, voice, cancelled=job.skipped.is_set, **self._voice_settings())
         held: list[np.ndarray] = []
         chars = 0
         with contextlib.closing(pieces):

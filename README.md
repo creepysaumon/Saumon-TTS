@@ -106,6 +106,7 @@ Ta personnalisation (dossier `config/`) et le modèle (dossier `data/`) sont con
 
 ### Tester (onglet *Tester*)
 - Choisis une voix, écris un texte, clique **Lire**.
+- **Exporter en MP3...** enregistre ce texte dans un fichier MP3, sans le jouer. Vitesse, émotions, effets et bruitages sont les mêmes qu'à la lecture ; le volume des *Paramètres* ne s'applique pas. Le texte est dit à nouveau pour l'export : l'intonation peut varier un peu par rapport à ce que tu viens d'entendre. Les messages du chat attendent la fin de la fabrication.
 - Le champ *Simulation du chat* permet de tester la commande exactement comme dans le chat, ex. `!tts saumon: salut`.
 
 ### Chat (onglet *Chat*)

@@ -167,7 +167,7 @@ Ce qui est couvert :
 - **Lancement** : message et journal quand un composant manque.
 - **Fichiers abîmés** : `config.json` et fiches de voix coupés, vides, mal encodés ou aux valeurs invalides ; coupure pendant l'enregistrement.
 - **Dossier config** : déplacement automatique des anciens réglages, voix et sons, sans rien écraser.
-- **Interface** : réglages enregistrés, création de voix, onglet Tester, et un scénario complet du chat Twitch jusqu'au son.
+- **Interface** : réglages enregistrés, création de voix, onglet Tester et export MP3, et un scénario complet du chat Twitch jusqu'au son.
 
 Sur GitHub, les tests tournent aussi automatiquement sur Windows et Linux à chaque push sur `main` et à chaque pull request (onglet *Actions*). Ceux de macOS se lancent à la main depuis cet onglet.
 
