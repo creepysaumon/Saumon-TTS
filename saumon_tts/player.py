@@ -23,6 +23,14 @@ from .voices import VoiceLibrary
 log = logging.getLogger(__name__)
 
 STUCK_SECONDS = 15  # lecture bien plus longue que son texte : la sortie ne répond plus
+# Silences ajoutés à la lecture seulement (pas à l'export) : une carte son USB avale souvent le
+# début d'un flux qui vient de s'ouvrir, et parfois la fin juste avant sa fermeture.
+LEAD_SECONDS = 0.15
+TAIL_SECONDS = 0.25  # en plus du silence de fin du moteur
+
+
+def _silence(seconds: float) -> np.ndarray:
+    return np.zeros(int(SAMPLE_RATE * seconds), dtype=np.float32)
 AHEAD = 3            # messages fabriqués d'avance au plus (en plus de celui qu'on entend)
 MARGIN = 1.3         # la suite du message est supposée 30 % plus lente à fabriquer que le début
 
@@ -374,7 +382,8 @@ class SpeechQueue:
             sd = self._sound()
             audio_cfg = self.get_config()["audio"]
             volume = max(0.0, min(1.5, float(audio_cfg.get("volume", 0.9))))
-            audio = np.clip(job.audio * volume, -1, 1)
+            audio = np.concatenate([_silence(LEAD_SECONDS), np.clip(job.audio * volume, -1, 1),
+                                    _silence(TAIL_SECONDS)]).astype(np.float32)
             try:
                 sd.play(audio, SAMPLE_RATE, device=self._output(audio_cfg.get("output_device")))
             except Exception as exc:  # appareil débranché depuis la dernière lecture
@@ -427,10 +436,12 @@ class SpeechQueue:
                 except queue.Empty:
                     return True
                 if part is None:
+                    feed.push(_silence(TAIL_SECONDS))
                     feed.closed = True
                     return False
                 feed.push(np.clip(part * volume, -1, 1))
 
+        feed.push(_silence(LEAD_SECONDS))
         pour()
         stream.start()
         played, since = feed.played, time.monotonic()

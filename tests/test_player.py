@@ -10,7 +10,7 @@ from saumon_tts.commands import TTSRequest
 from saumon_tts.config import DEFAULT_CONFIG
 from saumon_tts.engine import SAMPLE_RATE
 from saumon_tts import player as player_mod
-from saumon_tts.player import SpeechQueue, find_output, list_output_devices
+from saumon_tts.player import LEAD_SECONDS, TAIL_SECONDS, SpeechQueue, find_output, list_output_devices
 
 
 @pytest.fixture
@@ -65,7 +65,10 @@ def test_volume_and_device(sq, fake_sd, cfg):
     assert fake_sd.wait_played(1)
     played = fake_sd.played[0]
     assert played["device"] == 2
-    assert np.allclose(played["audio"][: 100], 0.25)  # 0,5 (modèle) x 0,5 (volume)
+    lead = int(SAMPLE_RATE * LEAD_SECONDS)
+    assert not played["audio"][:lead].any()  # la carte son se réveille avant la voix
+    assert np.allclose(played["audio"][lead: lead + 100], 0.25)  # 0,5 (modèle) x 0,5 (volume)
+    assert not played["audio"][-int(SAMPLE_RATE * TAIL_SECONDS):].any()
 
 
 def test_volume_is_clipped(sq, fake_sd, cfg):
