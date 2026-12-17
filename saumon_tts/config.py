@@ -50,6 +50,7 @@ DEFAULT_CONFIG: dict = {
         "volume": 0.9,
         "speed": 1.0,
         "temperature": 0.8,       # moteur classique seulement
+        "keep_open": False,       # sortie audio gardée ouverte entre les messages
     },
     "model": {
         "device": "auto",         # auto | cuda (NVIDIA/AMD) | xpu (Intel) | mps (Apple) | cpu

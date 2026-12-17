@@ -364,5 +364,7 @@
  "Voir la page de la version sur GitHub": "Ver la página de la versión en GitHub",
  "Ignorer cette version": "Omitir esta versión",
  "Plus tard": "Más tarde",
- "Mettre à jour maintenant": "Actualizar ahora"
+ "Mettre à jour maintenant": "Actualizar ahora",
+ "Garder la sortie audio ouverte entre les messages": "Mantener la salida de audio abierta entre mensajes",
+ "Évite que le début de la voix soit coupé quand la carte son met du temps à se réveiller. La sortie reste réservée par Saumon-TTS tant que l'appli est ouverte.": "Evita que se corte el inicio de la voz cuando la tarjeta de sonido tarda en activarse. La salida queda reservada por Saumon-TTS mientras la aplicación esté abierta."
 }

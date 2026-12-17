@@ -729,6 +729,9 @@ class MainWindow(QMainWindow):
         device_row = QHBoxLayout()
         device_row.addWidget(self.s_device, 1)
         device_row.addWidget(refresh_btn)
+        self.s_keep_open = QCheckBox(tr("Garder la sortie audio ouverte entre les messages"))
+        self.s_keep_open.setChecked(bool(a.get("keep_open", False)))
+        self.s_keep_open.setToolTip(tr("Évite que le début de la voix soit coupé quand la carte son met du temps à se réveiller. La sortie reste réservée par Saumon-TTS tant que l'appli est ouverte."))
         self.s_volume = QSpinBox(maximum=150, suffix=" %")
         self.s_volume.setValue(int(round(float(a.get("volume", 0.9)) * 100)))
         self.s_speed = QDoubleSpinBox(minimum=0.5, maximum=2.0, singleStep=0.1)
@@ -773,6 +776,7 @@ class MainWindow(QMainWindow):
         g2 = QGroupBox(tr("Audio et modèle"))
         f2 = QFormLayout(g2)
         f2.addRow(tr("Sortie audio"), device_row)
+        f2.addRow("", self.s_keep_open)
         f2.addRow(tr("Volume"), self.s_volume)
         f2.addRow(tr("Vitesse"), self.s_speed)
         f2.addRow(tr("Expressivité (température, moteur classique)"), self.s_temp)
@@ -1608,6 +1612,7 @@ class MainWindow(QMainWindow):
         t["banned_words"] = [u.strip() for u in self.s_banned.text().split(",") if u.strip()]
         a["output_device"] = self.s_device.currentData()
         a["volume"] = self.s_volume.value() / 100
+        a["keep_open"] = self.s_keep_open.isChecked()
         a["speed"] = round(self.s_speed.value(), 2)
         a["temperature"] = round(self.s_temp.value(), 2)
         new_dev = self.s_compute.currentData()

@@ -470,3 +470,42 @@ def test_message_sound_is_freed_once_played(sq, fake_sd, events, monkeypatch, en
     if ending == "fermeture":
         sq.shutdown()
     assert wait_until(lambda: refs[0]() is None, timeout=5)
+
+
+# --------------------------------------------------------------------------- sortie gardée ouverte
+def test_keep_open_uses_one_stream_for_all_messages(sq, fake_sd, cfg):
+    cfg["audio"]["keep_open"] = True
+    sq.add(req("premier"))
+    sq.add(req("deuxième"))
+    assert wait_until(lambda: sq.pending() == 0 and not sq._jobs)
+    assert len(fake_sd.streams) == 1 and fake_sd.streams[0].active
+    heard = fake_sd.streams[0].entry["audio"]
+    lead = int(SAMPLE_RATE * LEAD_SECONDS)
+    assert not heard[:lead].any()  # silence de réveil, une seule fois, à l'ouverture
+    voiced = np.flatnonzero(heard)
+    assert voiced.size and np.allclose(heard[voiced], 0.5 * 0.9)
+    assert fake_sd.played == [fake_sd.streams[0].entry]  # pas de sounddevice.play
+
+
+def test_keep_open_skip_and_unchecked(sq, fake_sd, cfg):
+    cfg["audio"]["keep_open"] = True
+    fake_sd.speed = 1.0  # lecture en temps réel : le temps de passer le message
+    sq.add(req("un message assez long pour être passé pendant sa lecture"))
+    assert wait_until(lambda: any(np.asarray(s.entry["audio"]).any() for s in fake_sd.streams))
+    sq.skip()
+    assert wait_until(lambda: not sq._jobs)
+    stream = fake_sd.streams[0]
+    assert stream.active  # passer ne ferme pas la sortie
+    fake_sd.speed = 50.0
+    cfg["audio"]["keep_open"] = False
+    sq.add(req("salut"))
+    assert fake_sd.wait_played(2)
+    assert wait_until(lambda: stream.closed)
+
+
+def test_keep_open_closed_on_shutdown(sq, fake_sd, cfg):
+    cfg["audio"]["keep_open"] = True
+    sq.add(req("salut"))
+    assert wait_until(lambda: not sq._jobs and fake_sd.streams)
+    sq.shutdown()
+    assert fake_sd.streams[0].closed

@@ -364,5 +364,7 @@
  "Voir la page de la version sur GitHub": "GitHub پر ورژن کا صفحہ دیکھیں",
  "Ignorer cette version": "یہ ورژن چھوڑ دیں",
  "Plus tard": "بعد میں",
- "Mettre à jour maintenant": "ابھی اپ ڈیٹ کریں"
+ "Mettre à jour maintenant": "ابھی اپ ڈیٹ کریں",
+ "Garder la sortie audio ouverte entre les messages": "پیغامات کے درمیان آڈیو آؤٹ پٹ کھلا رکھیں",
+ "Évite que le début de la voix soit coupé quand la carte son met du temps à se réveiller. La sortie reste réservée par Saumon-TTS tant que l'appli est ouverte.": "ساؤنڈ کارڈ کے دیر سے جاگنے پر آواز کا آغاز کٹنے سے بچاتا ہے۔ ایپ کھلی رہنے تک یہ آؤٹ پٹ Saumon-TTS کے لیے مخصوص رہتا ہے۔"
 }
