@@ -51,6 +51,8 @@ class FakeOutputStream:
         self.active = False
         self.closed = self.aborted = False
         self._thread = None
+        owner.opened.append(self)
+        owner.most_open = max(owner.most_open, len(owner.still_open()))
 
     def _run(self):
         last, owed = time.monotonic(), 0.0
@@ -111,6 +113,12 @@ class FakeSoundDevice(types.ModuleType):
         self.speed = 50.0  # lecture progressive : vitesse de la « carte » par rapport au temps réel
         self.frozen = False  # la carte ne demande plus rien (sortie bloquée)
         self.refuse_streams = 0  # ouvertures de flux qui échouent
+        self.opened: list[FakeOutputStream] = []  # tous les flux ouverts, démarrés ou non
+        self.most_open = 0  # flux ouverts en même temps, au plus
+
+    def still_open(self) -> list:
+        """Flux ouverts et pas encore fermés : ressources audio encore tenues."""
+        return [s for s in self.opened if not s.closed]
 
     def OutputStream(self, *args, **kwargs):
         return FakeOutputStream(self, *args, **kwargs)
@@ -158,7 +166,11 @@ class FakeSoundDevice(types.ModuleType):
 def fake_sd(monkeypatch):
     fake = FakeSoundDevice()
     monkeypatch.setitem(sys.modules, "sounddevice", fake)
-    return fake
+    yield fake
+    # Une sortie gardée ouverte en fin de test jouerait du silence (et le garderait en mémoire)
+    # jusqu'à la fin de la session de tests : la carte simulée est arrêtée.
+    for stream in fake.opened:
+        stream.stop()
 
 
 # --------------------------------------------------------------------------- modèle simulé
