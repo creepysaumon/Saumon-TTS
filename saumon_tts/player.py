@@ -35,6 +35,22 @@ def _silence(seconds: float) -> np.ndarray:
     return np.zeros(int(SAMPLE_RATE * seconds), dtype=np.float32)
 
 
+def _ending() -> queue.Queue:
+    """Morceaux d'une fin de lecture : la marge de silence, puis la fin."""
+    parts = queue.Queue()
+    parts.put(_silence(TAIL_SECONDS))
+    parts.put(None)
+    return parts
+
+
+def _alive(stream) -> bool:
+    """Le flux joue-t-il encore ? Faux aussi s'il ne répond plus (appareil débranché)."""
+    try:
+        return bool(stream.active)
+    except Exception:
+        return False
+
+
 def list_output_devices() -> list[tuple[int, str]]:
     import sounddevice as sd
 
@@ -171,6 +187,8 @@ class SpeechQueue:
         # Sortie gardée ouverte entre les messages (réglage audio « keep_open ») :
         # (flux, _Feed, sortie demandée). Elle joue du silence quand il n'y a rien à dire.
         self._kept: tuple | None = None
+        # Réglages de sortie enregistrés depuis la dernière vérification de la sortie gardée ouverte.
+        self._output_changed = threading.Event()
         self._paused = threading.Event()
         self._lock = threading.Lock()  # plusieurs chats (Twitch, TikTok...) ajoutent en même temps
         self._closed = False
@@ -243,6 +261,14 @@ class SpeechQueue:
                         break
                     if q is self._audio:
                         self._ahead.release()
+
+    def apply_output_settings(self) -> None:
+        """À appeler après l'enregistrement des réglages audio. La sortie gardée ouverte est rendue
+        si l'option est décochée ou si une autre sortie est choisie : tout de suite au repos, à la
+        fin du message en cours sinon. N'attend jamais : sans risque depuis le fil de l'interface.
+        La nouvelle sortie n'est ouverte qu'au prochain message."""
+        self._output_changed.set()
+        self._settle_output()
 
     def set_paused(self, paused: bool) -> None:
         if paused:
@@ -340,6 +366,7 @@ class SpeechQueue:
                 log.exception("Lecture impossible")
                 self._tell("error", tr("Lecture audio impossible : {error}", error=explain(exc)))
             self._tell("idle", "")
+        self._settle_output()  # réglages enregistrés pendant la lecture, même passée
         self._finish(job)
 
     def _sound(self):
@@ -443,22 +470,45 @@ class SpeechQueue:
             if feed.missed:
                 log.info("Lecture progressive : %d attentes de la suite du message.", feed.missed)
 
-    def _close_kept(self) -> None:
-        """Ferme la sortie gardée ouverte, s'il y en a une. Avec _sound_lock (ou à sa place)."""
-        kept, self._kept = self._kept, None
-        if kept is not None:
+    def _settle_output(self) -> None:
+        """Rend la sortie gardée ouverte si elle ne convient plus aux réglages enregistrés.
+        N'attend pas _sound_lock : celui qui le tient (une lecture) repasse ici en le lâchant,
+        et voit alors les derniers réglages."""
+        while self._output_changed.is_set() and self._sound_lock.acquire(blocking=False):
             try:
-                kept[0].abort()
-                kept[0].close()
+                self._output_changed.clear()  # avant de lire les réglages : rien n'est manqué
+                if self._kept is not None and not self._kept_suits(self.get_config()["audio"]):
+                    self._close_kept()
+            finally:
+                self._sound_lock.release()
+
+    def _kept_suits(self, audio_cfg: dict) -> bool:
+        """La sortie gardée ouverte convient-elle encore à ces réglages audio ? Avec _sound_lock."""
+        kept = self._kept
+        if kept is None or self._closed or not audio_cfg.get("keep_open", False):
+            return False
+        return kept[2] == audio_cfg.get("output_device") and _alive(kept[0])
+
+    def _close_kept(self) -> None:
+        """Ferme la sortie gardée ouverte, s'il y en a une ; sans effet la deuxième fois.
+        Avec _sound_lock (ou à sa place)."""
+        kept, self._kept = self._kept, None
+        if kept is None:
+            return
+        log.info("Sortie audio gardée ouverte refermée.")
+        for step in (kept[0].abort, kept[0].close):  # close même si abort échoue
+            try:
+                step()
             except Exception:  # appareil déjà débranché
                 log.warning("Fermeture de la sortie audio gardée ouverte impossible", exc_info=True)
 
-    def _kept_stream(self, saved) -> tuple:
-        """Sortie gardée ouverte pour `saved`, ouverte (ou rouverte sur une autre sortie) au besoin.
-        Rend (flux, _Feed, vient d'être ouverte)."""
-        if self._kept is not None and self._kept[2] == saved and self._kept[0].active:
+    def _kept_stream(self, audio_cfg: dict) -> tuple:
+        """Sortie gardée ouverte pour ces réglages, ouverte (ou rouverte sur une autre sortie) au
+        besoin. Rend (flux, _Feed, vient d'être ouverte)."""
+        if self._kept_suits(audio_cfg):
             return self._kept[0], self._kept[1], False
         self._close_kept()
+        saved = audio_cfg.get("output_device")
         sd = self._sound()
         feed = _Feed()
         feed.closed = True  # rien n'est attendu : du silence, sans compter d'attente
@@ -482,9 +532,11 @@ class SpeechQueue:
         """Lecture sur la sortie gardée ouverte : la carte son ne se rendort pas entre deux messages,
         le début de la voix n'est donc plus avalé."""
         with self._sound_lock:
+            if job.skipped.is_set():  # fermeture de l'appli pendant l'attente : rien à rouvrir
+                return
             audio_cfg = self.get_config()["audio"]
             volume = max(0.0, min(1.5, float(audio_cfg.get("volume", 0.9))))
-            stream, feed, fresh = self._kept_stream(audio_cfg.get("output_device"))
+            stream, feed, fresh = self._kept_stream(audio_cfg)
             parts = job.parts
             if parts is None:  # message d'un seul tenant : un seul morceau
                 parts = queue.Queue()
@@ -495,6 +547,11 @@ class SpeechQueue:
             feed.closed = False
             try:
                 self._pour_kept(job, parts, feed, volume)
+                if (not job.skipped.is_set() and _alive(stream)
+                        and not self._kept_suits(self.get_config()["audio"])):
+                    # réglages changés pendant le message : la sortie va être refermée, la fin du
+                    # son a droit à la même marge qu'une lecture sans sortie gardée ouverte
+                    self._pour_kept(job, _ending(), feed, volume)
             except Exception:
                 self._close_kept()
                 raise

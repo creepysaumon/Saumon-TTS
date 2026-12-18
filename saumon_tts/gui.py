@@ -1623,6 +1623,7 @@ class MainWindow(QMainWindow):
         lang_changed = i18n.resolve(new_lang) != i18n.current_language()
         self.config["ui"]["language"] = new_lang
         save_config(self.config)
+        self.queue.apply_output_settings()  # sortie gardée ouverte décochée ou changée : rendue
         self._refresh_voices()
         msg = tr("Paramètres enregistrés.")
         if restart:
