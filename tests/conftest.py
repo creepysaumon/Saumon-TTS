@@ -166,7 +166,11 @@ class FakeSoundDevice(types.ModuleType):
 def fake_sd(monkeypatch):
     fake = FakeSoundDevice()
     monkeypatch.setitem(sys.modules, "sounddevice", fake)
-    return fake
+    yield fake
+    # Une sortie gardée ouverte en fin de test jouerait du silence (et le garderait en mémoire)
+    # jusqu'à la fin de la session de tests : la carte simulée est arrêtée.
+    for stream in fake.opened:
+        stream.stop()
 
 
 # --------------------------------------------------------------------------- modèle simulé
