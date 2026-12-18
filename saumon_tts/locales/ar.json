@@ -364,5 +364,7 @@
  "Voir la page de la version sur GitHub": "عرض صفحة الإصدار على GitHub",
  "Ignorer cette version": "تخطي هذا الإصدار",
  "Plus tard": "لاحقًا",
- "Mettre à jour maintenant": "التحديث الآن"
+ "Mettre à jour maintenant": "التحديث الآن",
+ "Garder la sortie audio ouverte entre les messages": "إبقاء مخرج الصوت مفتوحًا بين الرسائل",
+ "Évite que le début de la voix soit coupé quand la carte son met du temps à se réveiller. La sortie reste réservée par Saumon-TTS tant que l'appli est ouverte.": "يمنع قطع بداية الصوت عندما تتأخر بطاقة الصوت في الاستيقاظ. يبقى المخرج محجوزًا لـ Saumon-TTS ما دام التطبيق مفتوحًا."
 }

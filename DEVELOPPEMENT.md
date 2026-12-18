@@ -115,6 +115,8 @@ Une erreur au lancement passe par `startup.py` : une fenêtre (celle de Windows,
 
 Un message de plusieurs morceaux (plus de 220 à 250 caractères, ou plusieurs voix ou émotions) peut commencer à jouer avant la fin de sa synthèse : voir « Lecture progressive » dans ARCHITECTURE.md. Il passe alors par un flux audio à fonction de rappel (`_Feed`) au lieu de `sounddevice.play`. Le faux `sounddevice` des tests (`tests/conftest.py`) imite les deux ; sa « carte » va `speed` fois plus vite que le temps réel.
 
+À la lecture seulement (pas à l'export), chaque message reçoit `LEAD_SECONDS` de silence avant la voix et `TAIL_SECONDS` après : une carte son USB avale souvent le début d'un flux qui vient de s'ouvrir. Avec le réglage `audio.keep_open` (« Garder la sortie audio ouverte »), un seul flux à fonction de rappel reste ouvert entre les messages et joue du silence quand il n'y a rien à dire (`_play_kept`) ; il est fermé quand le réglage est décoché, à l'actualisation de la liste des sorties et à la fermeture de l'appli.
+
 ## Mesurer la latence
 
 `scripts/mesure_latence.py` mesure le délai entre une commande `!tts` et le premier son. Rien ne tourne dans l'application : il se lance à la main. Il passe par le même chemin que le chat (`CommandProcessor.process`, puis `SpeechQueue.add`), avec une copie d'une voix dans un dossier temporaire (`SAUMON_TTS_HOME`, réglages par défaut, modèles pris par un lien). `--code` choisit le code mesuré : la même commande compare deux versions.

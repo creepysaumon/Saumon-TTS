@@ -364,5 +364,7 @@
  "Voir la page de la version sur GitHub": "在 GitHub 上查看版本页面",
  "Ignorer cette version": "跳过此版本",
  "Plus tard": "稍后",
- "Mettre à jour maintenant": "立即更新"
+ "Mettre à jour maintenant": "立即更新",
+ "Garder la sortie audio ouverte entre les messages": "在消息之间保持音频输出打开",
+ "Évite que le début de la voix soit coupé quand la carte son met du temps à se réveiller. La sortie reste réservée par Saumon-TTS tant que l'appli est ouverte.": "防止声卡唤醒较慢时语音开头被截断。应用打开期间，该输出会一直由 Saumon-TTS 占用。"
 }

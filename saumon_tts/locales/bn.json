@@ -364,5 +364,7 @@
  "Voir la page de la version sur GitHub": "GitHub-এ সংস্করণের পাতা দেখো",
  "Ignorer cette version": "এই সংস্করণ বাদ দাও",
  "Plus tard": "পরে",
- "Mettre à jour maintenant": "এখনই আপডেট করো"
+ "Mettre à jour maintenant": "এখনই আপডেট করো",
+ "Garder la sortie audio ouverte entre les messages": "বার্তাগুলোর মাঝে অডিও আউটপুট খোলা রাখুন",
+ "Évite que le début de la voix soit coupé quand la carte son met du temps à se réveiller. La sortie reste réservée par Saumon-TTS tant que l'appli est ouverte.": "সাউন্ড কার্ড দেরিতে চালু হলে কণ্ঠের শুরু কেটে যাওয়া আটকায়। অ্যাপ খোলা থাকা পর্যন্ত আউটপুটটি Saumon-TTS-এর জন্য সংরক্ষিত থাকে।"
 }

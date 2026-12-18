@@ -23,8 +23,16 @@ from .voices import VoiceLibrary
 log = logging.getLogger(__name__)
 
 STUCK_SECONDS = 15  # lecture bien plus longue que son texte : la sortie ne répond plus
+# Silences ajoutés à la lecture seulement (pas à l'export) : une carte son USB avale souvent le
+# début d'un flux qui vient de s'ouvrir, et parfois la fin juste avant sa fermeture.
+LEAD_SECONDS = 0.15
+TAIL_SECONDS = 0.25  # en plus du silence de fin du moteur
 AHEAD = 3            # messages fabriqués d'avance au plus (en plus de celui qu'on entend)
 MARGIN = 1.3         # la suite du message est supposée 30 % plus lente à fabriquer que le début
+
+
+def _silence(seconds: float) -> np.ndarray:
+    return np.zeros(int(SAMPLE_RATE * seconds), dtype=np.float32)
 
 
 def list_output_devices() -> list[tuple[int, str]]:
@@ -115,6 +123,11 @@ class _Feed:
         with self._lock:
             return not self._blocks
 
+    def clear(self) -> None:
+        """Oublie ce qui n'a pas encore été remis à la sortie (message passé)."""
+        with self._lock:
+            self._blocks.clear()
+
     def callback(self, outdata, frames, _time, _status) -> None:
         out = outdata[:, 0] if outdata.ndim == 2 else outdata
         filled = 0
@@ -155,6 +168,9 @@ class SpeechQueue:
         self._sd = None  # module sounddevice
         self._sound_lock = threading.Lock()  # tenu pendant une lecture
         self._missing: str | int | None = None  # sortie introuvable déjà signalée
+        # Sortie gardée ouverte entre les messages (réglage audio « keep_open ») :
+        # (flux, _Feed, sortie demandée). Elle joue du silence quand il n'y a rien à dire.
+        self._kept: tuple | None = None
         self._paused = threading.Event()
         self._lock = threading.Lock()  # plusieurs chats (Twitch, TikTok...) ajoutent en même temps
         self._closed = False
@@ -212,6 +228,8 @@ class SpeechQueue:
         au morceau suivant, la lecture est coupée dans les 50 ms, plus rien n'est accepté."""
         self._closed = True
         self._abandon_all()
+        with self._sound_lock:  # attend la fin de la lecture en cours, coupée dans les 50 ms
+            self._close_kept()
 
     def _abandon_all(self) -> None:
         with self._lock:
@@ -344,6 +362,7 @@ class SpeechQueue:
 
     def _restart_sound(self) -> None:
         sd = self._sound()
+        self._close_kept()
         sd.stop()
         if hasattr(sd, "_terminate"):  # fonctions internes : absentes un jour, on garde l'ancienne liste
             sd._terminate()
@@ -367,6 +386,11 @@ class SpeechQueue:
         return found[0]
 
     def _play(self, job: _Job) -> None:
+        if self.get_config()["audio"].get("keep_open", False):
+            self._play_kept(job)
+            return
+        with self._sound_lock:
+            self._close_kept()  # option décochée depuis le dernier message
         if job.parts is not None:
             self._play_parts(job)
             return
@@ -374,7 +398,8 @@ class SpeechQueue:
             sd = self._sound()
             audio_cfg = self.get_config()["audio"]
             volume = max(0.0, min(1.5, float(audio_cfg.get("volume", 0.9))))
-            audio = np.clip(job.audio * volume, -1, 1)
+            audio = np.concatenate([_silence(LEAD_SECONDS), np.clip(job.audio * volume, -1, 1),
+                                    _silence(TAIL_SECONDS)]).astype(np.float32)
             try:
                 sd.play(audio, SAMPLE_RATE, device=self._output(audio_cfg.get("output_device")))
             except Exception as exc:  # appareil débranché depuis la dernière lecture
@@ -418,6 +443,92 @@ class SpeechQueue:
             if feed.missed:
                 log.info("Lecture progressive : %d attentes de la suite du message.", feed.missed)
 
+    def _close_kept(self) -> None:
+        """Ferme la sortie gardée ouverte, s'il y en a une. Avec _sound_lock (ou à sa place)."""
+        kept, self._kept = self._kept, None
+        if kept is not None:
+            try:
+                kept[0].abort()
+                kept[0].close()
+            except Exception:  # appareil déjà débranché
+                log.warning("Fermeture de la sortie audio gardée ouverte impossible", exc_info=True)
+
+    def _kept_stream(self, saved) -> tuple:
+        """Sortie gardée ouverte pour `saved`, ouverte (ou rouverte sur une autre sortie) au besoin.
+        Rend (flux, _Feed, vient d'être ouverte)."""
+        if self._kept is not None and self._kept[2] == saved and self._kept[0].active:
+            return self._kept[0], self._kept[1], False
+        self._close_kept()
+        sd = self._sound()
+        feed = _Feed()
+        feed.closed = True  # rien n'est attendu : du silence, sans compter d'attente
+
+        def open_stream():
+            return sd.OutputStream(samplerate=SAMPLE_RATE, channels=1, dtype="float32",
+                                   device=self._output(saved), callback=feed.callback)
+
+        try:
+            stream = open_stream()
+        except Exception as exc:  # appareil débranché depuis la dernière lecture
+            log.warning("Sortie audio : %s. Nouvel essai avec la liste à jour.", exc)
+            self._restart_sound()
+            stream = open_stream()
+        stream.start()
+        self._kept = (stream, feed, saved)
+        log.info("Sortie audio gardée ouverte.")
+        return stream, feed, True
+
+    def _play_kept(self, job: _Job) -> None:
+        """Lecture sur la sortie gardée ouverte : la carte son ne se rendort pas entre deux messages,
+        le début de la voix n'est donc plus avalé."""
+        with self._sound_lock:
+            audio_cfg = self.get_config()["audio"]
+            volume = max(0.0, min(1.5, float(audio_cfg.get("volume", 0.9))))
+            stream, feed, fresh = self._kept_stream(audio_cfg.get("output_device"))
+            parts = job.parts
+            if parts is None:  # message d'un seul tenant : un seul morceau
+                parts = queue.Queue()
+                parts.put(job.audio)
+                parts.put(None)
+            if fresh:
+                feed.push(_silence(LEAD_SECONDS))  # la carte vient de s'ouvrir
+            feed.closed = False
+            try:
+                self._pour_kept(job, parts, feed, volume)
+            except Exception:
+                self._close_kept()
+                raise
+            finally:
+                feed.closed = True
+            # Ce que la sortie a reçu doit encore passer dans ses tampons avant le message suivant.
+            if not job.skipped.is_set():
+                job.skipped.wait(float(getattr(stream, "latency", 0) or 0) + 0.05)
+
+    def _pour_kept(self, job: _Job, parts: queue.Queue, feed: _Feed, volume: float) -> None:
+        done = False
+        played, since = feed.played, time.monotonic()
+        while True:
+            while not done:
+                try:
+                    part = parts.get_nowait()
+                except queue.Empty:
+                    break
+                if part is None:
+                    done = True
+                else:
+                    feed.push(np.clip(part * volume, -1, 1))
+            if job.skipped.wait(0.05):
+                feed.clear()
+                return
+            if feed.played != played or (feed.empty() and not done):  # la sortie avance, ou attend la suite
+                played, since = feed.played, time.monotonic()
+            elif time.monotonic() - since > STUCK_SECONDS:  # casque débranché : la sortie ne lit plus rien
+                self._restart_sound()
+                raise RuntimeError(tr("la sortie audio ne répond pas : vérifie qu'elle est branchée, ou "
+                                      "choisis-en une autre dans les Paramètres"))
+            if done and feed.empty():
+                return
+
     def _feed(self, job: _Job, feed: _Feed, stream, volume: float) -> None:
         def pour() -> bool:
             """Verse les morceaux arrivés ; faux une fois le dernier versé."""
@@ -427,10 +538,12 @@ class SpeechQueue:
                 except queue.Empty:
                     return True
                 if part is None:
+                    feed.push(_silence(TAIL_SECONDS))
                     feed.closed = True
                     return False
                 feed.push(np.clip(part * volume, -1, 1))
 
+        feed.push(_silence(LEAD_SECONDS))
         pour()
         stream.start()
         played, since = feed.played, time.monotonic()

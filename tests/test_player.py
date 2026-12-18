@@ -10,7 +10,7 @@ from saumon_tts.commands import TTSRequest
 from saumon_tts.config import DEFAULT_CONFIG
 from saumon_tts.engine import SAMPLE_RATE
 from saumon_tts import player as player_mod
-from saumon_tts.player import SpeechQueue, find_output, list_output_devices
+from saumon_tts.player import LEAD_SECONDS, TAIL_SECONDS, SpeechQueue, find_output, list_output_devices
 
 
 @pytest.fixture
@@ -65,7 +65,10 @@ def test_volume_and_device(sq, fake_sd, cfg):
     assert fake_sd.wait_played(1)
     played = fake_sd.played[0]
     assert played["device"] == 2
-    assert np.allclose(played["audio"][: 100], 0.25)  # 0,5 (modèle) x 0,5 (volume)
+    lead = int(SAMPLE_RATE * LEAD_SECONDS)
+    assert not played["audio"][:lead].any()  # la carte son se réveille avant la voix
+    assert np.allclose(played["audio"][lead: lead + 100], 0.25)  # 0,5 (modèle) x 0,5 (volume)
+    assert not played["audio"][-int(SAMPLE_RATE * TAIL_SECONDS):].any()
 
 
 def test_volume_is_clipped(sq, fake_sd, cfg):
@@ -467,3 +470,42 @@ def test_message_sound_is_freed_once_played(sq, fake_sd, events, monkeypatch, en
     if ending == "fermeture":
         sq.shutdown()
     assert wait_until(lambda: refs[0]() is None, timeout=5)
+
+
+# --------------------------------------------------------------------------- sortie gardée ouverte
+def test_keep_open_uses_one_stream_for_all_messages(sq, fake_sd, cfg):
+    cfg["audio"]["keep_open"] = True
+    sq.add(req("premier"))
+    sq.add(req("deuxième"))
+    assert wait_until(lambda: sq.pending() == 0 and not sq._jobs)
+    assert len(fake_sd.streams) == 1 and fake_sd.streams[0].active
+    heard = fake_sd.streams[0].entry["audio"]
+    lead = int(SAMPLE_RATE * LEAD_SECONDS)
+    assert not heard[:lead].any()  # silence de réveil, une seule fois, à l'ouverture
+    voiced = np.flatnonzero(heard)
+    assert voiced.size and np.allclose(heard[voiced], 0.5 * 0.9)
+    assert fake_sd.played == [fake_sd.streams[0].entry]  # pas de sounddevice.play
+
+
+def test_keep_open_skip_and_unchecked(sq, fake_sd, cfg):
+    cfg["audio"]["keep_open"] = True
+    fake_sd.speed = 1.0  # lecture en temps réel : le temps de passer le message
+    sq.add(req("un message assez long pour être passé pendant sa lecture"))
+    assert wait_until(lambda: any(np.asarray(s.entry["audio"]).any() for s in fake_sd.streams))
+    sq.skip()
+    assert wait_until(lambda: not sq._jobs)
+    stream = fake_sd.streams[0]
+    assert stream.active  # passer ne ferme pas la sortie
+    fake_sd.speed = 50.0
+    cfg["audio"]["keep_open"] = False
+    sq.add(req("salut"))
+    assert fake_sd.wait_played(2)
+    assert wait_until(lambda: stream.closed)
+
+
+def test_keep_open_closed_on_shutdown(sq, fake_sd, cfg):
+    cfg["audio"]["keep_open"] = True
+    sq.add(req("salut"))
+    assert wait_until(lambda: not sq._jobs and fake_sd.streams)
+    sq.shutdown()
+    assert fake_sd.streams[0].closed
