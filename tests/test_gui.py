@@ -1354,3 +1354,47 @@ def test_repair_button(window_factory, dialogs, monkeypatch):
     w.repair()
     assert "conservés" in dialogs[-1][2]
     assert ran == (["install"] if gui_mod.sys.platform == "win32" else [])
+
+
+# --------------------------------------------------------------------------- sortie gardée ouverte
+def _kept_open(w, qapp, audio_factory, fake_sd):
+    """Un message joué sur la sortie gardée ouverte, puis plus rien en cours."""
+    add_voice(w, audio_factory)
+    w.s_keep_open.setChecked(True)
+    w.save_settings()
+    w.test_voice.setCurrentText("Saumon")
+    w.test_text.setPlainText("Ceci est un test")
+    w.test_speak()
+    assert pump(qapp, lambda: fake_sd.streams and not w.queue._jobs)
+    return fake_sd.streams[0]
+
+
+def test_unchecking_keep_open_closes_the_output_at_once(window_factory, qapp, audio_factory, fake_sd):
+    """Option décochée puis enregistrée au repos : la sortie est rendue tout de suite, sans
+    attendre un prochain message (anomalie de la 0.4.5)."""
+    w = window_factory()
+    stream = _kept_open(w, qapp, audio_factory, fake_sd)
+    assert not stream.closed
+    w.s_keep_open.setChecked(False)
+    w.save_settings()
+    assert stream.closed and fake_sd.still_open() == []
+
+
+def test_volume_change_keeps_the_output_open(window_factory, qapp, audio_factory, fake_sd):
+    w = window_factory()
+    stream = _kept_open(w, qapp, audio_factory, fake_sd)
+    w.s_volume.setValue(40)
+    w.s_speed.setValue(1.2)
+    w.save_settings()
+    assert not stream.closed and len(fake_sd.opened) == 1
+
+
+def test_output_change_closes_the_old_output(window_factory, qapp, audio_factory, fake_sd):
+    w = window_factory()
+    stream = _kept_open(w, qapp, audio_factory, fake_sd)
+    w.s_device.setCurrentIndex(w.s_device.findData("Câble virtuel (FakeAPI)"))
+    w.save_settings()
+    assert stream.closed and fake_sd.still_open() == []
+    w.test_speak()
+    assert pump(qapp, lambda: len(fake_sd.streams) == 2 and not w.queue._jobs)
+    assert fake_sd.streams[1].entry["device"] == 2 and fake_sd.still_open() == [fake_sd.streams[1]]

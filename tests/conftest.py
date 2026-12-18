@@ -47,6 +47,7 @@ class FakeOutputStream:
             owner.refuse_streams -= 1
             raise OSError("sortie débranchée")
         self.owner, self.callback = owner, callback
+        owner.opened.append(self)
         self.entry = {"audio": np.zeros(0, dtype=np.float32), "sr": samplerate, "device": device, "stream": True}
         self.active = False
         self.closed = self.aborted = False
@@ -111,6 +112,11 @@ class FakeSoundDevice(types.ModuleType):
         self.speed = 50.0  # lecture progressive : vitesse de la « carte » par rapport au temps réel
         self.frozen = False  # la carte ne demande plus rien (sortie bloquée)
         self.refuse_streams = 0  # ouvertures de flux qui échouent
+        self.opened: list[FakeOutputStream] = []  # tous les flux ouverts, démarrés ou non
+
+    def still_open(self) -> list:
+        """Flux ouverts et pas encore fermés : ressources audio encore tenues."""
+        return [s for s in self.opened if not s.closed]
 
     def OutputStream(self, *args, **kwargs):
         return FakeOutputStream(self, *args, **kwargs)
