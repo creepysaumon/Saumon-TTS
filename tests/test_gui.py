@@ -380,6 +380,30 @@ def test_delete_and_default_voice(window_factory, audio_factory):
     assert w.config["tts"]["default_voice"] == ""
 
 
+def test_test_tab_starts_on_the_default_voice(window_factory, audio_factory):
+    first = window_factory()
+    for name in ("Anguille", "Saumon", "Truite"):
+        add_voice(first, audio_factory, name)
+    w = window_factory(tts={"default_voice": "Saumon"})  # redémarrage : les voix sont déjà là
+    assert w.test_voice.currentText() == "Saumon"
+    # ensuite, le choix fait dans l'onglet Tester n'est pas écrasé
+    w.test_voice.setCurrentText("Truite")
+    w.save_settings()
+    assert w.test_voice.currentText() == "Truite" and w.config["tts"]["default_voice"] == "Saumon"
+    # la voix choisie est supprimée : retour à la voix par défaut
+    assert w.remove_voice("Truite") is True
+    assert w.test_voice.currentText() == "Saumon"
+
+
+@pytest.mark.parametrize("default", ["", "Disparue"])
+def test_test_tab_without_usable_default_voice(window_factory, audio_factory, default):
+    first = window_factory()
+    for name in ("Anguille", "Saumon"):
+        add_voice(first, audio_factory, name)
+    w = window_factory(tts={"default_voice": default})
+    assert w.test_voice.currentText() == "Anguille"
+
+
 def test_delete_voice_then_recreate_same_name(window_factory, audio_factory, fake_model):
     """Supprimer une voix ne laisse rien : ni fichiers, ni cache du modèle, ni réglage."""
     w = window_factory()

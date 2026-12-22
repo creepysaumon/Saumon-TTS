@@ -935,7 +935,11 @@ class MainWindow(QMainWindow):
                 self.voice_table.setItem(r, col, item)
             self.voice_table.item(r, 0).setData(UNREADABLE_ROLE, str(folder))
         names = [v.name for v in voices]
-        for combo, current in ((self.test_voice, self.test_voice.currentText()), (self.s_default_voice, default)):
+        # Onglet Tester : la voix par défaut au démarrage (liste encore vide), puis le choix de l'utilisateur.
+        tested = self.test_voice.currentText()
+        if tested not in names:
+            tested = default
+        for combo, current in ((self.test_voice, tested), (self.s_default_voice, default)):
             combo.blockSignals(True)
             combo.clear()
             combo.addItems(names)
